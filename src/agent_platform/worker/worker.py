@@ -88,7 +88,7 @@ class Worker:
         except RunnerTransientError as exc:
             return self._handle_transient(run, exc)
         except RunnerPermanentError as exc:
-            return self._finish_failure(run, "runner_permanent", str(exc))
+            return self._finish_failure(run, exc.code or "runner_permanent", str(exc))
         except Exception as exc:  # unexpected runner bug: permanent, visible error class
             return self._finish_failure(run, "runner_error", f"{type(exc).__name__}: {exc}")
 
@@ -126,7 +126,7 @@ class Worker:
             ok = self.service.schedule_retry(
                 run,
                 available_at=available_at,
-                code="runner_transient",
+                code=exc.code or "runner_transient",
                 message=str(exc),
             )
             if ok:

@@ -5,6 +5,24 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T02 sandbox contract + Docker runner (2026-12-17)
+
+- `src/agent_platform/sandbox/` — `Limits` (bounded wall/memory/cpu/pids/output), `SandboxSpec`
+  (pinned image, command, egress `none` only in M2), `SandboxResult` facts, `SandboxRunner`
+  protocol, and `DockerSandboxRunner` (Docker CLI: image check → `image_missing` /
+  `daemon_unavailable`, per-container memory limit, wall-clock timeout with cleanup, OOM state via
+  `docker inspect`).
+- `src/agent_platform/worker/sandbox_runner.py` — `SandboxTaskRunner` builds a spec from a claimed
+  run and maps facts to worker errors: exit 0 → `succeeded` output; nonzero → `failed`
+  `sandbox_exit_nonzero` (permanent); timeout → `timed_out` `runner_timeout`; OOM → failed
+  `sandbox_oom`; image missing → failed `sandbox_image_missing`; daemon unavailable → transient
+  retry `sandbox_daemon_unavailable`; invalid spec → failed `sandbox_invalid_spec`. Only the
+  worker writes terminal state.
+- `RunnerError` subclasses carry an optional error `code`; `Worker` persists it on failure/retry.
+- Tests: 28 new unit tests (contract validation + mapping with one-terminal assertions) and 10
+  Docker integration tests (direct facts + worker mapping for success/exit/timeout/OOM/missing
+  image). Non-integration suite: 108 passed.
+
 ### Added — M2 environment record + local Docker verification (2026-12-17)
 
 - Installed WSL 3.0.5 (kernel 6.18.58.1-1) and Docker Desktop 4.103.0 (Engine 29.10.2,

@@ -18,13 +18,23 @@ from ..domain.models import Run
 class RunnerError(Exception):
     """Base class for runner outcomes that map to run failure states."""
 
+    default_code: str | None = None
+
+    def __init__(self, message: str = "", *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code or self.default_code
+
 
 class RunnerTransientError(RunnerError):
     """Retryable failure; the worker may requeue if attempts remain."""
 
+    default_code = "runner_transient"
+
 
 class RunnerPermanentError(RunnerError):
     """Non-retryable failure; the run fails immediately."""
+
+    default_code = "runner_permanent"
 
 
 class RunnerTimeout(RunnerError):

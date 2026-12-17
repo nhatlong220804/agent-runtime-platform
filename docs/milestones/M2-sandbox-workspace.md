@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M2-T01 complete (1/14 tasks); environment recorded, sandbox code not started |
+| Status | in progress — M2-T01..T02 complete (2/14 tasks); sandbox contract + Docker runner mapping done |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |

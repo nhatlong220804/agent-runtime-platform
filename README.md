@@ -8,8 +8,8 @@ console.
 Built as a portfolio project targeting the **NVIDIA Software Engineer Intern, AI Agent Platform
 (Summer 2027)** job description, and as a junior backend / AI-platform work sample.
 
-> **Status (2026-12-17): M1 complete and verified; M2 in progress (M2-T01 environment recorded);
-> M2 code and M3–M6 not started.**
+> **Status (2026-12-17): M1 complete and verified; M2 in progress (M2-T01 environment recorded,
+> M2-T02 sandbox contract + Docker runner); workspace store and M3–M6 not started.**
 > This repository currently contains the durable run foundation (M1): idempotent run creation
 > through a FastAPI control plane, PostgreSQL state, Redis/RQ dispatch and a deterministic worker
 > with an inert `EchoRunner`. Evidence: 80 unit/API tests, 12 PostgreSQL + Redis integration
@@ -140,7 +140,7 @@ policy and attempt-bound one-time approvals; the console is a static read-only c
 | Milestone | Objective | Status |
 |---|---|---|
 | [M1 Foundation](docs/milestones/M1-foundation.md) | Durable, idempotent runs through API → PostgreSQL → Redis → worker | **complete** — gate passed, [`reports/m1-verification.md`](reports/m1-verification.md) |
-| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | **in progress** — M2-T01 environment recorded ([`reports/m2-environment.md`](reports/m2-environment.md)); sandbox/workspace code not started |
+| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | **in progress** — M2-T01 environment recorded ([`reports/m2-environment.md`](reports/m2-environment.md)); M2-T02 `SandboxRunner` + Docker runner + worker mapping done; workspace store and isolation hardening next |
 | [M3 Triggers + observability + recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics, crash recovery | not started |
 | [M4 MCP gateway + policy + budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed MCP tools, approvals, token/cost budgets, audit | not started |
 | [M5 Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired version comparison API + React/TypeScript console | not started |
@@ -212,8 +212,10 @@ alembic.ini, pyproject.toml, task.ps1, .env.example
   the gateway and M6 review.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued` run;
   there is no automatic outbox reconciliation yet.
-- **Sandbox not built yet** — per-run container execution, isolation controls and the workspace
-  snapshot/restore benchmark are M2 (M2-T01 environment record done).
+- **Sandbox is early M2** — `DockerSandboxRunner` runs a per-attempt container and maps
+  exit/timeout/OOM/image-missing, but isolation hardening (uid, cap-drop, read-only rootfs, network
+  none, pids/cpu limits), bounded stdout/stderr and the workspace snapshot/restore benchmark are
+  not done yet (M2-T03..T12).
 - Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
   performance beyond what a report measured. Remaining limitations will be tracked in
   `reports/release_review.md`.
