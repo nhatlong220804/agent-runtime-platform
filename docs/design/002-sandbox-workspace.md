@@ -1,0 +1,268 @@
+# 002 - Sandboxed Execution and Content-Addressed Workspace
+
+| Field | Value |
+|---|---|
+| Author | Nguyen Hong Nhat Long |
+| Date | 2026-12-17 |
+| Status | draft (design complete; implementation not started) |
+| Milestone | [M2](../milestones/M2-sandbox-workspace.md) |
+| Related ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
+| Measured results | not measured yet; target `reports/snapshot_benchmark.md`, `reports/sandbox_security.md` |
+
+## 1. Problem and why now
+
+M1 proves the control plane with an inert `EchoRunner`. That runner executes no untrusted code
+and writes no files. The first job in the NVIDIA AI Agent Platform internship description is to
+make agent working files save and restore fast on tens of thousands of files; the platform also
+has to run each agent in its own isolated environment.
+
+Two things must be true before any real workload runs on the platform:
+
+1. **Isolation.** A packaged agent runs in a boundary the platform controls. Nothing it does can
+   read host secrets, escape its workspace, exhaust the host, or talk to the network except where
+   policy allows.
+2. **Workspace state.** An agent's working files survive a worker crash and can be handed to a
+   different worker. Snapshots and restores are correct first, and only then measured for speed.
+
+This is the M2 slice because a scheduler, an MCP gateway, and a version diff are all meaningless
+against an agent whose execution and state are not real.
+
+## 2. Goals / non-goals
+
+- Goal: `SandboxRunner` protocol that replaces `EchoRunner` for packaged workloads and maps exit,
+  timeout, OOM and signal outcomes onto the M1 run lifecycle without duplicate terminal events.
+- Goal: per-run container isolation with explicit controls: non-root, read-only rootfs where
+  supported, temp workspace only, CPU/memory/PID/wall-clock limits, bounded output, no implicit
+  credentials, network disabled by default.
+- Goal: content-addressed blob store with a versioned, deterministic manifest; snapshot and
+  restore are atomic, path-safe and hash-verified.
+- Goal: reproducible benchmark harness over 20,000 and 50,000 files comparing naive copy and tar
+  against dedup, parallel and incremental variants, with profiling evidence and retained raw data.
+- Non-goal: an OCI registry, gVisor/Firecracker/microVM production integration, remote object
+  storage, or a claim about hardware that was not benchmarked.
+- Non-goal: arbitrary host callbacks or a privileged Docker socket exposed to agent code.
+- Non-goal: semantics for non-idempotent external side effects; M2 documents the question and
+  leaves reconciliation policy to M4.
+
+## 3. Constraints (hard numbers)
+
+| Constraint | Value | Source |
+|---|---|---|
+| Local disk | benchmark data sets may reach tens of GB; one dataset at a time | dev machine |
+| Local Docker | verify before M2 starts; M1 recorded Docker unavailable locally | CONSTRAINTS.md |
+| Dataset scale | 500 smoke, 20,000 and 50,000 files full | ROADMAP target |
+| Speedup target | >= 40-60% vs naive copy on 20k+ files (target, not promise) | ROADMAP; report actual |
+| Security posture | no privileged containers, no Docker socket mount, no host binds beyond workspace | SECURITY_BASELINE.md |
+| Python | 3.12, stdlib `hashlib`/`os`/`shutil` first, no new dependency without ADR | CONSTRAINTS.md |
+| Time box | 1 milestone, slices 1-6 in order; correctness before timing | WORKING_RULES.md |
+
+## 4. Options considered
+
+| Option | How it works | Why rejected / chosen | Evidence |
+|---|---|---|---|
+| Subprocess runner with rlimits | `os.setrlimit`, separate uid, no container | weaker boundary: shared host filesystem, shared kernel namespaces, no rootfs control | rejected |
+| Docker container per run (chosen) | one container per run, non-root, read-only rootfs, tmpfs workspace | real boundary, docker is in the JD, debuggable | chosen, see ADR 003 |
+| Docker socket mounted into container | agent calls the Docker API | rejected: socket = host root; documented as a security boundary, never exposed | ADR 003 |
+| gVisor / Firecracker | stronger isolation, VM boundary | out of scope for M2; leaves room for a revisit trigger | ADR 003 revisit trigger |
+| Naive copy baseline | `shutil.copytree` into new dir | correctness reference and the baseline the JD asks to beat | benchmark baseline |
+| tar archive baseline | `tar` create/extract | second baseline, cheap to run, common in agent sandboxes | benchmark baseline |
+| Content-addressed store (chosen) | blob = SHA-256 of content; manifest maps paths to hashes | dedup is free, incremental is a manifest diff, integrity check is natural | ADR 002 |
+| Remote object store | S3/MinIO | out of scope, adds a service without a demonstrated failure it solves | ROADMAP non-goal |
+
+## 5. Design
+
+### 5.1 Components
+
+```
+worker (M1)
+   │  SandboxRunner.run(SandboxSpec)
+   ▼
+SandboxRunner  ──►  Docker daemon (localhost only, worker process is the only client)
+   │                   └─ container: non-root uid 10001, read-only rootfs, tmpfs /work,
+   │                      --cap-drop ALL, no-new-privileges, pids/mem/cpu limits,
+   │                      network none, wall-clock kill (SIGTERM → grace → SIGKILL)
+   │
+   ├─ workspace store (content-addressed) ── mounted/copied into container's /work
+   │     store/blobs/sha256/ab/<hash>
+   │     store/manifests/<run_id>/<attempt>.json
+   │
+   └─ result mapping: exit_code, status, duration_ms, oom_killed, timed_out,
+                      stdout/stderr bounded refs, output manifest ref
+```
+
+Ownership boundaries:
+
+- The **worker** owns run ownership and terminal writes (M1 rules unchanged). It never mounts or
+  executes agent content itself.
+- The **sandbox** owns process isolation and the workload's exit facts. It returns facts; it does
+  not write run status.
+- The **workspace store** owns blobs and manifests. It is a passive content store with no
+  authorization logic: holding a hash is not permission to read (cross-run access is a policy
+  question, raised in M4).
+
+### 5.2 Interfaces
+
+```python
+class SandboxRunner(Protocol):
+    def run(self, spec: SandboxSpec) -> SandboxResult: ...
+
+@dataclass(frozen=True)
+class Limits:
+    wall_seconds: int = 60          # 1..3600
+    memory_mb: int = 512
+    cpus: float = 1.0
+    pids: int = 128
+    output_bytes: int = 64 * 1024  # stdout/stderr cap each
+
+@dataclass(frozen=True)
+class SandboxSpec:
+    run_id: str
+    attempt: int
+    attempt_token: str
+    image: str                     # pinned digest, never :latest
+    command: list[str]
+    workspace_in: str | None       # manifest path to restore before start
+    limits: Limits
+    secret_refs: list[str]         # names only; values injected as read-only files
+    egress: EgressPolicy           # `none` only in M2
+
+@dataclass(frozen=True)
+class SandboxResult:
+    exit_code: int | None
+    timed_out: bool
+    oom_killed: bool
+    duration_ms: int
+    stdout_ref: str                # store key, truncated at output_bytes
+    stderr_ref: str
+    workspace_out: str | None      # manifest path of the final workspace snapshot
+    error: str | None              # sandbox_failed | image_missing | daemon_unavailable
+```
+
+Workspace CLI (library first, CLI for the harness and manual inspection):
+
+```text
+ws snapshot --workspace DIR --store DIR --out MANIFEST.json [--jobs N] [--pack]
+ws restore  --manifest MANIFEST.json --store DIR --dest DIR [--jobs N] [--verify]
+ws verify   --manifest MANIFEST.json --store DIR
+ws bench    --files 20000 --dupes 0.3 --out RAW.json          # harness only, scripts/
+```
+
+### 5.3 Data contract
+
+**Manifest** (`schema_version` is mandatory; any unknown version fails closed):
+
+```json
+{
+  "schema_version": 1,
+  "run_id": "uuid",
+  "attempt": 1,
+  "created_at": "2026-12-17T09:00:00Z",
+  "root": "/work",
+  "entries": [
+    {"path": "data/a.csv", "type": "file", "size": 12345, "mode": "0644",
+     "sha256": "hex64"},
+    {"path": "out/link", "type": "symlink", "target": "a.csv"},
+    {"path": "out/empty", "type": "dir"}
+  ],
+  "stats": {"files": 20000, "dirs": 300, "symlinks": 2,
+            "total_bytes": 123456789, "unique_blobs": 14000,
+            "unique_bytes": 98765432, "dedup_ratio": 0.2}
+}
+```
+
+Rules:
+
+- `entries` are sorted by `path` (byte order) and unique. `path` is relative, `/`-separated,
+  normalised, no leading `/`, no `..`, no `.` segments, no empty segment.
+- `sha256` is over exact file bytes. `size` is the byte length.
+- `mode` is stored as the low 12 permission bits only (no owner/uid/gid semantics).
+- `type` is `file | dir | symlink`. Symlink `target` must be relative and must not escape the
+  workspace root when resolved; `restore` rejects anything else.
+- `dedup_ratio = 1 - unique_blobs / files` when `files > 0`; it is a property of the data set,
+  not a claim about performance.
+- Blob layout: `store/blobs/sha256/<first2>/<full64>`. Writes go to a temp file in the same
+  directory, then `os.replace` (atomic on one filesystem). Restores verify size and hash on read,
+  and verify each written file against the manifest after write.
+- Manifests are stored under `store/manifests/<run_id>/<attempt>.json` and referenced by path.
+
+### 5.4 Failure modes
+
+| Failure | Detected by | System behavior | User sees | Test |
+|---|---|---|---|---|
+| Agent exits non-zero | sandbox result | M1 permanent-failure path once, no duplicate terminal event | `failed` with bounded error code | `test_nonzero_exit_maps_to_failed` |
+| Wall-clock exceeded | runner timer | SIGTERM, grace, SIGKILL; result `timed_out` | `timed_out` | `test_timeout_kills_container` |
+| OOM kill | cgroup event `oom_killed` | `failed` with `error_class=sandbox_oom` (not timeout) | `failed` error class | `test_oom_flag` |
+| Output exceeds cap | streaming byte counter | truncate, mark `stdout_truncated` | run still finishes; truncation visible | `test_output_truncated` |
+| Image missing | daemon lookup before start | no container started, typed `sandbox_failed`, run retryable per policy | `failed`/retry | `test_image_missing` |
+| Docker daemon down | connection error | `sandbox_unavailable`; readiness degraded; no false running state | `503` on ready; run stays queued/failed per policy | `test_daemon_unavailable` |
+| Corrupt or missing blob | hash check on restore | fail closed, no partial success, error names the blob | `failed` error class | `test_corrupt_blob_fails_closed` |
+| Manifest path escape (`..`, abs, symlink) | path normaliser before any write | reject whole manifest; nothing written outside dest | `failed` | `test_path_traversal_rejected` |
+| Unknown manifest version | schema check | reject | typed error | `test_schema_version_rejected` |
+| Stale attempt tries to snapshot | attempt token check in store namespace | rejected; no manifest overwrite for a newer attempt | log + event | `test_stale_attempt_cannot_write` |
+| Two workers restore identical blobs concurrently | temp file + replace | last writer wins, blob identical by content | none | `test_concurrent_restore_identical` |
+
+## 6. Rollout and rollback
+
+- The runner is selected by configuration `RUNNER=echo|sandbox`. `echo` stays the default until
+  M2 tests pass; the switch is a single env change, not a code edit.
+- Migration: none required for M1 tables. Optional new columns (`workspace_manifest`) are added
+  only when the worker records the output manifest; if added, they ship as a nullable Alembic
+  revision with downgrade.
+- Rollback: set `RUNNER=echo`, stop workers, revert to the previous image tag. Workspace blobs
+  under `store/` are additive and do not need rollback; manifests stay readable by older
+  versions or are ignored.
+- Feature flags are read at worker start and logged with the run.
+
+## 7. How we will know it works
+
+**Correctness first, timing second.** No timing run may be reported before the correctness suite
+passes.
+
+| Metric | Definition | Measured on | Threshold | Where recorded |
+|---|---|---|---|---|
+| Restore equivalence | restored tree hash-equal to source for all fixtures | random-tree property tests + benchmark datasets | 100% | `reports/sandbox_security.md` |
+| Path safety | traversal/symlink/absolute/malformed manifest rejected | security fixtures | 100% rejected, zero writes outside dest | same |
+| Isolation controls | non-root, cap-drop, no-new-privileges, limits, network none asserted from container inspect | integration test on real Docker | all controls present | same |
+| Snapshot wall time | p50/p95 over >= 5 repetitions | 20k and 50k file datasets | reported | `reports/snapshot_benchmark.md` |
+| Restore wall time | p50/p95 | same | reported | same |
+| Speedup vs naive copy | (copy_p50 - method_p50) / copy_p50 | same dataset, cache and hardware | >= 40-60% target; report actual | same |
+| Speedup vs tar | same, tar baseline | same | report actual | same |
+| Profiling | top hot functions and their share | cProfile + py-spy on the selected dataset | names the bottleneck the optimisation targets | report appendix |
+
+Benchmark rules (details in ADR 002 and `M2-sandbox-workspace.md`): one variable at a time, same
+data copies per method, randomised method order, >= 5 repetitions after one warm-up, record CPU /
+RAM / disk / filesystem / cache state, keep raw samples as JSON under `reports/local/`, and name
+any workload where the winning method is not faster.
+
+## 8. Risks
+
+| Risk | Likelihood | Impact | Mitigation | Early signal |
+|---|---|---|---|---|
+| Docker unavailable or slow on dev machine | medium | blocks integration + benchmark | check at M2 start; fall back to CI runner or local WSL2; record exact environment | `docker info` fails |
+| Cache state makes speedup unreproducible | high | credibility of the headline number | document cache state, report cold and warm separately, retain raw data | numbers swing > 20% between runs |
+| Hashing dominates for many small files | medium | dedup looks slower than copy | profile first; report where it loses; consider packing only if measured | profile shows sha256 > 50% |
+| Corrupt store or partial snapshot reports success | low | correctness/security | hash verify on read and after write; fail closed; integrity tests | any test that accepts a truncated file |
+| Symlink / Unicode name edge cases | medium | path escape or data loss | normalise paths, reject escaping symlinks, test Unicode + long names | failing property test |
+| Scope creep into registry/remote storage | medium | milestone slips | non-goals above; new service requires ADR | PR mentions S3/MinIO/gVisor |
+| Worker writes terminal twice when sandbox itself fails | low | contradicts M1 invariant | sandbox returns facts only; worker keeps single terminal writer | duplicate terminal event test |
+
+## 9. Open questions
+
+- [ ] Is Docker usable on the dev machine at M2 start (version, WSL2, cgroup v2)? Sign-off in
+  `reports/m2-environment.md` before benchmark work.
+- [ ] Which grace period between SIGTERM and SIGKILL? Start at 5 s; verify with a trap-ignoring
+  fixture before choosing.
+- [ ] Does the packed-blob option beat plain CAS for 50k small files, or only for transfer? Decide
+  from the benchmark.
+- [ ] Do we need hardlink support in manifests, or is duplicate content enough? Default: no.
+- [ ] Should snapshots carry a parent manifest id for incremental restore, or is "blob already
+  present in store" enough? Default: present-blob check; parent id only if a workload proves it
+  necessary.
+
+## 10. Spec vs reality
+
+Not implemented yet. Fill after M2:
+
+| Spec said | Reality was | Change made | ADR |
+|---|---|---|---|
+| | | | |

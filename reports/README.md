@@ -1,0 +1,40 @@
+# Reports — Evidence Index
+
+Every report answers the same four questions in the same order: **Measured / Worse than expected /
+Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
+measurements yet is `in progress`, not passed. Numbers in README or CV must link to a report here.
+
+**Status: all reports `not started` (docs phase, 2026-12-17). No implementation exists yet.**
+
+## Milestone gate reports
+
+| Report | Milestone | Question it answers | Gate status | Headline |
+|---|---|---|---|---|
+| [m1-verification.md](m1-verification.md) | M1 | Do durable, idempotent runs execute through API → PostgreSQL → Redis → worker with tests? | not started | — |
+| [m2-environment.md](m2-environment.md) | M2 | What Docker/CPU/RAM/disk does the benchmark environment actually have? | not started | — |
+| [snapshot_benchmark.md](snapshot_benchmark.md) | M2 | Is content-addressed snapshot/restore faster than copy/tar on 20k-50k files, and where is it not? | not started | — |
+| [sandbox_security.md](sandbox_security.md) | M2 | Are isolation controls and path/integrity invariants verified? | not started | — |
+| [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | not started | — |
+| [chaos.md](chaos.md) | M3 | How long is recovery after worker kill; do zombie/Redis/duplicate-scheduler cases behave as designed? | not started | — |
+| [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | not started | — |
+| [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | not started | — |
+| [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | not started | — |
+| [model_cost.md](model_cost.md) | M4 | Are per-run budgets pre-checked, post-accounted, versioned and honest about unknown? | not started | — |
+| [version_diff.md](version_diff.md) | M5 | Do two real RAG versions produce a paired, explainable diff (≥1 regression or honest negative)? | not started | — |
+| [console_e2e.md](console_e2e.md) | M5 | Do run list, timeline and diff work in Playwright incl. states and a11y basics? | not started | — |
+| [clean_start.md](clean_start.md) | M6 | Can a newcomer go from fresh checkout to healthy + smoke run in ≤ 10 min? | not started | — |
+| [final_verification.md](final_verification.md) | M6 | Does the complete verification matrix pass (incl. kind and rollback)? | not started | — |
+| [release_review.md](release_review.md) | M6 | Threat review, rollback drill, known limitations, release notes evidence | not started | — |
+
+## Reproduce commands (fill as scripts land)
+
+```text
+python scripts/load_test.py --concurrency 30,50 --requests 200      # after stack is up
+python scripts/bench_workspace.py --files 20000 --dupes 0.3
+python scripts/bench_event_query.py --rows 100000
+# exact commands are recorded inside each report's header
+```
+
+Raw data from benchmark/load/chaos runs lives under `reports/local/` (git-ignored). Each report
+names the raw-data path and the environment line (CPU/RAM/disk/filesystem/cache/limits) of the
+machine that produced it.

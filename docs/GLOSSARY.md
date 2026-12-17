@@ -1,0 +1,50 @@
+# Glossary
+
+Terms used consistently across designs, milestones, reports and code.
+
+| Term | Meaning in this repository |
+|---|---|
+| **Run** | One durable execution record of an agent version for one input. Has an id (UUID), status, attempt count and history. |
+| **Attempt** | One claim/execution of a run by a worker. `attempt` counts actual starts (1..max_attempts). A retry creates a new attempt of the same run. |
+| **Attempt token** | UUID minted on each claim (M3) and stored on the run row. Every write by that worker is guarded on it; a stale token is fenced. |
+| **Lease** | Time window during which a worker owns a running attempt (`lease_expires_at`, extended by heartbeats). Expired lease → reaper recovery. |
+| **Heartbeat** | Periodic guarded update by the worker while executing an attempt; extends the lease. Not proof of success. |
+| **Fencing** | Using the attempt token so an old worker whose attempt was recovered cannot write events or terminal state afterwards. |
+| **Reaper** | Process (any worker role) that finds runs with expired leases and requeues or fails them by policy, emitting `run.recovered`. |
+| **Recovery** | Action of the reaper on a stale running attempt: requeue with backoff if attempts remain, else terminal `failed` (or `cancelled` if a cancel was requested). |
+| **Idempotency key** | Client header on `POST /runs` (8..128 chars). Scoped to caller agent + request fingerprint; replay returns the original run; conflicting body → 409. |
+| **Trigger type** | `api`, `cron`, `webhook`, `chat`. Part of the run row; one shared run contract. |
+| **Trigger key** | Deterministic key for a logical trigger event (cron slot, webhook delivery, chat key). Unique partial index on `runs(trigger_key)` prevents duplicates. |
+| **Event (`run_events`)** | Persisted, ordered (per-run `seq`) state change or milestone. Source of truth for run history; SSE and the console derive from it. |
+| **SSE** | Server-Sent Events. Presentation stream of persisted events; `Last-Event-ID` replays from `seq`; never the authority. |
+| **EchoRunner** | M1 inert deterministic runner used only to exercise the control plane. Not a real agent. |
+| **Sandbox** | M2 per-run Docker container with non-root user, limits, read-only rootfs where supported, network none, no Docker socket exposure. |
+| **Workspace store** | M2 content-addressed blob store + manifests. `blobs/sha256/<first2>/<hash>` and `manifests/<run_id>/<attempt>.json`. |
+| **Manifest** | Versioned JSON mapping workspace paths to blob hashes/types/modes/symlink targets, plus stats. Deterministic ordering; unknown schema version rejected. |
+| **CAS** | Content-Addressed Storage — blobs keyed by SHA-256 of content. |
+| **Dedup ratio** | `1 - unique_blobs / files` for a dataset. A property of the data, not a performance claim. |
+| **Baseline** | The named comparison point for a performance claim: naive filesystem copy or tar in M2; same-run baseline for CI regression checks. |
+| **MCP** | Model Context Protocol. Tools are registered with server, name, version, schema; the gateway is the only invocation path (M4). |
+| **Tool gateway** | M4 single path: resolve → validate args → ownership → policy decision → approval/budget → invoke → validate/truncate/redact → audit. |
+| **Policy rule** | Row with effect `allow`, `deny`, `require_approval`, priority and conditions; evaluated in fixed order; first match decides; deny > allow at equal priority. |
+| **Fail closed** | A policy/authorization service error denies a privileged action rather than allowing it. |
+| **Approval** | One-time decision row bound to `(run_id, attempt_token, tool_call_id)` with expiry and `used_at`. Transitions `pending → approved|denied`; may become `stale`/`expired`. |
+| **Blocked** | Run status in M4 when a tool call requires approval. Holds no worker slot; resumed by a job after approval. |
+| **Budget** | Per-run limits: tokens in/out, cost (USD), tool call timeout, result size caps. Pre-checked where possible, post-accounted always. |
+| **Pricing version** | Label of the pricing config used for a `model_calls` cost row, so cost numbers reproduce after prices change. |
+| **`tokens_unknown`** | Flag set when a provider gives no usage data; cost is null, never zero. |
+| **Tool result envelope** | Typed wrapper for every tool call: status, tool name/version, data, error code, output count/bytes, latency, truncated. `data` is untrusted data. |
+| **Prompt injection** | Malicious instruction text inside tool output/documents. Treated as data; must not change policy, approvals or trigger follow-on calls. |
+| **Agent version** | M5 immutable config row (`version`, `model`, `prompt_ref`, `tools`, `settings`) with `config_hash = sha256(canonical JSON)`. |
+| **Fixture set** | M5 named, versioned, content-hashed list of inputs (from `rag-banking-assistant` golden set + small deterministic fixtures). |
+| **Diff job** | M5 async job comparing base and candidate versions on the same fixture set: paired per-case rows, summary, exclusions, provenance. |
+| **Outcome class** | Normalised run result: `answered`, `refused`, `failed`, `timed_out`, `cancelled`, `unknown`. |
+| **Regression flag** | `new_failure`, `fixed_failure`, `outcome_changed`, `latency_regression`, `cost_delta`, plus explicit exclusions. |
+| **Exclusion** | A fixture not compared because a run is missing/invalid; always explicit with a reason, never counted as a zero-cost success. |
+| **Uncontrolled diff** | Diff whose provenance shows differing concurrency/timeout/environment; latency regression flags are suppressed. |
+| **Clean start** | M6 test: fresh checkout + fresh environment + documented commands to healthy + one smoke run, timed (<= 10 min target). |
+| **SLO** | Service level objective draft in `docs/SLO.md`, filled with measured values from reports in M6; aspirational numbers are labelled. |
+| **Rollback drill** | M6 exercised procedure: previous image tag, readiness check, history unchanged, recorded with timestamps. |
+| **Claim** | A number/statement for README/CV/interview; tracked in `CLAIMS_REGISTER.md`; `unmeasured` until a committed report exists. |
+| **Spec vs reality** | Mandatory section in every design/ADR recording where implementation/measurement differed from the design and what changed. |
+| **Don't say** | Phrases forbidden without qualification: `production-ready`, `exactly-once`, `highly available`, unqualified `secure sandbox`. See CLAIMS_REGISTER anti-claims. |

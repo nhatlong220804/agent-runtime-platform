@@ -1,0 +1,51 @@
+# Claims Register
+
+Every measurable or comparative claim this project may put in README, a CV, LinkedIn or an
+interview must appear here **before** it is used. A claim is `unmeasured` until a committed
+report contains its number and reproduce command. Numbers are copied from the report, not typed
+from memory.
+
+> Rule of thumb: if you cannot link the report line, you cannot say the number.
+
+## Planned claims (all currently unmeasured)
+
+| ID | Claim (planned wording) | Milestone | Metric definition | Evidence required | Threshold / target | Status |
+|---|---|---|---|---|---|---|
+| C-01 | Runs survive worker crash; recovery observed in measured time | M3 | kill epoch → reaper requeue epoch ms | `reports/chaos.md` raw timeline | < 60 s target; actual recorded | unmeasured |
+| C-02 | API p95 control-plane latency under 30-50 concurrent runs | M3 | HTTP p95 of `GET /runs`, `GET /runs/{id}`, `POST /runs` | `reports/load_test.md` + raw JSON | <= 150-200 ms target; measured value recorded | unmeasured |
+| C-03 | Event history query 100k events under 200 ms | M3 | p95 of `GET /runs/{id}/events?after_seq&limit` and filtered list | `reports/event_query.md` + EXPLAIN | < 200 ms | unmeasured |
+| C-04 | Snapshot/restore speedup vs naive copy on 20k-50k files | M2 | p50/p95 wall time vs copy/tar baselines, same dataset/cache/hardware | `reports/snapshot_benchmark.md` + raw JSON + profile | >= 40-60% target; actual + workloads where it loses | unmeasured |
+| C-05 | Content-addressed dedup ratio on dataset | M2 | `1 - unique_blobs / files` | benchmark report | dataset property, not perf claim | unmeasured |
+| C-06 | Two-layer write guard on MCP server (statement validation + mode=ro) | existing `mcp-sql-agent` (prior) | tests asserting rejection | prior repo test output (not this repo) | — | measured elsewhere (link prior repo if used) |
+| C-07 | Adversarial matrix: every threat row expected outcome achieved | M4 | expected vs actual per row | `reports/policy_adversarial.md` | 100% rows | unmeasured |
+| C-08 | Policy evaluation latency (decision step, no provider call) | M4 | p50/p95 | `reports/policy_adversarial.md` | reported | unmeasured |
+| C-09 | Per-run token/cost accounted with pricing version; unknown flagged not zero | M4 | deterministic fake exact; real measured | `reports/model_cost.md` | exact for fake; honest unknown for real | unmeasured |
+| C-10 | Version diff finds ≥1 regression or honest negative on two real RAG versions | M5 | paired per-fixture flags | `reports/version_diff.md` | described, not a numeric promise | unmeasured |
+| C-11 | Console e2e green incl. loading/empty/error/partial states + a11y basics | M5 | Playwright pass | `reports/console_e2e.md` | green | unmeasured |
+| C-12 | Clean start ≤ 10 min from fresh checkout | M6 | timed fresh-env run | `reports/clean_start.md` | <= 10 min | unmeasured |
+| C-13 | Compose smoke: health ready + one real run through worker | M1/M6 | command output | `reports/m1-verification.md`, `clean_start.md` | pass | unmeasured |
+| C-14 | Kubernetes manifests: migrate Job + pods ready + smoke run | M6 | kind/k3s apply + run | `reports/final_verification.md` | pass | unmeasured |
+| C-15 | Rollback drill executed; history unchanged; readiness recovers | M6 | before/after query + timestamps | `reports/release_review.md` | pass | unmeasured |
+| C-16 | >= 20 meaningful M1 tests; full suite green | M1 | test counts + CI log | `reports/m1-verification.md`, CI | >= 20 meaningful | unmeasured |
+
+## Anti-claims (things we explicitly do NOT claim)
+
+| Do not say | Because | Say instead |
+|---|---|---|
+| "production-ready" / "ready for production" | no HA, single host, load is measured only in a lab setup | "operable on one host with documented limits" |
+| "exactly-once execution" | PostgreSQL + Redis gives at-least-once; side effects are workload concerns | "at-least-once with fencing per attempt" |
+| "highly available" / "horizontally scalable" | compose single-host; kind single node | "designed for multiple workers; measured at N concurrent runs on one host" |
+| "secure sandbox" without qualification | Docker socket is privileged; container isolation has known boundaries | "non-root container with controls A, B, C; socket never exposed" |
+| "supports millions of events" | only 100k-event query was measured | "event query measured at 100k rows" |
+| "MCP compatible with any server" | one adapter + fixture tested | "tested against the RAG tools and one fixture server" |
+| Any % speedup without naming baseline, dataset and cache state | numbers are only meaningful relative to conditions | full sentence with baseline + p50/p95 + conditions |
+| "statistically significant improvement" from small fixture N | no justified method yet | "paired counts: X changed, Y newly failed, ..." |
+
+## How a claim gets graduated
+
+1. A report is complete and committed; it contains the metric, environment line, reproduce
+   command and raw-data path.
+2. Update the row here: status → `measured`, link to the report file and metric name.
+3. The README/CV bullet may then state the number with a link to the report.
+4. If a later re-run changes the number materially, update the report (re-run) and the row; never
+   delete the old report silently.

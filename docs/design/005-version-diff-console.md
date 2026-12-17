@@ -1,0 +1,261 @@
+# 005 - Version Diff Engine and Read-Only Web Console
+
+| Field | Value |
+|---|---|
+| Author | Nguyen Hong Nhat Long |
+| Date | 2026-12-17 |
+| Status | draft (design complete; implementation not started) |
+| Milestone | [M5](../milestones/M5-version-diff-console.md) |
+| Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
+| Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
+
+## 1. Problem and why now
+
+M4 gives the platform real, governed agent runs. The next question a team asks before changing a
+prompt, a model or a tool list is: **did version B of the agent get better, worse, or just
+different?** A platform that can only show "latest run succeeded" cannot answer that. The
+NVIDIA JD describes two intern projects this milestone exceeds: a tool that "lines up runs of
+two agent versions, compares outcomes, duration and cost-related signals, and highlights
+regressions, delivered as an API with a simple view in the web console", and a run-status view
+with an activity log. The roadmap also requires a small React/TypeScript console because the
+JD lists it as a way to stand out and M5 is the first point where there is something real to
+show in a browser.
+
+Two normal failure modes this design explicitly rejects:
+
+- subtracting two global averages and calling every difference an improvement;
+- treating unknown cost or missing runs as zero.
+
+## 2. Goals / non-goals
+
+- Goal: an immutable agent-version registry with a config hash: model, prompt reference/version,
+  tool list with versions, runtime settings. Editing a version is creating a new version.
+- Goal: a fixture-set concept: named, versioned inputs derived from the RAG project's 130-question
+  golden set and small deterministic fixtures for tests.
+- Goal: a diff job that runs (or accepts existing runs of) base and candidate versions on the
+  exact same fixture set under controlled conditions and persists per-case and aggregate results.
+- Goal: regression classification with explanation codes: outcome changed, new failure, fixed
+  failure, latency regression, cost/token delta, missing data, unknown values.
+- Goal: a read-only React + TypeScript console with run list/status, run detail with event
+  timeline, and diff view; Playwright e2e in CI; every list state (loading, empty, error, partial)
+  handled.
+- Goal: measured evidence with two real versions of `rag-banking-assistant`: at least one found
+  regression or an honest negative result, reported.
+- Non-goal: a notebook replacement, chart builder, leaderboard across unrelated workloads,
+  editing/admin UI, causal claims from uncontrolled comparison, or claiming LLM-judge outcomes are
+  independently human validated.
+- Non-goal: fixing the RAG project's own quality numbers; M5 compares them, it does not improve
+  them.
+
+## 3. Constraints (hard numbers)
+
+| Constraint | Value | Source |
+|---|---|---|
+| Golden fixture set | `rag-banking-assistant` 130-question set (or a documented subset with held-out discipline) | 02-rag-agent reports |
+| Fixture-set version | content hash recorded in every diff | this design |
+| Diff API | async job with explicit `queued | running | succeeded | failed` states | this design |
+| Regression thresholds | outcome change is always flagged; latency regression if `delta_ms >= max(50 ms, 20% of base)`; cost delta always reported | ADR 008 |
+| Console runtime | static build served by nginx in compose; talks only to public API | console stack ADR 009 |
+| Browser tests | Playwright chromium; headless in CI; no access to DB/queue/secrets | this design |
+| Time box | 1 milestone; e2e and contrast/a11y checks part of the gate, not a follow-up | WORKING_RULES.md |
+
+## 4. Options considered
+
+| Option | How it works | Why rejected / chosen | Evidence |
+|---|---|---|---|
+| Compare only global averages of two version runs | mean latency, mean cost | hides per-case flips; a version that fails 10 hard questions can look cheaper | rejected; paired fixture design |
+| Fresh runs of both versions on the same fixture set at diff time (chosen) | diff job creates two run sets under one controlled config and compares paired results | removes confounders (different inputs, different worker count); reproducible provenance | ADR 008 |
+| Accept arbitrary existing runs | user picks any base/candidate runs | cheap, but confounded by config/runtime drift; can hide regressions | rejected as default; a documented "compare these two runs" view can be a later read-only feature |
+| LLM-judge score as the only outcome | judge decides better/worse | non-deterministic, self-graded, prompt injectable; not a platform metric | rejected; platform uses typed outcomes and workload-provided metrics; judge scores are recorded as one extra metric with calibration note |
+| Statistical significance claim from small N | p-values on 20 cases | overstated precision; paired categorical counts are what is honest at this N | rejected; report counts + raw deltas; CI only with justified method (ADR 008) |
+| React + TypeScript + Vite SPA (chosen) | static build, typed API client, Playwright e2e | JD asks for React/TS; small enough; no server-rendering dependency | ADR 009 |
+| Server-rendered Jinja templates | no JS build chain | does not demonstrate React/TS; JD lists it | rejected |
+| Next.js / SSR framework | richer routing/SEO | overkill for an internal read-only console; adds a server runtime to deploy | rejected in ADR 009 |
+
+## 5. Design
+
+### 5.1 Components
+
+```
+REST API (FastAPI)              Diff worker (RQ job)
+  /agents, /agent-versions  ──►  load fixture set (hash)
+  /fixture-sets                   create base run set (agent_version=base, fixture_set)
+  /diffs (POST) ─────────────►    create candidate run set (agent_version=candidate)
+  /diffs/{id} (GET)               wait for both terminal (bounded; timeouts recorded as exclusions)
+  /diffs/{id}/items               join per fixture → normalize outcomes → compare paired
+                                  persist diff_items + summary + exclusions
+                                  events: diff.created, diff.completed, diff.failed
+                                         │
+ React/TS console (read-only) ◄──────────┘  (public API only)
+   /runs            run list: filters (status, agent, trigger), pagination, health badges
+   /runs/:id        status, event timeline (M3 events), failure class, linked tool calls (M4), logs summary
+   /diffs           pick base/candidate versions + fixture set, see status
+   /diffs/:id       summary table, regression list, per-case explanation, exclusions
+```
+
+### 5.2 Interfaces
+
+```text
+POST /agents/{name}/versions      {version: "1.0.0", model: "...", prompt_ref: "sha256:...",
+                                    tools: [{"name":"search_policy","version":"1.0.0"}],
+                                    settings: {...}} → 201; same version again → 409 version_exists
+GET  /agents/{name}/versions      immutable list with config_hash
+GET  /agent-versions/{id}         full config + config_hash + created_at
+
+POST /fixture-sets                {name, source: "rag-banking-assistant", items: [...] } or
+                                  {name, generator: "rag_golden_set", subset: "all"}
+                                  → 201 {id, hash}   (hash = sha256(canonical items))
+GET  /fixture-sets/{id}           items paginated
+
+POST /diffs                       {base_version_id, candidate_version_id, fixture_set_id,
+                                    settings: {concurrency: 4, timeout_seconds: ...}}
+                                  → 202 {diff_id, status: "queued"}
+GET  /diffs?status=               list
+GET  /diffs/{id}                  {id, status, base_version, candidate_version, fixture_set,
+                                   provenance: {config_hashes, fixture_hash, concurrency,
+                                                environment, started_at, finished_at},
+                                   summary: {n_fixtures, compared, excluded, outcome_changed,
+                                             new_failure, fixed_failure, latency_regression,
+                                             cost_delta_sum, tokens_in_sum, tokens_out_sum,
+                                             unknown_cost_n},
+                                   exclusions: [{fixture_id, side, reason}],
+                                   regressions: [{fixture_id, flags, explanation_codes, ...}]}
+GET  /diffs/{id}/items?flag=      paginated per-case rows
+GET  /diffs/{id}/items/{fixture}  single case: base/candidate run ids, outcome class, metrics,
+                                  explanation codes
+
+GET  /runs, /runs/{id}, /runs/{id}/events   existing M1/M3 contracts, reused by console
+```
+
+**Outcome classification** — each run's terminal result is normalised to one string + metrics:
+
+| Outcome class | Meaning | Source |
+|---|---|---|
+| `answered` | agent produced an answer under workload rules | workload adapter (RAG project's evaluator) |
+| `refused` | agent explicitly declined under policy rules | workload adapter |
+| `failed` | platform failure or agent error | run status/error class |
+| `timed_out` | run exceeded timeout | run status |
+| `cancelled` | cancelled before terminal answer | run status |
+| `unknown` | no verifiable outcome could be derived | explicit; never silently treated as success |
+
+Workload metrics carried per case (numeric or null): `latency_ms`, `tokens_in`, `tokens_out`,
+`cost_usd`, `citation_present`, `citation_precision`, and tool call counts. Absent data stays
+`null`; never imputed as zero.
+
+**Diff rules (ADR 008):**
+
+- Same fixture set, same concurrency, same timeout, same environment recorded in provenance;
+  if concurrency differs the diff is marked `uncontrolled` and no latency regression is flagged.
+- Pair by fixture id; if only one side has a terminal run, the fixture is excluded with reason
+  (`base_missing_run`, `candidate_timeout`, `invalid_outcome`), never counted as a zero-cost
+  success.
+- `outcome_changed`: outcome class differs (any direction).
+- `new_failure`: base ∈ {answered, refused} and candidate ∈ {failed, timed_out}.
+- `fixed_failure`: the inverse.
+- `latency_regression`: candidate − base ≥ max(50 ms, 20% × base) on completed cases only.
+- `cost_delta`: candidate − base where both known; if either unknown → `unknown`.
+- Regression list = cases with ≥1 of {new_failure, outcome_changed, latency_regression} plus
+  cost increase above the documented threshold; fixed failures are listed separately.
+- Confidence intervals: only with a justified method and sufficient N; report paired counts and
+  raw deltas first. No significance claim from small samples.
+
+### 5.3 Data contract
+
+```
+agents(id uuid pk, name unique, created_at)
+agent_versions(id uuid pk, agent_id fk, version text, model text, prompt_ref text,
+               tools jsonb, settings jsonb, config_hash text unique?, created_at,
+               unique(agent_id, version))
+fixture_sets(id uuid pk, name text, source text, item_count int, hash text, created_at)
+fixtures(id uuid pk, set_id fk, name text, payload jsonb, payload_hash text,
+         unique(set_id, name))
+diff_jobs(id uuid pk, base_version_id fk, candidate_version_id fk, fixture_set_id fk,
+          status text check in (queued, running, succeeded, failed), settings jsonb,
+          summary jsonb null, provenance jsonb null, error_code text null,
+          created_at, started_at, finished_at)
+diff_items(id uuid pk, diff_id fk, fixture_id fk, base_run_id uuid null, candidate_run_id uuid null,
+           outcome_base text null, outcome_candidate text null, latency_base_ms int null,
+           latency_candidate_ms int null, cost_base numeric null, cost_candidate numeric null,
+           tokens_base jsonb null, tokens_candidate jsonb null,
+           flags jsonb default '[]', explanation_codes jsonb default '[]',
+           excluded_side text null, exclusion_reason text null,
+           unique(diff_id, fixture_id))
+```
+
+`config_hash = sha256(canonical_json({version, model, prompt_ref, tools, settings}))`.
+The `runs` table gains nullable `agent_version_fk` when a run comes from the registry; existing
+M1-M4 rows stay valid with null.
+
+### 5.4 Failure modes
+
+| Failure | Detected by | System behavior | User sees | Test |
+|---|---|---|---|---|
+| base version runs fail wholesale | terminal statuses after wait bound | diff `failed`, `error_code=base_run_failures`; partial excluded counts retained | readable failed state | `test_diff_failed_when_base_all_fail` |
+| one fixture missing on one side | join over fixture ids | excluded with reason, listed in `exclusions` | visible, never silently zero | `test_diff_excludes_missing_run` |
+| candidate cheaper because it answered fewer questions | per-case outcome classes | `outcome_changed`/`new_failure` rows dominate; summary shows answered counts both sides | reviewer sees the trade | `test_diff_cheaper_but_worse_is_not_improvement` |
+| unknown cost/tokens | null propagation | summary counts `unknown_cost_n`; deltas null not 0 | `unknown` badge | `test_diff_unknown_is_not_zero` |
+| diff requested while versions still running | state check | 409 `runs_incomplete` or returns `running` status with pending flag (choose per API) | pending state | `test_diff_pending_state` |
+| duplicate POST /diffs for same pair+fixture | optional idempotency key | returns existing pending/succeeded job if exact same inputs | same id | `test_diff_idempotent` |
+| large fixture set | pagination | items paginated, max page size enforced | fast list | `test_diff_items_pagination` |
+| console API down / slow | fetch error/timeout state | error panel with retry; no blank page | error message | `playwright_api_error_state` |
+| API returns partial run list | rendering | loading/empty/error states distinct; no stale data shown as current | correct states | `playwright_states` |
+| XSS via run/agent name in console | React escaping + tests | text rendered, never HTML injection | none | `playwright_no_dangerous_html` |
+| event timeline unordered after SSE reconnect | cursor by seq from API | timeline strictly ordered by seq | correct order | `playwright_timeline_order` |
+| keyboard-only user | tab order, labels | all actions reachable; status not color-only | accessible | `playwright_a11y_basics` |
+
+## 6. Rollout and rollback
+
+- Additive migration for new tables + nullable `runs.agent_version_fk`. Old clients unaffected.
+- Console is a static bundle served by its own compose service; enabling/disabling it is removing
+  a container, not changing API behaviour. Console reads only public API; no DB credentials exist
+  in the browser bundle.
+- Rollback: stop diff worker, revert image; pending diffs remain `queued` and can be re-run.
+  Diff rows are immutable evidence; re-running creates a new diff id.
+- Feature flags: `DIFF_WORKER_ENABLED`, `CONSOLE_ENABLED`.
+
+## 7. How we will know it works
+
+| Metric | Definition | Measured on | Threshold | Where recorded |
+|---|---|---|---|---|
+| Diff completeness | fixtures compared + excluded == total, no silent zeros | integration + unit | 100% | `version_diff.md` |
+| Regression detection | each regression flag has a fixture with that behaviour | unit tests + two real RAG versions | every flag exercised by a real or fixture case | `version_diff.md` |
+| Real versions | two `rag-banking-assistant` versions run under controlled config | golden set (documented subset or full) | both complete; ≥1 regression found or honest negative result documented | `version_diff.md` |
+| Provenance | every diff stores config hashes, fixture hash, concurrency, environment | API inspection test | 100% | `version_diff.md` |
+| Console e2e | run list, run detail timeline, diff selection/result, all states | Playwright in CI | green | `console_e2e.md` |
+| Accessibility basics | labels, focus order, contrast, non-color status cues | Playwright + manual checklist | no critical issues | `console_e2e.md` |
+| Type safety | `tsc --noEmit` + lint + production build | CI | green | CI log |
+| Regression | M1-M4 suites remain green | CI | green | CI log |
+
+## 8. Risks
+
+| Risk | Likelihood | Impact | Mitigation | Early signal |
+|---|---|---|---|---|
+| Lining up two real RAG agent versions is harder than expected (versioned config not existing yet) | medium-high | M5 slips | define version config as a thin adapter over 02's parameters (model/prompt/retrieval settings) and run identical fixtures; do not rebuild the RAG app | > 1 day spent on adapter with no running diff |
+| LLM-judge metric self-graded | medium | over-claim | label judge metric with calibration status; never present as ground truth; keep typed outcomes primary | report says "score improved" without judge caveat |
+| Small N significance | medium | credibility | paired counts + raw deltas first; CIs only with justified method | p-values from < 30 pairs |
+| Frontend scope creep | medium | milestone slips | three views only: run list, run detail, diff; no admin/editing; no chart builder | new route added beyond the three |
+| Playwright flakes in CI | medium | red CI | deterministic seeded fixture data; wait on API responses not arbitrary sleeps; retries only for infrastructure | test fails then passes without code change |
+| Console leaks data via bundle or logs | low | security | static bundle has no secrets; API token from env at runtime; test bundle for secret patterns | token string in dist/ |
+| Diff worker starvation under load | low | slow diffs | diffs are queued RQ jobs with own queue name; bounded concurrency; report queue wait | diff jobs wait behind long runs |
+
+## 9. Open questions
+
+- [ ] Which two versions of `rag-banking-assistant` do we compare? Candidate: baseline config vs
+  a deliberate change (e.g., prompt variant or retrieval `k` change) with expected direction
+  documented before running.
+- [ ] Full 130 questions or a documented subset for the report? Default: full if runtime < 10 min,
+  otherwise a fixed subset documented in provenance.
+- [ ] Should the console show tool calls (M4) in the run detail timeline? Default: yes, as a
+  compact list, no raw tool outputs.
+- [ ] Is a diff "idempotency key" needed? Default: no for v1; duplicate clicks create two jobs,
+  which is harmless but should be deduplicated by UI disable.
+- [ ] Does the diff worker need to run candidate and base concurrently to control for time of day
+  / provider drift? Default: sequential per fixture, alternated order, recorded.
+
+## 10. Spec vs reality
+
+Not implemented yet. Fill after M5.
+
+| Spec said | Reality was | Change made | ADR |
+|---|---|---|---|
+| | | | |

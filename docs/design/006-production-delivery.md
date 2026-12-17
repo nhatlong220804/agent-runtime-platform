@@ -1,0 +1,230 @@
+# 006 - Reproducible Delivery, Operations and Release Evidence
+
+| Field | Value |
+|---|---|
+| Author | Nguyen Hong Nhat Long |
+| Date | 2026-12-17 |
+| Status | draft (design complete; implementation not started) |
+| Milestone | [M6](../milestones/M6-production-delivery.md) |
+| Related ADRs | [010-deployment-and-ci](../adr/010-deployment-and-ci.md) |
+| Measured results | not measured yet; target `reports/clean_start.md`, `reports/final_verification.md`, `reports/release_review.md` |
+
+## 1. Problem and why now
+
+After M1-M5 the platform has a durable control plane, a sandboxed runner with a fast workspace
+store, triggers, recovery, observability, a governed MCP tool path, version diff and a console.
+What is still missing is the thing that turns a pile of scripts on one laptop into something
+another engineer can run: **a reproducible deployment, a release process, an operational
+runbook, a measured SLO and a rollback path that was actually exercised.**
+
+The NVIDIA JD rewards a candidate who can "ship work to real teams through a weekly release
+cycle", owns a project "from design through a production release", and works from written
+designs. M6 is the evidence that this repository could survive a code review and a hand-off to
+another team. It does **not** claim to be a production service for NVIDIA's scale; it claims to
+be demonstrably operable and honest.
+
+## 2. Goals / non-goals
+
+- Goal: deterministic clean setup for API, worker, scheduler/reaper, PostgreSQL 16, Redis 7,
+  sandbox runner, workspace store and console — from a clean checkout on a documented OS.
+- Goal: non-root multi-stage images, pinned/configurable versions, healthchecks, migrations on
+  start/job, secrets handling, explicit local vs production-like configuration.
+- Goal: Docker Compose deployment plus kind/k3s manifests with probes, resource requests/limits,
+  migration job and console service; no new managed service without a demonstrated need.
+- Goal: SLO draft whose targets reference measured M1-M5 numbers (no aspirational numbers left
+  unlabeled), alert candidates, bounded failure response.
+- Goal: operational runbook covering start, health, backlog, stuck runs, recovery, snapshot
+  corruption, policy failures, database/Redis outage and rollback — commands safe and actually
+  exercised.
+- Goal: full security/design review: every threat mitigated, tested or explicitly accepted.
+- Goal: complete evidence set: every report in `reports/README.md` has a status; all ADRs have
+  consequences and revisit triggers; all designs have `Spec vs reality`; demo video 60-90 s;
+  release notes; tag `v0.1.0`.
+- Non-goal: claiming high availability, a managed production service, enterprise security
+  certification, sustained internet-scale load, or hiding limitations behind the phrase
+  `production-ready`.
+- Non-goal: building a new feature to fill time after M5; optional items are cut first.
+
+## 3. Constraints (hard numbers)
+
+| Constraint | Value | Source |
+|---|---|---|
+| Clean-start target | another person follows README from a clean checkout in <= 10 min | ROADMAP target |
+| SLO inputs | measured M3 loads: p95, recovery time, queue age, error rate | reports/load_test.md, chaos.md |
+| Compose services | postgres, redis, api, worker (scheduler+reaper role), console; optional prometheus profile | this design |
+| kind/k3s | single-node cluster; in-cluster postgres/redis as dev-grade single replica; migration Job | this design |
+| Image posture | non-root user, read-only rootfs where supported, healthcheck, pinned digests in compose | SECURITY_BASELINE.md |
+| Release process | every release is a git tag + `reports/release_review.md` + verification matrix | WORKING_RULES.md |
+| CI | GitHub Actions; heavy benchmarks nightly/dispatch, not on every PR | ADR 010 |
+| Rollback drill | executed at least once and recorded with commands and observed state | this design |
+| Demo | 60-90 s video/GIF showing one real run, one failure/recovery, one policy denial, one version diff | ROADMAP target |
+
+## 4. Options considered
+
+| Option | How it works | Why rejected / chosen | Evidence |
+|---|---|---|---|
+| Scripts + manual `docker run` commands | a `deploy.sh` with running containers | not reproducible, order-of-start traps, no health semantics | rejected |
+| Docker Compose for M6 and local (chosen) | one file, healthchecks, migrations job/entrypoint, named volumes | simple, inspectable, matches local dev; JD asks for Docker | ADR 010 |
+| Helm chart | templated k8s release | overkill for one app; raw manifests are reviewable by an NVIDIA reviewer without Helm knowledge | rejected for M6; revisit if multiple environments multiply |
+| Managed cloud (EKS, RDS, ElastiCache) | cloud services | cost and credentials out of scope; cannot be reproduced by reviewer offline | rejected; documented as "not done" |
+| GitHub Actions only on PR | one job | long integration jobs slow feedback; benchmark noise on shared runners | rejected: split fast PR gates vs nightly/dispatch heavy |
+| Benchmark regression gate with absolute public-runner thresholds | fail if p95 > 200 ms on any runner | public runners are noisy, gate would flake | rejected; ADR 010 uses same-run baseline or informational trend, gated only when stable |
+| Tag `v0.1.0` after all reports + checklist (chosen) | release notes + verification matrix | honest v0.1.0, not a marketing `v1` | chosen |
+
+## 5. Design
+
+### 5.1 Components / deployment topology
+
+```
+                     ┌───────────────────────────── Docker Compose or kind (single node) ─────────────────────────────┐
+  browser ──HTTPS──► │ console (nginx, static React bundle)                                                             │
+                     │        │ /api (reverse proxy or configured API base URL)                                             │
+                     │        ▼                                                                                          │
+                     │ api (FastAPI + uvicorn, non-root)  ───────► postgres 16 (volume)                                  │
+                     │        │  ▲                                                                                       │
+                     │        ▼  │ RQ (orm: redis 7)                                                                    │
+                     │ worker (claim, heartbeat, reaper, scheduler role flags) ──► docker daemon (host socket, worker     │
+                     │        │                                                     only — never mounted into sandbox)   │
+                     │        └─► workspace store volume (content-addressed blobs + manifests)                           │
+                     │                  └─► sandbox container per run (Docker, no network, non-root, limits)             │
+                     │ optional profile: prometheus scraping /metrics (for dashboard evidence)                           │
+                     └──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Services and commands (one image, different command per role):
+
+| Service | Command | Depends on | Healthcheck |
+|---|---|---|---|
+| `api` | `uvicorn agent_platform.api:app --host 0.0.0.0 --port 8000` | postgres healthy, redis healthy | `/health/live`, `/health/ready` |
+| `worker` | `python -m agent_platform.worker` (scheduler/reaper enabled by env) | postgres, redis, docker socket, store volume | heartbeat metric / PID check via `worker heartbeat` file + log |
+| `console` | nginx serving `/usr/share/nginx/html` built bundle | api healthy | HTTP 200 on `/` |
+| `postgres` | official image 16 at pinned digest | — | `pg_isready` |
+| `redis` | official image 7 at pinned digest | — | `redis-cli ping` |
+| `migrate` | one-shot `alembic upgrade head` job/entrypoint dependency | postgres healthy | exit 0 (used as `depends_on` condition) |
+| `prometheus` (profile optional) | scrape api/worker `/metrics` | — | — |
+
+### 5.2 Interfaces / commands
+
+```text
+make up            # docker compose up -d --build (or: .\task.ps1 up)
+make down          # docker compose down
+make logs          # docker compose logs -f api worker
+make test          # unit + API tests (no services)
+make test-integration  # requires compose postgres/redis or CI services
+make smoke         # health checks + one successful API run through a real worker
+make k8s-apply     # kubectl apply -k deploy/k8s (kind/k3s context)
+make rollback TAG=0.1.0-prev   # documented image retag + compose up -d / kubectl set image
+```
+
+Environment (`CONSTRAINTS.md` + this milestone):
+
+| Variable | Default | Used by | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | compose service URL | api, worker, migrate | never logged with password |
+| `REDIS_URL` | `redis://redis:6379/0` | api, worker | queue only |
+| `RUNNER` | `echo` in tests, `sandbox` in compose | worker | switch back to `echo` for rollback |
+| `WORKSPACE_STORE` | `/data/workspace` | worker | volume mount |
+| `SCHEDULER_ENABLED`, `REAPER_ENABLED` | `true` in compose | worker | flags logged once |
+| `TOOL_GATEWAY_ENABLED`, `CONSOLE_ENABLED`, `DIFF_WORKER_ENABLED` | per compose | api/worker | |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | api, worker | console exporter fallback |
+| `WEBHOOK_SECRETS` | example only in `.env.example` | api | values never committed |
+| `API_TOKEN` | generated in compose example | api, console config | console sends header; not baked in bundle |
+
+### 5.3 Data / state safety
+
+- **Volumes:** `pgdata`, `redisdata`, `workspace` (blobs/manifests). Backups are copy of the
+  workspace directory plus `pg_dump`; documented in runbook with restore steps and a tested
+  restore into a scratch volume.
+- **Migrations:** Alembic; every migration has downgrade or an explicit "forward recovery only"
+  note. A migration that cannot roll back is called out in the release notes with the forward
+  recovery commands.
+- **Rollback drill:** tag images with semver; rolling back means pinning the previous image tag
+  for api/worker/console, `docker compose up -d`, verifying `/health/ready`, and confirming that
+  existing run history and audit rows are unchanged (a query before/after). Worker drain:
+  `docker compose stop worker` waits for grace, then forced kill; active runs are recovered by
+  the M3 reaper on the next start.
+- **Secrets:** `.env` ignored; `.env.example` names only; Docker secrets or file mounts are the
+  documented production-like path; no secret in images, logs, audit or console bundle.
+
+### 5.4 Failure modes / operations table
+
+| Incident | Detection | Response | Runbook section |
+|---|---|---|---|
+| api crashes/restarts | container healthcheck, `/health/live` | restart policy, compose/k8s restarts; readiness gates traffic | Startup & health |
+| queue backlog | alert candidate `oldest_queued_age_seconds` rising, worker down | check worker health, redis, restart worker, reconcile queue | Queue backlog |
+| stuck / many `running` runs after crash | lease expiry metric, `run.recovered` events | verify reaper enabled; manual run of recovery command if needed | Stuck runs |
+| snapshot store corruption | restore fails closed hash check; `snapshot_corruption` counter | identify affected manifest, quarantine, restore from backup, re-run affected runs | Snapshot corruption |
+| policy failures / gateway down | `policy_unavailable` denials, gateway health | fail closed by design; fix service, re-run tool call; no bypass | Policy failures |
+| DB outage | `/health/ready` false, API 503 | restart db, verify readiness, reconcile | Database outage |
+| Redis outage | queue errors, `/health/ready` degraded | restart redis; reconciliation re-enqueues durable queued runs; no history lost | Redis outage |
+| bad release | smoke or SLO breach after deploy | rollback procedure with previous tag, verify, announce in release notes | Rollback |
+| secret rotation | scheduled | update env/secret, restart, verify no old value in logs | Secrets |
+
+### 5.5 SLO draft (starter values measured in M3; updated in M6)
+
+Table lives in [`../SLO.md`](../SLO.md); M6 accepts it only after every target has a measured
+value from `reports/` or an explicit `unmeasured` label.
+
+### 5.6 CI gates
+
+| Gate | Trigger | Job | Pass condition |
+|---|---|---|---|
+| G1 | every PR/push | lint + type + unit/API tests | green, no skipped tests counted as pass |
+| G2 | every PR/push | integration (postgres:16, redis:7 services) | all integration tests green |
+| G3 | every PR/push | frontend typecheck/lint/test/build | green |
+| G4 | every PR/push | compose smoke | clean build, health ready, one API-created run succeeds through real worker |
+| G5 | every PR/push | fast deterministic regression checks (snapshot correctness small fixture, policy matrix, diff rules) | green within fixed time budget |
+| G6 | nightly / workflow_dispatch | full benchmark (20k-50k files), load test, chaos, e2e Playwright | completed; results uploaded as artifacts; regressions compared against same-run baseline or reviewed manually |
+| G7 | tag `v*` | release workflow | builds tagged images, creates GitHub release with verification matrix from reports |
+
+## 6. Rollout and rollback
+
+Rollout order for the release candidate: merge M6 PR → tag `v0.1.0` → CI release workflow builds
+images → run clean-start on a second machine/account (or documented fresh directory) → publish
+release notes with known limitations → demo recording.
+
+Rollback of the release: previous tag's images redeployed; migration downgrade only if the
+release notes say it is safe, otherwise forward recovery commands. The rollback drill is part of
+the acceptance gate and is recorded with timestamps and observed state.
+
+## 7. How we will know it works
+
+| Check | Definition | Threshold | Report |
+|---|---|---|---|
+| Clean start | fresh clone in fresh environment → `compose up` → healthy + one smoke run | <= 10 min, zero undocumented manual steps | `clean_start.md` |
+| Verification matrix | every row maps to a command or report | 100% rows have status + link | `final_verification.md` |
+| Rollback drill | executed with timestamps, state before/after | history intact, readiness true within target | `release_review.md` |
+| SLO | each target has measured value or `unmeasured` label | no unlabeled aspirational number | `SLO.md` + `release_review.md` |
+| Threat review | each threat mitigated/tested/accepted | 100% | `docs/THREAT_MODEL.md` + `release_review.md` |
+| K8s manifests | kind apply, pods ready, one smoke run, migration job succeeded | all probes green | `final_verification.md` |
+| Demo | 60-90 s video | shows real run, failure/recovery, policy denial, version diff; narrates 1 decision + 1 failure | link in README |
+| Reports index | every report exists or is marked `in progress`/`not started` with reason | no silent gaps | `reports/README.md` |
+
+## 8. Risks
+
+| Risk | Likelihood | Impact | Mitigation | Early signal |
+|---|---|---|---|---|
+| M6 becomes "write more docs" without a real deliverable | medium | weak final milestone | code deliverables: compose, k8s, CI, rollback drill; docs are evidence, not the product | PR has only markdown |
+| kind/k3s resource limits on dev machine | medium | cannot run M6 manifests | single-node kind, low requests, postgres/redis small; fallback: k3s or document unverified | `kind create cluster` fails |
+| Rolling all 6 milestones in limited time | high | incomplete evidence | cut optional items first (per ROADMAP), never cut tests/docs/measurements; status honestly says what is not done | a report says "in progress" at release |
+| CI minutes / flaky e2e | medium | red gates | path filters, cached deps, retries only for infra; deterministic fixture data | e2e passes on rerun without code change |
+| Claiming production readiness | medium | credibility with NVIDIA reviewer | README limitations section; `not production-ready` wording in release notes; SLO says measured only | README uses "production-ready" |
+| Chinese whispers between design docs and behaviour | medium | reviewer finds mismatch | Spec vs reality filled in every design; release review cross-checks | design says X, tests assert Y |
+
+## 9. Open questions
+
+- [ ] Is the K8s target `kind` only, or also `k3s`? Decide by what runs on the dev machine at M6
+  start; record which was executed.
+- [ ] Should Prometheus run in compose default profile or optional profile? Default optional to
+  keep clean-start light; screenshots use the profile.
+- [ ] How long is the demo video, and what exactly does it show? Script in M6 milestone doc.
+- [ ] Which reports remain `in progress` at v0.1.0 if time runs out, and where is that stated?
+  Default: `reports/README.md` and release notes; never silently omitted.
+
+## 10. Spec vs reality
+
+Not implemented yet. Fill after M6.
+
+| Spec said | Reality was | Change made | ADR |
+|---|---|---|---|
+| | | | |

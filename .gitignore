@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / console
+node_modules/
+console/dist/
+console/test-results/
+playwright-report/
+
+# Local data / artifacts (never commit)
+reports/local/
+logs/
+*.log
+*.db
+*.sqlite3
+workspace-store/
+store/
+data/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local coding-assistant state
+.commandcode/
+.superpowers/

@@ -1,0 +1,154 @@
+# Runbook — Operating the Agent Runtime Platform
+
+**Status:** draft. Commands in this file are the planned operational commands for M6; they must be
+exercised and their output recorded in `reports/clean_start.md`, `reports/chaos.md` or
+`reports/release_review.md` before this runbook is marked verified. Until then treat every
+command as **unverified**.
+
+Compose service names assumed: `api`, `worker`, `postgres`, `redis`, `console`, `migrate`.
+Environment variables and defaults are listed in `design/006-production-delivery.md` §5.2.
+
+## 1. Start / stop / health
+
+```text
+docker compose up -d --build                     # start everything (migrate job runs first)
+docker compose ps                                # services and health states
+curl -fsS http://localhost:8000/health/live      # api process alive
+curl -fsS http://localhost:8000/health/ready     # 200 only when DB and queue are healthy
+docker compose logs -f api worker                # structured JSON logs
+docker compose down                              # stop (volumes stay)
+```
+
+Health interpretation:
+
+| Result | Meaning | First response |
+|---|---|---|
+| live ok, ready 200 | healthy | none |
+| live ok, ready 503 | dependency unhealthy (DB or queue) | check `postgres`/`redis` health, see §6/§7 |
+| live fails | api process down | inspect `docker compose logs api`; restart service |
+
+## 2. Queue backlog
+
+Signals: `oldest_queued_age_seconds` rising; `queue_wait_seconds` p95 up; `worker_inflight_runs`
+low or zero; workers repeatedly restarting.
+
+```text
+docker compose ps worker
+docker compose logs --tail=200 worker
+docker compose exec api python -m agent_platform.cli runs --status queued --limit 20
+# reconciliation is automatic: a queued run older than RECONCILE_AGE without a live job is re-enqueued by run id
+```
+
+If workers are healthy and idle while runs stay queued → check Redis connectivity; a restarted
+Redis loses dispatch but not history — reconciliation re-enqueues durable `queued` runs.
+
+## 3. Stuck or stale runs
+
+```text
+# list running runs whose lease has expired (the reaper's candidates)
+docker compose exec api python -m agent_platform.cli runs --status running --stale --limit 20
+# reaper events for a run
+curl -fsS "http://localhost:8000/runs/<run_id>/events?after_seq=0&limit=100" | jq '.items[] | select(.type|test("recovered|retry"))'
+```
+
+Expected automatic behaviour: reaper requeues with backoff while attempts remain, emits
+`run.recovered` then `run.retry_scheduled`; at `max_attempts` it emits `run.failed` with
+`lease_expired`. A run recovered repeatedly is a poison workload signal — inspect its input and
+events before any manual intervention. Do **not** manually update status in the database.
+
+## 4. Snapshot / workspace corruption
+
+Signal: restore fails closed with a hash mismatch (`corrupt_blob`, `missing_blob`), or
+`reports/` evidence shows `snapshot_corruption`.
+
+- Never delete a manifest or blob to make an error disappear; first identify affected run ids and
+  the blob hash from the error.
+- Verify the store: `ws verify --manifest MANIFEST.json --store WORKSPACE_STORE`.
+- Restore from backup (copy of workspace directory + `pg_dump`) into a scratch volume, verify,
+  then re-run affected runs. Record what was lost and which runs were rerun.
+- A failed restore is a correctness incident (S-10), not a retryable warning.
+
+## 5. Policy / approval failures
+
+Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `approval_stale`,
+`rate_limited` spikes.
+
+- Fail-closed is the designed behaviour: a policy-service error **denies** the privileged action.
+  There is no override; fix the policy service and re-run the tool call or inform the owner.
+- Approval stuck in `pending`: check expiry (default 24 h); after expiry the call is denied.
+  An approval bound to an older `attempt_token` is `stale` — the tool call must be requested again
+  under the new attempt. Do not edit approval rows in SQL.
+- To disable a tool: `PATCH /policies/{id}` (disable) or mark its server unhealthy — record the
+  change and who made it.
+
+## 6. PostgreSQL outage
+
+Signal: `/health/ready` 503, API 503 `database_unavailable` for writes/reads.
+
+1. Check `docker compose ps postgres` and logs.
+2. Restart the service; wait for ready 200.
+3. Verify no runs were marked succeeded by a fallback path (none exists — there is no local
+   fallback).
+4. If the volume is corrupt: do not `down -v`; copy the volume for diagnosis first, restore from
+   backup, then verify run history.
+
+## 7. Redis outage
+
+Signal: `/health/ready` degraded, queue errors, `queue_unavailable` on enqueue.
+
+1. Durable state is in PostgreSQL; history is not lost.
+2. Restart Redis; workers can claim again.
+3. Reconciliation re-enqueues `queued` runs whose dispatch was lost (by run id, at least once).
+4. Confirm queue wait recovers; record the incident timeline.
+
+## 8. Worker drain, forced kill, recovery
+
+```text
+docker compose stop worker          # graceful drain: gives workers their stop grace period
+docker compose kill worker          # forced kill if needed
+docker compose up -d worker         # restart with recoverer role; reaper picks up stale leases
+```
+
+- After a forced kill, expect `run.recovered` + `run.retry_scheduled` events; measure detection
+  and recovery time from raw timestamps.
+- A run that runs out of attempts is `failed` with `lease_expired`; it is not retried forever.
+
+## 9. Rollback
+
+1. Identify previous tag (compose: `APP_TAG=<previous>`; git: `git tag` / release notes).
+2. Pin previous image tags for `api`, `worker`, `console`; `docker compose up -d`.
+3. Verify `/health/ready`, then confirm run history is unchanged: count and last id before and
+   after (record both).
+4. Apply the previous image without deleting run/audit history. If the current migration is
+   forward-only, follow the release notes' forward recovery steps instead of downgrade.
+5. Record the drill in `reports/release_review.md` with timestamps and observed state.
+
+## 10. Rollback drill checklist (M6)
+
+- [ ] note current image tag + git tag; note run count and last run id + event count
+- [ ] deploy previous tag; wait for readiness; curl `/health/ready`
+- [ ] rerun the count query; confirm unchanged; take one smoke run
+- [ ] record timestamps (start, ready, verified), observed state, and anything surprising
+- [ ] deploy the new tag again (or leave previous per decision) and record which is live
+
+## 11. Secret rotation
+
+- Rotate values in the deployment environment/secret store (never in the repo, never in audit).
+- Restart the consuming service; verify logs do not contain the old value.
+- Webhook HMAC secrets: rotate source and app together; note the overlap window if any.
+- Api token (console): issue new, update console runtime config, restart console; the old token
+  rejected after restart.
+
+## 12. Backup and restore (M6)
+
+- What to back up: PostgreSQL (`pg_dump`), workspace store directory (blobs + manifests), the
+  `.env`/secret names (values in the secret store, not here).
+- Plan: schedule, retention, a tested restore into a scratch volume at least once in M6, recorded
+  time to restore.
+- A restore that succeeds but is not hash-verified is not a restore.
+
+---
+
+**Unverified items until M6**: all commands unless the referenced report section says otherwise.
+When the runbook is verified, replace this line with the list of reports that executed each
+section.

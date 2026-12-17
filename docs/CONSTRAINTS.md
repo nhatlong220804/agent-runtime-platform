@@ -1,0 +1,73 @@
+# Engineering Constraints and Defaults
+
+These are binding defaults, not aspirations. Change one only through an ADR linked from the
+affected milestone.
+
+## Runtime and dependencies
+
+| Area | Default | Reason / revisit trigger |
+|---|---|---|
+| Python | 3.12 locally and in CI | matches the existing portfolio; typed SQLAlchemy and FastAPI support |
+| API | FastAPI + Pydantic v2 | explicit schemas and generated API docs |
+| Persistence | PostgreSQL 16 | relational run history and transactional transitions |
+| Test database | SQLite plus explicit PostgreSQL integration tests | fast feedback without pretending dialects are identical |
+| Queue | Redis 7 + RQ | small, inspectable queue for run identifiers |
+| ORM/migrations | SQLAlchemy 2 + Alembic | explicit transaction boundaries and reproducible schema history |
+| API server | Uvicorn | simple ASGI deployment |
+| Unit tests | pytest, httpx, freezegun only if needed | avoid unnecessary test frameworks |
+| Frontend | React + TypeScript in M5, not before | console is a later vertical slice |
+| Deployment | Docker Compose first; kind/Kubernetes in M6 | prove service interaction before orchestration |
+
+## Durability and concurrency
+
+- PostgreSQL, not Redis or process memory, is authoritative for runs and run events.
+- Queue messages carry a run UUID, not a mutable full run document.
+- Every state transition has one explicit writer and one transaction boundary.
+- A database row version or guarded update prevents stale writers from overwriting terminal state.
+- An external side effect is outside a database transaction; the design must still make its retry
+  behavior auditable. M1's fake runner performs no external side effects.
+- Idempotency keys are scoped to the caller-provided agent name and request fingerprint.
+  Reusing a key with different input returns `409 idempotency_conflict`.
+- Timestamps are UTC; run deadlines are compared using an injectable clock in tests.
+- Pagination is bounded; no unbounded `GET /runs` or event response.
+
+## M1 limits
+
+| Setting | Default | Notes |
+|---|---:|---|
+| `RUN_DEFAULT_TIMEOUT_SECONDS` | 30 | validated input allows 1–3600 |
+| `RUN_DEFAULT_MAX_ATTEMPTS` | 3 | total attempts, not retries after the first |
+| `RUN_RETRY_BASE_SECONDS` | 1 | exponential backoff with attempt index |
+| `RUN_STALE_AFTER_SECONDS` | 60 | recovery candidate, not immediate failure |
+| `API_DEFAULT_PAGE_SIZE` | 20 | maximum 100 |
+| `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
+| Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
+
+## Security
+
+- `.env` and service credentials are ignored; `.env.example` documents names only.
+- Production containers use a non-root user. Docker socket mounting is not an M1 requirement
+  and is assessed as a privileged boundary in M2 before implementation.
+- No untrusted code executes inside the API process. M1 uses only an inert `EchoRunner`.
+- Tool arguments and logs must not implicitly trust prompt text or emit secret values.
+- Frontend output is escaped by the framework; dangerous HTML injection is prohibited.
+
+## Local environment reality
+
+Docker was not available on the development machine when M1 began. Local tests therefore run
+with SQLite or repository/queue test doubles. PostgreSQL, Redis, and Compose checks are kept as
+separate integration jobs and must not be described as locally verified until their logs exist.
+
+## Performance evidence
+
+- Every benchmark records hardware, OS, run count, file count/size distribution, cache state,
+  warm-up, baseline, and implementation revision.
+- Percentiles are computed from raw samples retained in machine-readable form.
+- A speedup claim must name its baseline. Absolute numbers from different machines are not mixed.
+- Correctness of snapshot manifests and run state is checked before benchmark timings.
+
+## Cost
+
+- Default local execution requires no paid LLM API.
+- Model calls are not introduced before M4; costs are logged per run once they exist.
+- CI jobs with real services remain short and deterministic; expensive load tests run separately.
