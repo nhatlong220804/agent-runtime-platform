@@ -1,26 +1,26 @@
 # Project Status
 
 > Single source of truth for progress. Updated at the end of every session. Status changes only
-> with evidence. Last updated: **2026-12-17** (M1 complete and verified).
+> with evidence. Last updated: **2026-12-17** (M1 complete; M2-T01 environment recorded).
 
 ## Snapshot
 
 | Item | Value |
 |---|---|
-| Phase | M1 **complete** (gate passed); M2–M6 not started |
+| Phase | M1 **complete** (gate passed); M2 **in progress** — M2-T01 done (1/14 tasks); M2 code not started |
 | Repository | Public GitHub repo `nhatlong220804/agent-runtime-platform`, branch `main`, CI green |
-| Code written | M1 run foundation: domain, SQLAlchemy/Alembic persistence, in-memory adapter, service, FastAPI API, Redis/RQ queue adapter, worker + `EchoRunner`, Dockerfile, compose stack, smoke script |
-| Tests | 80 unit/API tests (local + CI), 12 PostgreSQL/Redis integration tests (CI), compose smoke (CI) |
-| Reports complete | 1 of 15 planned (`reports/m1-verification.md`) |
+| Code written | M1 run foundation: domain, SQLAlchemy/Alembic persistence, in-memory adapter, service, FastAPI API, Redis/RQ queue adapter, worker + `EchoRunner`, Dockerfile, compose stack, smoke script. M2 sandbox/workspace code not started |
+| Tests | 80 unit/API tests (local + CI), 12 PostgreSQL/Redis integration tests (CI), compose smoke (CI **and local** after Docker Desktop install) |
+| Reports complete | 2 of 15 planned (`reports/m1-verification.md`, `reports/m2-environment.md`) |
 | Milestone gates passed | 1 of 6 (M1) |
-| Next action | M2-T01: record Docker/CPU/RAM/disk environment in `reports/m2-environment.md` before any benchmark work (Docker is unavailable on the local Windows machine) |
+| Next action | M2-T02: `SandboxRunner` protocol + `SandboxResult`; worker maps success / exit 1 / timeout / OOM / image-missing to M1 statuses |
 
 ## Milestones
 
 | Milestone | Design | Tasks done | Gate | Report | Notes |
 |---|---|---|---|---|---|
 | M1 Foundation | implemented and verified | 21 / 21 | 8 / 8 passed | complete — `reports/m1-verification.md` | CI run 50032044745: `lint-test`, `integration`, `compose-smoke` all green |
-| M2 Sandbox + workspace | draft (design complete) | 0 / 14 | 0 / 9 | not started | first task is environment check; needs a Docker daemon (not on local Windows machine; CI runner or another host) |
+| M2 Sandbox + workspace | draft (design complete) | 1 / 14 | 0 / 9 | in progress — `reports/m2-environment.md` complete | Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2) installed locally 2026-12-17; sandbox code starts at M2-T02 |
 | M3 Triggers + observability + recovery | draft (design complete) | 0 / 17 | 0 / 8 | not started | blocked by M2 |
 | M4 MCP gateway + policy + budgets | draft (design complete) | 0 / 17 | 0 / 7 | not started | blocked by M3 |
 | M5 Version diff + console | draft (design complete) | 0 / 13 | 0 / 8 | not started | blocked by M4 |
@@ -30,18 +30,18 @@
 
 | Field | Value |
 |---|---|
-| Task | M1 closed; nothing in progress |
-| Blocked by | M2 needs a Docker daemon. Local Windows machine has none; options: run M2 integration/benchmarks in an environment with Docker, or install Docker Desktop/WSL2 first. |
+| Task | M2-T01 complete; next is M2-T02 |
+| Blocked by | none for M2 on this host (Docker Desktop WSL2 verified; see `reports/m2-environment.md`) |
 | Decisions open | none blocking M2 design; ADRs 002–010 remain proposed |
-| Environment | Windows dev machine (Python 3.12.10), no local Docker/PostgreSQL/Redis; GitHub Actions `ubuntu-latest` has Docker + service containers |
+| Environment | Windows 11 Pro, Python 3.12.10, Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2, cgroup v2, overlayfs), 16 vCPU / 15.54 GiB Docker VM on i5-13400F / 31.8 GiB host, NTFS NVMe; GitHub Actions `ubuntu-latest` for CI |
 
 ## Next three actions
 
-1. M2-T01 — record the real Docker/CPU/RAM/disk environment in `reports/m2-environment.md`
-   (or record that Docker is still unavailable and choose a host before writing sandbox code).
-2. M2-T02..T05 — `SandboxRunner` protocol, container isolation controls asserted via
-   `docker inspect`, bounded stdout/stderr, SIGTERM → grace → SIGKILL path.
-3. M2-T06..T08 — manifest v1 schema, content-addressed blob store, correctness property tests.
+1. M2-T02 — `SandboxRunner` protocol + `SandboxResult`; worker maps success / exit 1 / timeout /
+   OOM / image-missing to M1 statuses, one terminal each (integration test).
+2. M2-T03 — container isolation controls asserted via `docker inspect` (uid 10001, cap-drop ALL,
+   no-new-privileges, read-only rootfs, tmpfs workspace, pids/mem/cpu/wall limits, network none).
+3. M2-T04..T05 — bounded stdout/stderr capture to store refs; SIGTERM → grace → SIGKILL path.
 
 ## Evidence counters (proof inventory)
 
@@ -49,7 +49,8 @@
 |---|---|---|
 | API + state transitions | `reports/m1-verification.md` | complete |
 | Real PostgreSQL/Redis integration | CI `integration` job (run 50032044745) | complete |
-| Compose clean start + smoke | CI `compose-smoke` job (run 50032044745) | complete (CI only; no local Docker) |
+| Compose clean start + smoke | CI `compose-smoke` job (run 50032044745) + local Docker Desktop smoke (§1a) | complete (CI and local) |
+| M2 environment record | `reports/m2-environment.md` | complete |
 | Snapshot speedup + profile | `reports/snapshot_benchmark.md` | not started |
 | Sandbox security | `reports/sandbox_security.md` | not started |
 | Load + recovery | `reports/load_test.md`, `reports/chaos.md` | not started |
@@ -67,3 +68,4 @@
 | 2026-12-17 | ROADMAP + charter + constraints + milestones M1-M6 written | docs/ROADMAP.md, docs/… | M1 design |
 | 2026-12-17 | Full design docs 001-006, ADRs 001-010 (001 accepted, 002-010 proposed), working docs (status, task board, workflow, risks, claims, environment matrix, review rubric, interview prep, templates) written; no code | `git log` | M1-T01 |
 | 2026-12-17 | M1-T01..T21 implemented: domain, persistence, service, API, RQ worker, Dockerfile, compose, CI, smoke; 80 unit/API + 12 integration tests; CI fix for `run_events` FK flush (`e0747e3`); compose-smoke job added (`cd6b4bc`); smoke asserts ordered events (`c2005e9`). CI run 50032044745 green on all 3 jobs. Report + status docs updated. | `reports/m1-verification.md`, `git log c2005e9` | M2-T01 |
+| 2026-12-17 | Installed WSL 3.0.5 + VirtualMachinePlatform + Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1, WSL2) and rebooted; local `docker compose up -d --build` + `scripts/smoke.py` green; local 201/200/409 transcript verified; M2-T01 environment recorded. | `reports/m2-environment.md`, `reports/m1-verification.md` §1a | M2-T02 |

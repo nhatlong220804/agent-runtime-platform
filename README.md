@@ -8,15 +8,19 @@ console.
 Built as a portfolio project targeting the **NVIDIA Software Engineer Intern, AI Agent Platform
 (Summer 2027)** job description, and as a junior backend / AI-platform work sample.
 
-> **Status (2026-12-17): M1 complete and verified; M2–M6 not started.**
+> **Status (2026-12-17): M1 complete and verified; M2 in progress (M2-T01 environment recorded);
+> M2 code and M3–M6 not started.**
 > This repository currently contains the durable run foundation (M1): idempotent run creation
 > through a FastAPI control plane, PostgreSQL state, Redis/RQ dispatch and a deterministic worker
 > with an inert `EchoRunner`. Evidence: 80 unit/API tests, 12 PostgreSQL + Redis integration
 > tests, and a Docker Compose smoke run, all green in
 > [CI run 50032044745](https://github.com/nhatlong220804/agent-runtime-platform/actions/runs/50032044745)
 > — see [`reports/m1-verification.md`](reports/m1-verification.md). There is **no sandbox, no
-> real agent, no scheduler, no SSE/console yet**, and nothing here is production-ready. Truthful
-> progress board: [`docs/STATUS.md`](docs/STATUS.md).
+> real agent, no scheduler, no SSE/console yet**, and nothing here is production-ready.
+> Docker Desktop (WSL2) is installed on the dev machine: local Compose + smoke passed after the CI
+> run, and the environment is recorded in
+> [`reports/m2-environment.md`](reports/m2-environment.md). Truthful progress board:
+> [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Why this project
 
@@ -90,9 +94,11 @@ pytest -m integration     # 12 tests: PostgreSQL repository/races + Redis/RQ wor
 
 Environment variables are documented in [`.env.example`](.env.example) (database/redis URLs, page
 sizes, default timeout/attempts, retry base/cap, stale threshold, input max bytes, worker id,
-runner). Local tests use `FakeClock`, a fake queue and an in-memory repository lock; Docker is not
-installed on the author's Windows machine, so `docker compose`/smoke was verified on the GitHub
-Actions runner only (recorded in the M1 report).
+runner). Local tests use `FakeClock`, a fake queue and an in-memory repository lock. Docker Desktop
+4.103.0 (WSL2, Engine 29.10.2, Compose v5.8.1) is installed on the author's Windows 11 machine;
+`docker compose up -d --build` + `python scripts/smoke.py` passed both in CI and locally. Compose
+publishes only port 8000 (API); PostgreSQL/Redis are internal to the compose network. Host and
+container limits: [`reports/m2-environment.md`](reports/m2-environment.md).
 
 ## Architecture (target)
 
@@ -134,7 +140,7 @@ policy and attempt-bound one-time approvals; the console is a static read-only c
 | Milestone | Objective | Status |
 |---|---|---|
 | [M1 Foundation](docs/milestones/M1-foundation.md) | Durable, idempotent runs through API → PostgreSQL → Redis → worker | **complete** — gate passed, [`reports/m1-verification.md`](reports/m1-verification.md) |
-| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | not started (needs a Docker daemon) |
+| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | **in progress** — M2-T01 environment recorded ([`reports/m2-environment.md`](reports/m2-environment.md)); sandbox/workspace code not started |
 | [M3 Triggers + observability + recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics, crash recovery | not started |
 | [M4 MCP gateway + policy + budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed MCP tools, approvals, token/cost budgets, audit | not started |
 | [M5 Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired version comparison API + React/TypeScript console | not started |
@@ -156,7 +162,7 @@ Full map: [`docs/README.md`](docs/README.md).
 | ADRs [`docs/adr/`](docs/adr/) | Decisions with alternatives, consequences, revisit triggers |
 | [`docs/RISK_REGISTER.md`](docs/RISK_REGISTER.md), [`CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md), [`ENVIRONMENT_MATRIX.md`](docs/ENVIRONMENT_MATRIX.md) | What can go wrong; which number may be claimed; what is verified where |
 | [`docs/INTERVIEW_PREP.md`](docs/INTERVIEW_PREP.md) | Interview prompts with answer outlines per milestone |
-| [`reports/README.md`](reports/README.md) | Evidence index — M1 complete, others `not started` |
+| [`reports/README.md`](reports/README.md) | Evidence index — `m1-verification.md` and `m2-environment.md` complete, others `not started` |
 
 ## Repository layout
 
@@ -168,7 +174,7 @@ docs/                     charter, constraints, designs, ADRs, milestones, worki
   design/                 000 template + 001-runtime … 006-production-delivery
   adr/                    000 template + 001 (accepted) … 010 (proposed)
   milestones/             M1-foundation … M6-production-delivery
-reports/                  evidence index + m1-verification.md (measured); other reports placeholders
+reports/                  evidence index + m1-verification.md, m2-environment.md (measured); other reports placeholders
 src/agent_platform/       M1 control plane
   domain/                 status machine, errors, clock, retry math, fingerprint, models
   db/                     SQLAlchemy models, PostgreSQL repository, in-memory adapter
@@ -206,7 +212,8 @@ alembic.ini, pyproject.toml, task.ps1, .env.example
   the gateway and M6 review.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued` run;
   there is no automatic outbox reconciliation yet.
-- **Docker was not available locally**, so Compose and smoke were verified on CI only.
+- **Sandbox not built yet** — per-run container execution, isolation controls and the workspace
+  snapshot/restore benchmark are M2 (M2-T01 environment record done).
 - Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
   performance beyond what a report measured. Remaining limitations will be tracked in
   `reports/release_review.md`.

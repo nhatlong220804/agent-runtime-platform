@@ -58,6 +58,13 @@ Docker was not available on the development machine when M1 began. Local tests t
 with SQLite or repository/queue test doubles. PostgreSQL, Redis, and Compose checks are kept as
 separate integration jobs and must not be described as locally verified until their logs exist.
 
+**Update 2026-12-17:** Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1, WSL2 backend) is
+now installed on the development machine. The M1 compose stack, smoke run and 201/200/409
+transcript were repeated locally and passed (`reports/m1-verification.md` §1a); host and Docker
+VM limits are recorded in `reports/m2-environment.md`. Unit/API tests still use in-memory
+adapters; PostgreSQL/Redis integration tests remain a separate CI job (or a local run against
+services, which must be recorded before being claimed).
+
 ## Performance evidence
 
 - Every benchmark records hardware, OS, run count, file count/size distribution, cache state,

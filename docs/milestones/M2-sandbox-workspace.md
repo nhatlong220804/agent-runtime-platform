@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | not started; blocked by M1 runtime verification |
+| Status | in progress — M2-T01 complete (1/14 tasks); environment recorded, sandbox code not started |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |
 | Design | [002-sandbox-workspace.md](../design/002-sandbox-workspace.md) |
 | ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Reports | `reports/snapshot_benchmark.md`, `reports/sandbox_security.md`, `reports/m2-environment.md` (all not started) |
+| Reports | `reports/m2-environment.md` (complete); `reports/snapshot_benchmark.md`, `reports/sandbox_security.md` (not started) |
 | Effort | 6-9 focused sessions (environment check first; benchmark last) |
 
 ## 1. Why this slice, and which JD project it maps to

@@ -10,7 +10,8 @@
 | CI run | https://github.com/nhatlong220804/agent-runtime-platform/actions/runs/50032044745 |
 | Environment (unit/API) | Local Windows dev machine, Python 3.12.10, in-memory repository + fake clock + fake queue |
 | Environment (integration/compose) | GitHub Actions `ubuntu-latest`, Python 3.12.16, service containers `postgres:16` + `redis:7`; compose stack built from `Dockerfile` (non-root uid 10001) |
-| Known environment constraint | Docker is not installed on the local Windows machine, so compose smoke ran in CI only (see Limitations) |
+| Environment (local compose follow-up) | Same Windows host, Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2, cgroup v2, overlayfs), recorded in `reports/m2-environment.md` — see §1a below |
+| Known environment constraint | At the M1 gate date Docker was not installed locally, so compose smoke ran in CI first; it was then repeated and passed locally the same day after installing Docker Desktop (see §1a) |
 | Reproduce (local) | `.\task.ps1 lint` ; `.\task.ps1 test` (80 tests, no services) |
 | Reproduce (CI) | `pytest -m integration` with `DATABASE_URL` + `REDIS_URL` set; `docker compose up -d --build` then `python3 scripts/smoke.py` |
 
@@ -26,6 +27,20 @@
 | Compose smoke: create + replay + worker completion + event order | succeeded | CI step | `scripts/smoke.py`: POST `/runs` → 201; replay same key → 200 same id; poll run → `succeeded`; events ordered, last `run.succeeded` | run reaches `succeeded` through real RQ worker | yes | `compose-smoke` job, 44 s |
 | State transitions covered | all legal + illegal pairs | unit tests | `test_domain.py` truth tables | every transition | yes | terminal immutable, `blocked` reserved |
 | Idempotency | 201 new / 200 identical replay / 409 conflict | API + integration tests | `test_api.py`, `test_postgres_repository.py::test_concurrent_create_same_key_resolves_to_one_run` | no duplicate run under concurrent create | yes | unique `(agent_name, idempotency_key)` + fingerprint compare |
+
+### 1a. Local compose follow-up (2026-12-17, after installing Docker Desktop)
+
+Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2 backend) was installed on the
+Windows host after the CI run above. Re-running the same M1 checks locally:
+
+| Check | Result |
+|---|---|
+| `docker compose up -d --build` | postgres healthy, redis healthy, migrate exited 0, api healthy, worker up |
+| `curl http://localhost:8000/health/ready` | `{"status":"ok","checks":{"database":"ok","queue":"ok"}}` |
+| `python scripts/smoke.py` | `health ok` → `created + idempotent replay ok` (run `8542a29a-fd0b-4805-bb93-f870624c4146`) → `status: succeeded`, `attempt: 1` → `events ok: ['run.created','run.queued','run.started','run.succeeded']` → `smoke: ok` |
+| `POST /runs` idempotency transcript | first `201`, replay `200` (same id), changed body with same key `409` `{"error":{"code":"idempotency_conflict","message":"Idempotency-Key was already used for a different request body"}}` |
+
+Environment details and resource limits: `reports/m2-environment.md`.
 
 ### Real persisted event history (sample run, local in-memory replay)
 
@@ -72,9 +87,11 @@ Lifecycle: `queued -> running -> succeeded | failed | timed_out | cancelled`, pl
    Fix (commit `e0747e3`): `session.flush()` the run row before adding events, and wrap flush +
    commit in the same `IntegrityError` handler. Re-run: 12/12 passed. The in-memory adapter could
    not catch this class of bug, which is exactly why the real PostgreSQL integration job exists.
-2. **Docker is still unavailable on the local Windows machine** (as recorded in `CONSTRAINTS.md`).
-   The compose stack and smoke test were verified on the GitHub Actions runner, not locally.
-   This is an environment limitation of the measurement, not of the compose files.
+2. **Docker was unavailable on the local Windows machine at the M1 gate** (as recorded in
+   `CONSTRAINTS.md`). The compose stack and smoke test were therefore first verified on the GitHub
+   Actions runner. Later the same day Docker Desktop (WSL2) was installed, and the compose stack +
+   smoke + 201/200/409 transcript were repeated and passed locally (§1a); environment recorded in
+   `reports/m2-environment.md`.
 3. **Error body shape has two forms**: domain errors use the envelope
    `{"error": {"code", "message"}}`; schema/validation errors (422) use FastAPI's default
    `{"detail": [...]}`. Design 001 said "validation: FastAPI 422"; this is the observed shape and
@@ -112,7 +129,8 @@ Lifecycle: `queued -> running -> succeeded | failed | timed_out | cancelled`, pl
 - `EchoRunner` is inert: it performs no untrusted code, no external side effects, no sandbox.
 - No cron/webhook/chat triggers, no SSE, no OTel/Prometheus, no MCP gateway, no console yet (M3-M5).
 - Recovery is a primitive without attempt-token fencing; no crash/chaos measurement yet (M3).
-- Compose smoke was executed on CI (Linux runner), not on local Windows (Docker absent there).
+- Compose smoke was first executed on CI (Linux runner); repeated locally after Docker Desktop was
+  installed later the same day (§1a). Local stack is Docker Desktop WSL2 on Windows 11.
 - No load, benchmark, or performance numbers are claimed in M1.
 - Migration downgrade exists in `0001_initial.py` but is not exercised by CI in M1.
 - The API has no authentication in M1 (single trusted caller); policy/auth arrive with the
@@ -125,6 +143,6 @@ Lifecycle: `queued -> running -> succeeded | failed | timed_out | cancelled`, pl
 - [x] PostgreSQL + Redis integration behaviour verified in CI — 12 passed (CI `integration`, real service containers)
 - [x] an API-created run finishes through a real worker with ordered persisted events — CI `compose-smoke` (`scripts/smoke.py` asserts status `succeeded` + ordered events ending `run.succeeded`)
 - [x] retry, timeout, cancel, idempotency conflict and terminal immutability have tests — see test coverage table; test names in `tests/unit/test_worker.py`, `test_service.py`, `test_api.py`
-- [x] compose smoke recorded, or marked `unverified locally` with the exact reason — recorded in CI (`compose-smoke` job); local Windows Docker absent (documented above)
+- [x] compose smoke recorded, or marked `unverified locally` with the exact reason - recorded in CI (`compose-smoke` job) at gate time; local compose smoke + 201/200/409 transcript passed after installing Docker Desktop (§1a)
 - [x] report records target misses and the design has `Spec vs reality` filled — this report; `docs/design/001-runtime.md` §Spec vs reality
 - [x] README never claims real agents, crash-safety completeness, or production readiness in M1 — README status banner + limitations section state M1 is the durable control plane with the inert EchoRunner

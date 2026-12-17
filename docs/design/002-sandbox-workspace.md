@@ -49,7 +49,7 @@ against an agent whose execution and state are not real.
 | Constraint | Value | Source |
 |---|---|---|
 | Local disk | benchmark data sets may reach tens of GB; one dataset at a time | dev machine |
-| Local Docker | verify before M2 starts; M1 recorded Docker unavailable locally | CONSTRAINTS.md |
+| Local Docker | verified before M2 start: Docker Desktop 4.103.0 / Engine 29.10.2 / WSL2 local (recorded in `reports/m2-environment.md`); M1 began without Docker | CONSTRAINTS.md |
 | Dataset scale | 500 smoke, 20,000 and 50,000 files full | ROADMAP target |
 | Speedup target | >= 40-60% vs naive copy on 20k+ files (target, not promise) | ROADMAP; report actual |
 | Security posture | no privileged containers, no Docker socket mount, no host binds beyond workspace | SECURITY_BASELINE.md |

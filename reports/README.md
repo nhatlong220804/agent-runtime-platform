@@ -4,15 +4,15 @@ Every report answers the same four questions in the same order: **Measured / Wor
 Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
 measurements yet is `in progress`, not passed. Numbers in README or CV must link to a report here.
 
-**Status (2026-12-17): 1 of 15 reports complete — `m1-verification.md` (M1 gate passed). All
-other reports `not started`.**
+**Status (2026-12-17): 2 of 15 reports complete — `m1-verification.md` (M1 gate passed) and
+`m2-environment.md` (M2-T01). All other reports `not started`.**
 
 ## Milestone gate reports
 
 | Report | Milestone | Question it answers | Gate status | Headline |
 |---|---|---|---|---|
 | [m1-verification.md](m1-verification.md) | M1 | Do durable, idempotent runs execute through API → PostgreSQL → Redis → worker with tests? | complete — 8/8 gate checks | 80 unit/API + 12 PG/Redis integration tests green; compose smoke green in CI; local Docker absent |
-| [m2-environment.md](m2-environment.md) | M2 | What Docker/CPU/RAM/disk does the benchmark environment actually have? | not started | — |
+| [m2-environment.md](m2-environment.md) | M2 | What Docker/CPU/RAM/disk does the benchmark environment actually have? | complete — M2-T01 | Docker Desktop 4.103.0 / Engine 29.10.2 / WSL2, cgroup v2, overlayfs; i5-13400F, 31.8 GiB host (16 vCPU / 15.54 GiB VM), NVMe NTFS; local compose smoke passed |
 | [snapshot_benchmark.md](snapshot_benchmark.md) | M2 | Is content-addressed snapshot/restore faster than copy/tar on 20k-50k files, and where is it not? | not started | — |
 | [sandbox_security.md](sandbox_security.md) | M2 | Are isolation controls and path/integrity invariants verified? | not started | — |
 | [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | not started | — |

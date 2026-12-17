@@ -40,7 +40,7 @@ or a report line.
 
 | ID | Slice | Task | Depends | Status |
 |---|---|---|---|---|
-| M2-T01 | S0 Env | Docker environment record `reports/m2-environment.md` | M1 gate | todo |
+| M2-T01 | S0 Env | Docker environment record `reports/m2-environment.md` | M1 gate | done |
 | M2-T02 | S1 Runner | SandboxRunner protocol + exit/timeout/OOM mapping | T01 | todo |
 | M2-T03 | S1 Isolation | Container controls asserted via docker inspect | T02 | todo |
 | M2-T04 | S1 Isolation | Bounded stdout/stderr to store refs | T02 | todo |
@@ -140,9 +140,9 @@ or a report line.
 | Milestone | Tasks | Done |
 |---|---|---|
 | M1 | 21 | 21 |
-| M2 | 14 | 0 |
+| M2 | 14 | 1 |
 | M3 | 17 | 0 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **21** |
+| **Total** | **95** | **22** |

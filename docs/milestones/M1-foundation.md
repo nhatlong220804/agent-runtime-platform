@@ -132,7 +132,7 @@ code, message, details, created_at`, unique `(run_id, seq)`.
 - [x] PostgreSQL + Redis integration behaviour verified in CI — 12 passed (CI `integration`, `postgres:16` + `redis:7` service containers)
 - [x] an API-created run finishes through a real worker with ordered persisted events — CI `compose-smoke` (`scripts/smoke.py`: 201 → replay 200 → `succeeded` → ordered events ending `run.succeeded`)
 - [x] retry, timeout, cancel, idempotency conflict and terminal immutability have tests — see `reports/m1-verification.md` test coverage table
-- [x] compose smoke recorded, or marked `unverified locally` with the exact reason — recorded in CI `compose-smoke`; local Docker unavailable (documented in report)
+- [x] compose smoke recorded, or marked `unverified locally` with the exact reason - recorded in CI `compose-smoke` at gate time; repeated and passed locally after Docker Desktop install (`reports/m1-verification.md` §1a)
 - [x] report records target misses and the design has `Spec vs reality` filled — `reports/m1-verification.md`, `docs/design/001-runtime.md`
 - [x] README never claims real agents, crash-safety completeness, or production readiness in M1 — README status/limitations state M1 is the control plane with the inert `EchoRunner`
 

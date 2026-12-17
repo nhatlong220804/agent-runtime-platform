@@ -177,7 +177,7 @@ observed during implementation:
 | `POST /runs/{uuid}/cancel` on running run | sets `cancel_requested=true` without bumping `row_version` (guarded on status + flag false); worker calls `finish_cancelled` | keeps the worker's in-flight guarded completion valid; repeated cancel is idempotent and emits no extra event |
 | timeout semantics | execution timeout is terminal (`timed_out`), not retried | retries apply to transient runner errors only while attempts remain |
 | ORM insert ordering | `SqlRepository.create_run` flushes the `runs` row before inserting `run_events` | models have no ORM relationship; without the flush PostgreSQL rejects the FK (found by the CI integration job, fixed in `e0747e3`) |
-| Docker/Compose locally | Docker is not installed on the local Windows machine | Compose stack + smoke verified on the GitHub Actions `compose-smoke` job only; local unit/API tests use in-memory adapters + fake clock/queue |
+| Docker/Compose locally | At the M1 gate Docker was absent, so compose smoke ran on the GitHub Actions `compose-smoke` job first; Docker Desktop 4.103.0 (WSL2) was installed later the same day and compose + smoke + 201/200/409 transcript passed locally | `reports/m1-verification.md` §1a, `reports/m2-environment.md`; local unit/API tests still use in-memory adapters + fake clock/queue |
 
 ## Open questions for M2/M3
 

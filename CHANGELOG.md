@@ -5,6 +5,19 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2 environment record + local Docker verification (2026-12-17)
+
+- Installed WSL 3.0.5 (kernel 6.18.58.1-1) and Docker Desktop 4.103.0 (Engine 29.10.2,
+  Compose v5.8.1, WSL2 backend, cgroup v2, overlayfs) on the Windows 11 host.
+- Local `docker compose up -d --build` + `scripts/smoke.py` passed (run `8542a29a-…`: 201 →
+  replay 200 → worker `succeeded` → ordered events), plus a local `201 / 200 / 409` idempotency
+  transcript; recorded in `reports/m1-verification.md` §1a.
+- `reports/m2-environment.md` (M2-T01): host CPU/RAM/disk/OS, Docker daemon/storage/cgroup/WSL2
+  details and VM limits; `docker compose` service health and images table. M2-T01 marked done.
+- Updated `docs/CONSTRAINTS.md`, `docs/design/001-runtime.md`, `docs/design/002-sandbox-workspace.md`,
+  `docs/RISK_REGISTER.md` (R-02 closed), `docs/milestones/M1-foundation.md` and
+  `M2-sandbox-workspace.md`, `docs/TASK_BOARD.md`, `docs/STATUS.md`, `reports/README.md`.
+
 ### Added — M1 durable run foundation (2026-12-17)
 
 - `src/agent_platform/domain/` — `RunStatus` state machine with transition table and
