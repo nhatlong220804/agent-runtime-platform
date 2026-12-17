@@ -5,6 +5,29 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T06 workspace manifest schema v1 (2026-12-17)
+
+- `src/agent_platform/workspace/manifest.py` — frozen `Manifest`, `ManifestEntry`, `ManifestStats`
+  and `ManifestError`; `build_manifest` walks a tree without following symlinks, emits sorted
+  relative entries (`file`/`dir`/`symlink`) with sha256/size/4-digit octal mode, empty dirs,
+  symlink targets, and stats (`files`, `dirs`, `symlinks`, `total_bytes`, `unique_blobs`,
+  `unique_bytes`, `dedup_ratio`).
+- Canonical deterministic bytes (`sort_keys`, compact separators, trailing newline); mtimes and
+  creation order do not change the bytes. `Manifest.from_bytes/from_dict` fail closed on unknown
+  schema versions, unsorted/duplicate entries, unsafe paths (`..`, absolute, drive, backslash,
+  empty segments), escaping symlink targets, bad hashes/sizes/modes/types.
+- Tests: `tests/unit/test_workspace_manifest.py` (33 passed, 1 skipped on Windows symlink
+  permission; 148 non-integration tests collected). `reports/sandbox_security.md` updated with the
+  manifest table; `STATUS.md`, `TASK_BOARD.md`, `M2-sandbox-workspace.md`, `reports/README.md`,
+  `README.md` updated (M2: 6/14 tasks).
+
+### Fixed — M2
+
+- Sandbox OOM integration fixtures now allocate touched 1 MiB chunks in a loop so the cgroup OOM
+  killer fires on the GitHub Actions runner as well as Docker Desktop; a single 200 MiB
+  `bytearray` raised `MemoryError` on CI (exit 1, `OOMKilled=false`), mapping to
+  `sandbox_exit_nonzero` instead of `sandbox_oom` (commit `d91cdfa`).
+
 ### Added — M2-T05 SIGTERM → grace → SIGKILL timeout path (2026-12-17)
 
 - `DockerSandboxRunner` accepts `grace_seconds` (default 5.0 s, validated ≥ 0); on wall-clock

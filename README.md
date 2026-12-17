@@ -8,9 +8,9 @@ console.
 Built as a portfolio project targeting the **NVIDIA Software Engineer Intern, AI Agent Platform
 (Summer 2027)** job description, and as a junior backend / AI-platform work sample.
 
-> **Status (2026-12-17): M1 complete and verified; M2 in progress (M2-T01..T05: environment
-> recorded, sandbox contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→
-> SIGKILL); workspace store and M3–M6 not started.**
+> **Status (2026-12-17): M1 complete and verified; M2 in progress (M2-T01..T06: environment,
+> sandbox contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL,
+> workspace manifest v1); blob store and M3–M6 not started.**
 > This repository currently contains the durable run foundation (M1): idempotent run creation
 > through a FastAPI control plane, PostgreSQL state, Redis/RQ dispatch and a deterministic worker
 > with an inert `EchoRunner`. Evidence: 80 unit/API tests, 12 PostgreSQL + Redis integration
@@ -141,7 +141,7 @@ policy and attempt-bound one-time approvals; the console is a static read-only c
 | Milestone | Objective | Status |
 |---|---|---|
 | [M1 Foundation](docs/milestones/M1-foundation.md) | Durable, idempotent runs through API → PostgreSQL → Redis → worker | **complete** — gate passed, [`reports/m1-verification.md`](reports/m1-verification.md) |
-| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | **in progress** — M2-T01..T05 done: environment, `SandboxRunner` + Docker runner + worker mapping, isolation controls, bounded output, SIGTERM→grace→SIGKILL ([`reports/sandbox_security.md`](reports/sandbox_security.md)); workspace store next |
+| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | **in progress** — M2-T01..T06 done: environment, `SandboxRunner` + Docker runner + worker mapping, isolation controls, bounded output, SIGTERM→grace→SIGKILL, manifest v1 ([`reports/sandbox_security.md`](reports/sandbox_security.md)); blob store and benchmark next |
 | [M3 Triggers + observability + recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics, crash recovery | not started |
 | [M4 MCP gateway + policy + budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed MCP tools, approvals, token/cost budgets, audit | not started |
 | [M5 Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired version comparison API + React/TypeScript console | not started |
@@ -216,8 +216,9 @@ alembic.ini, pyproject.toml, task.ps1, .env.example
 - **Sandbox is mid-M2** — `DockerSandboxRunner` runs a per-attempt container with isolation
   controls (uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs `/work`, network
   none, pids/mem/cpu/wall limits), bounded stdout/stderr capture with truncation flags,
-  SIGTERM→grace→SIGKILL timeout, and maps exit/timeout/OOM/image-missing; workspace
-  snapshot/restore and `RUNNER=sandbox` wiring are not done yet (M2-T06..T13).
+  SIGTERM→grace→SIGKILL timeout, and maps exit/timeout/OOM/image-missing; workspace manifest v1
+  is implemented, but the content-addressed blob store, snapshot/restore benchmark and
+  `RUNNER=sandbox` wiring are not done yet (M2-T07..T13).
 - Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
   performance beyond what a report measured. Remaining limitations will be tracked in
   `reports/release_review.md`.

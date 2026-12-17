@@ -4,7 +4,7 @@
 |---|---|
 | Report | `sandbox_security` |
 | Milestone | M2 — Sandbox isolation + integrity |
-| Status | in progress (isolation controls, runner fact mapping, bounded output and SIGTERM→grace→SIGKILL measured; workspace path/integrity tests pending T06-T08) |
+| Status | in progress (isolation controls, fact mapping, bounded output, SIGTERM→grace→SIGKILL and manifest v1 determinism/validation measured; blob store integrity + restore path tests pending T07-T08) |
 | Date | 2026-12-17 |
 | Commit | M2-T03 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host, Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2, overlayfs — full details in `reports/m2-environment.md`; image `python:3.12-slim`; `python:3.12.10` venv for pytest |
@@ -74,6 +74,26 @@ On wall-clock expiry the runner sends `SIGTERM` to the container, polls `docker 
 | Graceful agent exits on SIGTERM before grace expires | `test_timeout_sends_sigterm_and_graceful_agent_exits_before_grace` | agent installs SIGTERM handler, prints `ready`, sleeps 30; wall 1 s, grace 5 s | `timed_out=True`, exit code 143, elapsed < 4 s, stdout capture `ready\nsigterm\n` | yes |
 | Trap-ignoring agent is SIGKILLed after grace | `test_timeout_kills_container_after_grace_when_sigterm_is_ignored` | agent sets `SIGTERM` to `SIG_IGN`, prints `ready`, sleeps 30; wall 1 s, grace 1 s | `timed_out=True`, exit code 137, elapsed ≥ 1.7 s and < 15 s, stdout capture `ready\n`, container removed | yes |
 
+### Workspace manifest schema v1 (M2-T06)
+
+Module: `src/agent_platform/workspace/manifest.py` (`Manifest`, `ManifestEntry`,
+`ManifestStats`, `ManifestError`, `build_manifest`). Unit tests:
+`tests/unit/test_workspace_manifest.py` — local run: **33 passed, 1 skipped** (real-symlink builder
+test skipped on this Windows user because symlink creation is not permitted; CI Linux runs it).
+
+| Property | Test | Observed | Pass? |
+|---|---|---|---|
+| Entries sorted in UTF-8 byte order; dirs and files both listed | `test_build_manifest_entries_sorted_and_stats` | `a.txt`, `emptydir`, `sub`, `sub/b.txt`, `sub/c.bin`, `z.txt`; `sub` is a `dir` entry | yes |
+| Stats | same test | 4 files, 2 dirs, 0 symlinks, total 17 B, 3 unique blobs, unique 12 B, `dedup_ratio = 0.25` (`1 - 3/4`) | yes |
+| Determinism (same tree → identical bytes) | `test_manifest_bytes_are_deterministic` | identical bytes across rebuild, mtime change, and different creation order; canonical JSON + trailing newline | yes |
+| Roundtrip | `test_roundtrip_preserves_entry_fields`, `test_empty_tree_manifest` | `from_bytes(to_bytes())` identical; empty tree gives zero stats and `dedup_ratio=0.0` | yes |
+| Schema version fail-closed | `test_unknown_schema_version_rejected` | `0`, `2`, `"1"`, `None` raise `ManifestError` | yes |
+| Path safety (schema level) | `test_malicious_or_malformed_paths_rejected` | rejects `""`, `/abs`, `../up`, `a/../b`, `a//b`, `./a`, `a\b`, `C:/win`, `a/./b`, `trailing/` | yes |
+| Symlink containment | `test_escaping_or_invalid_symlink_targets_rejected`, `test_symlink_target_inside_root_is_allowed` | rejects absolute, drive, backslash, empty, `..` to root, and escaping targets; allows `out/link -> ../data/a.csv` | yes |
+| Ordering + uniqueness | `test_entries_must_be_sorted_and_unique` | unsorted or duplicate paths raise `ManifestError` | yes |
+| File entry validation | `test_invalid_file_entries_rejected` | negative/non-int size, bad sha256, bad mode, unknown type rejected | yes |
+| Builder symlink roundtrip + escape rejection | `test_symlink_entry_roundtrip_and_escape_rejected` | skipped locally (Windows symlink permission); expected to run in CI Linux | n/a locally |
+
 ### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags + bounded output)
 
 Test files: `tests/integration/test_sandbox_runner.py` (12 tests: 5 direct `DockerSandboxRunner`
@@ -133,16 +153,19 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 
 ## 4. Next
 
-1. M2-T06..T08 — manifest v1, content-addressed blob store, path/symlink/corrupt-blob tests;
-   then complete this report (workspace path/integrity section and remaining gate checkboxes).
-2. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with output refs visible.
-3. M2-T09..T12 — snapshot/restore optimization candidates, dataset generator, benchmark harness
-   and profiling report.
+1. M2-T07 — content-addressed blob store: temp + `os.replace`, hash verify on read, integrity on
+   restore, corrupt/missing blob fails closed.
+2. M2-T08 — property/fixture tests: duplicates, empty files/dirs, Unicode/long names, large file,
+   symlink escape, `..`, absolute paths, stale manifest; then complete this report.
+3. M2-T13 / M2-T09..T12 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle; snapshot/restore
+   optimization, dataset generator, benchmark harness and profiling report.
 
 ## 5. Limitations
 
-- This report is **in progress**: workspace manifest/path-safety, corrupt/missing blob, output cap,
-  concurrent snapshot/restore and M1 integration under `RUNNER=sandbox` are not measured yet.
+- This report is **in progress**: blob store integrity/restore, filesystem-level path/symlink
+  fixtures (`..`, absolute, symlink escape on restore), concurrent snapshot/restore and M1
+  integration under `RUNNER=sandbox` are not measured yet. Manifest schema v1 and bounded output
+  are measured above.
 - Isolation is Docker container isolation on a single host; the Docker daemon is trusted. No
   container-escape audit, no gVisor/microVM, no seccomp profile tuning beyond Docker default.
 - CPU/pids exhaustion behaviour is asserted from inspect limits, not measured under stress.

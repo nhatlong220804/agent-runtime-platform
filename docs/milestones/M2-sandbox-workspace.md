@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M2-T01..T05 complete (5/14 tasks); S1 sandbox isolation slice finished |
+| Status | in progress — M2-T01..T06 complete (6/14 tasks); S2 manifest schema v1 landed |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |
