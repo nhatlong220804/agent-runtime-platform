@@ -1,0 +1,192 @@
+"""FastAPI application factory for the M1 run API.
+
+Run with: uvicorn agent_platform.api.app:create_app --factory --host 0.0.0.0 --port 8000
+
+Tests inject in-memory repository / fake queue / fake clock into create_app(); production
+wiring reads DATABASE_URL and REDIS_URL from the environment.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import FastAPI, Header, Query, Request, Response
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+
+from ..config import Settings
+from ..db.repository import SqlRepository, make_engine, make_session_factory
+from ..domain.clock import Clock, SystemClock
+from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
+from ..service.queue import Queue, RQQueue
+from ..service.runs import RunService
+from .schemas import (
+    RunCreateRequest,
+    RunEventListOut,
+    RunListOut,
+    RunOut,
+    to_event_out,
+    to_run_out,
+)
+
+SQL_UNAVAILABLE = "database_unavailable"
+
+
+def _require_uuid(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise RunNotFound(f"run {value} not found") from exc
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    repository: Any = None,
+    queue: Queue | None = None,
+    clock: Clock | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    clock = clock or SystemClock()
+
+    engine = None
+    if repository is None:
+        engine = make_engine(settings.database_url)
+        repository = SqlRepository(make_session_factory(engine))
+    if queue is None:
+        queue = RQQueue(settings.redis_url)
+
+    service = RunService(repository, clock, settings)
+
+    app = FastAPI(
+        title="Agent Runtime Platform",
+        version="0.1.0",
+        description=(
+            "M1 durable run foundation: idempotent run creation, explicit lifecycle states, "
+            "bounded retries, cancellation and event history."
+        ),
+    )
+    app.state.settings = settings
+    app.state.repository = repository
+    app.state.queue = queue
+    app.state.clock = clock
+    app.state.service = service
+    app.state.engine = engine
+
+    @app.exception_handler(DomainError)
+    async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
+        error: dict[str, Any] = {"code": exc.code, "message": exc.message}
+        if hasattr(exc, "from_status"):
+            error["details"] = {"from": exc.from_status, "to": exc.to_status}
+        return JSONResponse(status_code=exc.http_status, content={"error": error})
+
+    @app.exception_handler(SQLAlchemyError)
+    async def _db_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": SQL_UNAVAILABLE,
+                    "message": "database is unavailable",
+                }
+            },
+        )
+
+    # -- runs --------------------------------------------------------------
+
+    @app.post("/runs", response_model=RunOut, status_code=201)
+    def create_run(
+        payload: RunCreateRequest,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> RunOut:
+        if idempotency_key is None:
+            raise InvalidRequest("Idempotency-Key header is required")
+        result = service.create_run(
+            agent_name=payload.agent_name,
+            agent_version=payload.agent_version,
+            input=payload.input.model_dump(),
+            idempotency_key=idempotency_key,
+            timeout_seconds=payload.timeout_seconds,
+            max_attempts=payload.max_attempts,
+        )
+        if result.created:
+            try:
+                queue.enqueue(result.run.id)
+            except QueueUnavailable as exc:
+                raise QueueUnavailable(
+                    f"run stored as queued but queue dispatch failed: {exc}"
+                ) from exc
+            response.status_code = 201
+        else:
+            response.status_code = 200
+        return to_run_out(result.run)
+
+    @app.get("/runs", response_model=RunListOut)
+    def list_runs(
+        status: str | None = Query(default=None),
+        agent_name: str | None = Query(default=None),
+        limit: int | None = Query(default=None, ge=1),
+        offset: int = Query(default=0, ge=0),
+    ) -> RunListOut:
+        items, total, effective_limit, effective_offset = service.list_runs(
+            status=status, agent_name=agent_name, limit=limit, offset=offset
+        )
+        return RunListOut(
+            items=[to_run_out(r) for r in items],
+            limit=effective_limit,
+            offset=effective_offset,
+            count=total,
+        )
+
+    @app.get("/runs/{run_id}", response_model=RunOut)
+    def get_run(run_id: str) -> RunOut:
+        return to_run_out(service.get_run(_require_uuid(run_id)))
+
+    @app.get("/runs/{run_id}/events", response_model=RunEventListOut)
+    def list_events(
+        run_id: str,
+        limit: int | None = Query(default=None, ge=1),
+        offset: int = Query(default=0, ge=0),
+    ) -> RunEventListOut:
+        run = _require_uuid(run_id)
+        items, total, effective_limit, effective_offset = service.list_events(
+            run, limit=limit, offset=offset
+        )
+        return RunEventListOut(
+            items=[to_event_out(e) for e in items],
+            limit=effective_limit,
+            offset=effective_offset,
+            count=total,
+        )
+
+    @app.post("/runs/{run_id}/cancel", response_model=RunOut)
+    def cancel_run(run_id: str) -> RunOut:
+        return to_run_out(service.cancel_run(_require_uuid(run_id)))
+
+    # -- health ------------------------------------------------------------
+
+    @app.get("/health/live")
+    def health_live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    def health_ready() -> JSONResponse:
+        try:
+            db_ok = bool(repository.ping())
+        except Exception:
+            db_ok = False
+        try:
+            queue_ok = bool(queue.ping())
+        except Exception:
+            queue_ok = False
+        checks = {
+            "database": "ok" if db_ok else "error",
+            "queue": "ok" if queue_ok else "error",
+        }
+        if db_ok and queue_ok:
+            return JSONResponse(status_code=200, content={"status": "ok", "checks": checks})
+        return JSONResponse(status_code=503, content={"status": "degraded", "checks": checks})
+
+    return app

@@ -1,0 +1,55 @@
+"""Domain exceptions with stable machine-readable codes."""
+
+from __future__ import annotations
+
+
+class DomainError(Exception):
+    """Base class. Subclasses carry a stable `code` and an HTTP status for the API layer."""
+
+    code: str = "domain_error"
+    http_status: int = 400
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class RunNotFound(DomainError):
+    code = "run_not_found"
+    http_status = 404
+
+
+class InvalidTransition(DomainError):
+    code = "invalid_transition"
+    http_status = 409
+
+    def __init__(self, from_status: object, to_status: object, detail: str | None = None) -> None:
+        self.from_status = str(from_status)
+        self.to_status = str(to_status)
+        message = f"illegal transition {self.from_status} -> {self.to_status}"
+        if detail:
+            message = f"{message}: {detail}"
+        super().__init__(message)
+
+
+class IdempotencyConflict(DomainError):
+    code = "idempotency_conflict"
+    http_status = 409
+
+
+class QueueUnavailable(DomainError):
+    code = "queue_unavailable"
+    http_status = 503
+
+
+class InvalidRequest(DomainError):
+    code = "invalid_request"
+    http_status = 422
+
+
+class IdempotencyKeyExists(Exception):
+    """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
+
+
+class RepositoryUnavailable(Exception):
+    """Internal: raised when the database cannot be reached."""

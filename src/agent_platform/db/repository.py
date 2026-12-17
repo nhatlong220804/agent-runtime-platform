@@ -1,0 +1,289 @@
+"""SQL repository (PostgreSQL 16) with guarded, version-checked transitions."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import create_engine, func, select, text, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
+
+from ..domain.errors import IdempotencyKeyExists
+from ..domain.models import Run, RunEvent
+from ..domain.status import RunStatus
+from .models import RunEventRow, RunRow
+
+
+def make_engine(database_url: str):
+    return create_engine(database_url, pool_pre_ping=True, future=True)
+
+
+def make_session_factory(engine) -> sessionmaker[Session]:
+    return sessionmaker(bind=engine, expire_on_commit=False, future=True)
+
+
+def row_to_run(row: RunRow) -> Run:
+    return Run(
+        id=row.id,
+        agent_name=row.agent_name,
+        agent_version=row.agent_version,
+        trigger_type=row.trigger_type,
+        input=row.input or {},
+        request_hash=row.request_hash,
+        idempotency_key=row.idempotency_key,
+        status=RunStatus(row.status),
+        attempt=row.attempt,
+        max_attempts=row.max_attempts,
+        timeout_seconds=row.timeout_seconds,
+        available_at=row.available_at,
+        cancel_requested=row.cancel_requested,
+        started_at=row.started_at,
+        finished_at=row.finished_at,
+        heartbeat_at=row.heartbeat_at,
+        deadline_at=row.deadline_at,
+        row_version=row.row_version,
+        output=row.output,
+        error_code=row.error_code,
+        error_message=row.error_message,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def row_to_event(row: RunEventRow) -> RunEvent:
+    return RunEvent(
+        id=row.id,
+        run_id=row.run_id,
+        seq=row.seq,
+        type=row.type,
+        from_status=RunStatus(row.from_status) if row.from_status else None,
+        to_status=RunStatus(row.to_status) if row.to_status else None,
+        attempt=row.attempt,
+        code=row.code,
+        message=row.message,
+        details=row.details or {},
+        created_at=row.created_at,
+    )
+
+
+RUN_FIELDS = (
+    "id",
+    "agent_name",
+    "agent_version",
+    "trigger_type",
+    "input",
+    "request_hash",
+    "idempotency_key",
+    "status",
+    "attempt",
+    "max_attempts",
+    "timeout_seconds",
+    "available_at",
+    "cancel_requested",
+    "started_at",
+    "finished_at",
+    "heartbeat_at",
+    "deadline_at",
+    "row_version",
+    "output",
+    "error_code",
+    "error_message",
+    "created_at",
+    "updated_at",
+)
+
+
+def _event_row(event: RunEvent, seq: int) -> RunEventRow:
+    return RunEventRow(
+        id=event.id,
+        run_id=event.run_id,
+        seq=seq,
+        type=event.type,
+        from_status=str(event.from_status) if event.from_status else None,
+        to_status=str(event.to_status) if event.to_status else None,
+        attempt=event.attempt,
+        code=event.code,
+        message=event.message,
+        details=event.details or {},
+        created_at=event.created_at,
+    )
+
+
+class SqlRepository:
+    """PostgreSQL repository. Every method opens its own session/transaction."""
+
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._sf = session_factory
+
+    # -- read -------------------------------------------------------------
+
+    def ping(self) -> bool:
+        try:
+            with self._sf() as session:
+                session.execute(text("SELECT 1"))
+            return True
+        except SQLAlchemyError:
+            return False
+
+    def get_run(self, run_id: str) -> Run | None:
+        with self._sf() as session:
+            row = session.get(RunRow, run_id)
+            return row_to_run(row) if row is not None else None
+
+    def find_by_idempotency(self, agent_name: str, idempotency_key: str) -> Run | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(RunRow).where(
+                    RunRow.agent_name == agent_name, RunRow.idempotency_key == idempotency_key
+                )
+            ).scalar_one_or_none()
+            return row_to_run(row) if row is not None else None
+
+    def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        agent_name: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Run], int]:
+        conditions = []
+        if status is not None:
+            conditions.append(RunRow.status == status)
+        if agent_name is not None:
+            conditions.append(RunRow.agent_name == agent_name)
+        with self._sf() as session:
+            total = session.execute(
+                select(func.count()).select_from(RunRow).where(*conditions)
+            ).scalar_one()
+            rows = (
+                session.execute(
+                    select(RunRow)
+                    .where(*conditions)
+                    .order_by(RunRow.created_at.desc(), RunRow.id.desc())
+                    .limit(limit)
+                    .offset(offset)
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_run(r) for r in rows], int(total)
+
+    def list_events(
+        self, run_id: str, limit: int = 20, offset: int = 0
+    ) -> tuple[list[RunEvent], int]:
+        with self._sf() as session:
+            total = session.execute(
+                select(func.count()).select_from(RunEventRow).where(RunEventRow.run_id == run_id)
+            ).scalar_one()
+            rows = (
+                session.execute(
+                    select(RunEventRow)
+                    .where(RunEventRow.run_id == run_id)
+                    .order_by(RunEventRow.seq.asc())
+                    .limit(limit)
+                    .offset(offset)
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_event(r) for r in rows], int(total)
+
+    def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(RunRow)
+                    .where(RunRow.status == RunStatus.RUNNING, RunRow.heartbeat_at < cutoff)
+                    .order_by(RunRow.heartbeat_at.asc())
+                    .limit(limit)
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_run(r) for r in rows]
+
+    # -- write ------------------------------------------------------------
+
+    def create_run(self, run: Run, events: Sequence[RunEvent]) -> Run:
+        with self._sf() as session:
+            row = RunRow(**{field: getattr(run, field) for field in RUN_FIELDS})
+            row.status = str(run.status)
+            session.add(row)
+            for seq, event in enumerate(events, start=1):
+                session.add(_event_row(event, seq))
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise IdempotencyKeyExists(str(exc.orig)) from exc
+            session.refresh(row)
+            return row_to_run(row)
+
+    def guarded_update(
+        self,
+        run_id: str,
+        *,
+        expected_row_version: int,
+        expected_status: RunStatus | str,
+        changes: dict[str, Any],
+        events: Sequence[RunEvent],
+        now: datetime,
+        bump_version: bool = True,
+        extra_conditions: dict[str, Any] | None = None,
+    ) -> Run | None:
+        """Apply `changes` only if status and row_version still match. Zero rows → None."""
+        with self._sf() as session:
+            stmt = (
+                update(RunRow)
+                .where(
+                    RunRow.id == run_id,
+                    RunRow.status == str(expected_status),
+                    RunRow.row_version == expected_row_version,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            for key, value in (extra_conditions or {}).items():
+                stmt = stmt.where(getattr(RunRow, key) == value)
+
+            values: dict[str, Any] = {}
+            for key, value in changes.items():
+                if key == "status":
+                    value = str(value)
+                values[key] = value
+            values["updated_at"] = now
+            if bump_version:
+                values["row_version"] = RunRow.row_version + 1
+
+            result = session.execute(stmt.values(**values))
+            if result.rowcount == 0:
+                session.rollback()
+                return None
+
+            max_seq = session.execute(
+                select(func.coalesce(func.max(RunEventRow.seq), 0)).where(
+                    RunEventRow.run_id == run_id
+                )
+            ).scalar_one()
+            for offset, event in enumerate(events, start=1):
+                session.add(_event_row(event, int(max_seq) + offset))
+            session.commit()
+            row = session.get(RunRow, run_id)
+            return row_to_run(row) if row is not None else None
+
+    def heartbeat(self, run_id: str, attempt: int, now: datetime) -> bool:
+        with self._sf() as session:
+            result = session.execute(
+                update(RunRow)
+                .where(
+                    RunRow.id == run_id,
+                    RunRow.status == RunStatus.RUNNING,
+                    RunRow.attempt == attempt,
+                )
+                .values(heartbeat_at=now)
+                .execution_options(synchronize_session=False)
+            )
+            session.commit()
+            return result.rowcount > 0

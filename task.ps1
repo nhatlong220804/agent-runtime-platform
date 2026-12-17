@@ -1,0 +1,58 @@
+<#
+.SYNOPSIS
+  Local task runner for the agent runtime platform (Windows). Mirrors the plan commands without needing make.
+.EXAMPLE
+  .\task.ps1 setup
+  .\task.ps1 lint
+  .\task.ps1 test
+  .\task.ps1 test-integration
+  .\task.ps1 smoke
+#>
+param(
+  [Parameter(Position = 0)]
+  [ValidateSet("setup", "lint", "test", "test-integration", "migrate", "run-api", "run-worker", "smoke", "clean")]
+  [string]$Task = "test"
+)
+
+$ErrorActionPreference = "Stop"
+$py = ".\.venv\Scripts\python.exe"
+if (-not (Test-Path $py)) { $py = "python" }
+
+function Invoke-Task {
+  param([string]$Name)
+  switch ($Name) {
+    "setup" {
+      if (-not (Test-Path ".\.venv\Scripts\python.exe")) { python -m venv .venv }
+      & .\.venv\Scripts\python.exe -m pip install -U pip
+      & .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+    }
+    "lint" {
+      & $py -m ruff check src tests scripts
+    }
+    "test" {
+      & $py -m pytest -m "not integration"
+    }
+    "test-integration" {
+      & $py -m pytest -m integration
+    }
+    "migrate" {
+      & $py -m alembic upgrade head
+    }
+    "run-api" {
+      & $py -m uvicorn agent_platform.api.app:create_app --factory --host 0.0.0.0 --port 8000
+    }
+    "run-worker" {
+      & $py -m agent_platform.worker
+    }
+    "smoke" {
+      & $py scripts\smoke.py
+    }
+    "clean" {
+      Get-ChildItem -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+      Get-ChildItem -Recurse -Directory -Filter ".pytest_cache" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+      Get-ChildItem -Recurse -Directory -Filter ".ruff_cache" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+    }
+  }
+}
+
+Invoke-Task $Task

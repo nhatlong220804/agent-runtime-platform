@@ -1,0 +1,568 @@
+"""Run lifecycle service: idempotent create, guarded transitions, cancellation, recovery primitive.
+
+State machine (M1):
+    queued -> running -> succeeded | failed | timed_out | cancelled
+    running -> queued   (transient failure with attempts left)
+    queued -> cancelled
+Terminal runs are immutable. Every transition is a guarded update on (status, row_version);
+a guard miss means another writer moved the row and the update affects zero rows.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from ..config import Settings
+from ..domain.errors import (
+    IdempotencyConflict,
+    IdempotencyKeyExists,
+    InvalidRequest,
+    InvalidTransition,
+    RunNotFound,
+)
+from ..domain.fingerprint import request_fingerprint
+from ..domain.models import (
+    EV_CANCEL_REQUESTED,
+    EV_CANCELLED,
+    EV_FAILED,
+    EV_RECOVERED,
+    EV_RETRY_SCHEDULED,
+    EV_STARTED,
+    EV_SUCCEEDED,
+    EV_TIMED_OUT,
+    Run,
+    RunEvent,
+    clamp_message,
+    new_event,
+    new_run,
+    validate_create_request,
+)
+from ..domain.retry import deadline_for
+from ..domain.status import RunStatus, is_terminal
+
+
+@dataclass(frozen=True)
+class CreateRunResult:
+    run: Run
+    created: bool
+
+
+class RunService:
+    def __init__(self, repository: Any, clock: Any, settings: Settings | None = None) -> None:
+        self.repo = repository
+        self.clock = clock
+        self.settings = settings or Settings()
+
+    # -- create / read -----------------------------------------------------
+
+    def create_run(
+        self,
+        *,
+        agent_name: str,
+        agent_version: str,
+        input: dict[str, Any],
+        idempotency_key: str,
+        timeout_seconds: int | None = None,
+        max_attempts: int | None = None,
+    ) -> CreateRunResult:
+        timeout = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else self.settings.run_default_timeout_seconds
+        )
+        attempts = (
+            max_attempts if max_attempts is not None else self.settings.run_default_max_attempts
+        )
+        validate_create_request(
+            agent_name=agent_name,
+            agent_version=agent_version,
+            input=input,
+            timeout_seconds=timeout,
+            max_attempts=attempts,
+            idempotency_key=idempotency_key,
+            max_input_bytes=self.settings.run_input_max_bytes,
+        )
+
+        existing = self.repo.find_by_idempotency(agent_name, idempotency_key)
+        if existing is not None:
+            return self._replay(existing, agent_name, agent_version, input, timeout, attempts)
+
+        now = self.clock.now()
+        run, events = new_run(
+            agent_name=agent_name,
+            agent_version=agent_version,
+            input=input,
+            timeout_seconds=timeout,
+            max_attempts=attempts,
+            idempotency_key=idempotency_key,
+            now=now,
+        )
+        try:
+            created = self.repo.create_run(run, events)
+            return CreateRunResult(run=created, created=True)
+        except IdempotencyKeyExists:
+            # Concurrent create with the same (agent_name, key): decide replay/conflict now.
+            existing = self.repo.find_by_idempotency(agent_name, idempotency_key)
+            if existing is None:
+                raise
+            return self._replay(existing, agent_name, agent_version, input, timeout, attempts)
+
+    def _replay(
+        self,
+        existing: Run,
+        agent_name: str,
+        agent_version: str,
+        input: dict[str, Any],
+        timeout_seconds: int,
+        max_attempts: int,
+    ) -> CreateRunResult:
+        fingerprint = request_fingerprint(
+            agent_name=agent_name,
+            agent_version=agent_version,
+            input=input,
+            timeout_seconds=timeout_seconds,
+            max_attempts=max_attempts,
+        )
+        if existing.request_hash != fingerprint:
+            raise IdempotencyConflict(
+                "Idempotency-Key was already used for a different request body"
+            )
+        return CreateRunResult(run=existing, created=False)
+
+    def get_run(self, run_id: str) -> Run:
+        run = self.repo.get_run(run_id)
+        if run is None:
+            raise RunNotFound(f"run {run_id} not found")
+        return run
+
+    def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        agent_name: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> tuple[list[Run], int, int, int]:
+        effective_limit = self.settings.api_default_page_size if limit is None else limit
+        if effective_limit < 1:
+            raise InvalidRequest("limit must be >= 1")
+        if effective_limit > self.settings.api_max_page_size:
+            raise InvalidRequest(f"limit must be <= {self.settings.api_max_page_size}")
+        if offset < 0:
+            raise InvalidRequest("offset must be >= 0")
+        if status is not None:
+            try:
+                RunStatus(status)
+            except ValueError as exc:
+                raise InvalidRequest(f"unknown status: {status}") from exc
+        items, total = self.repo.list_runs(
+            status=status, agent_name=agent_name, limit=effective_limit, offset=offset
+        )
+        return items, total, effective_limit, offset
+
+    def list_events(
+        self, run_id: str, *, limit: int | None = None, offset: int = 0
+    ) -> tuple[list[RunEvent], int, int, int]:
+        self.get_run(run_id)  # 404 if the run does not exist
+        effective_limit = self.settings.api_default_page_size if limit is None else limit
+        if effective_limit < 1:
+            raise InvalidRequest("limit must be >= 1")
+        if effective_limit > self.settings.api_max_page_size:
+            raise InvalidRequest(f"limit must be <= {self.settings.api_max_page_size}")
+        if offset < 0:
+            raise InvalidRequest("offset must be >= 0")
+        items, total = self.repo.list_events(run_id, limit=effective_limit, offset=offset)
+        return items, total, effective_limit, offset
+
+    # -- cancel ------------------------------------------------------------
+
+    def cancel_run(self, run_id: str) -> Run:
+        """Cancel a queued run, or flag a running one for cooperative cancellation."""
+        for _ in range(5):
+            run = self.get_run(run_id)
+            if is_terminal(run.status):
+                raise InvalidTransition(run.status, RunStatus.CANCELLED, "run is already terminal")
+            now = self.clock.now()
+            if run.status == RunStatus.QUEUED:
+                updated = self.repo.guarded_update(
+                    run.id,
+                    expected_row_version=run.row_version,
+                    expected_status=RunStatus.QUEUED,
+                    changes={
+                        "status": RunStatus.CANCELLED,
+                        "finished_at": now,
+                    },
+                    events=[
+                        new_event(
+                            run_id=run.id,
+                            event_type=EV_CANCELLED,
+                            created_at=now,
+                            from_status=RunStatus.QUEUED,
+                            to_status=RunStatus.CANCELLED,
+                            attempt=run.attempt,
+                            details={"reason": "cancel_requested_while_queued"},
+                        )
+                    ],
+                    now=now,
+                )
+                if updated is not None:
+                    return updated
+                continue
+
+            if run.status == RunStatus.RUNNING:
+                if run.cancel_requested:
+                    return run  # idempotent: already requested
+                updated = self.repo.guarded_update(
+                    run.id,
+                    expected_row_version=run.row_version,
+                    expected_status=RunStatus.RUNNING,
+                    changes={"cancel_requested": True},
+                    events=[
+                        new_event(
+                            run_id=run.id,
+                            event_type=EV_CANCEL_REQUESTED,
+                            created_at=now,
+                            from_status=RunStatus.RUNNING,
+                            to_status=None,
+                            attempt=run.attempt,
+                            details={"note": "cooperative cancellation requested"},
+                        )
+                    ],
+                    now=now,
+                    bump_version=False,
+                    extra_conditions={"cancel_requested": False},
+                )
+                if updated is not None:
+                    return updated
+                current = self.repo.get_run(run_id)
+                if current is not None and current.cancel_requested:
+                    return current
+                continue
+
+            # blocked or any other non-M1 state
+            raise InvalidTransition(
+                run.status, RunStatus.CANCELLED, "state is not cancellable in M1"
+            )
+
+        raise InvalidTransition(run.status, RunStatus.CANCELLED, "concurrent modification")
+
+    # -- worker transitions (all guarded) ----------------------------------
+
+    def claim(self, run_id: str) -> Run | None:
+        run = self.repo.get_run(run_id)
+        if run is None or run.status != RunStatus.QUEUED:
+            return None
+        now = self.clock.now()
+        if run.available_at > now:
+            return None
+        attempt = run.attempt + 1
+        if attempt > run.max_attempts:
+            return None
+        return self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.QUEUED,
+            changes={
+                "status": RunStatus.RUNNING,
+                "attempt": attempt,
+                "started_at": now,
+                "heartbeat_at": now,
+                "deadline_at": deadline_for(now, run.timeout_seconds),
+                "finished_at": None,
+                "error_code": None,
+                "error_message": None,
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_STARTED,
+                    created_at=now,
+                    from_status=RunStatus.QUEUED,
+                    to_status=RunStatus.RUNNING,
+                    attempt=attempt,
+                )
+            ],
+            now=now,
+        )
+
+    def heartbeat(self, run: Run) -> bool:
+        return bool(self.repo.heartbeat(run.id, run.attempt, self.clock.now()))
+
+    def complete_success(self, run: Run, output: dict[str, Any]) -> bool:
+        now = self.clock.now()
+        updated = self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={
+                "status": RunStatus.SUCCEEDED,
+                "output": output,
+                "finished_at": now,
+                "error_code": None,
+                "error_message": None,
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_SUCCEEDED,
+                    created_at=now,
+                    from_status=RunStatus.RUNNING,
+                    to_status=RunStatus.SUCCEEDED,
+                    attempt=run.attempt,
+                )
+            ],
+            now=now,
+        )
+        return updated is not None
+
+    def complete_failure(self, run: Run, code: str, message: str | None) -> bool:
+        now = self.clock.now()
+        updated = self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={
+                "status": RunStatus.FAILED,
+                "finished_at": now,
+                "error_code": code[:64],
+                "error_message": clamp_message(message),
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_FAILED,
+                    created_at=now,
+                    from_status=RunStatus.RUNNING,
+                    to_status=RunStatus.FAILED,
+                    attempt=run.attempt,
+                    code=code[:64],
+                    message=message,
+                )
+            ],
+            now=now,
+        )
+        return updated is not None
+
+    def complete_timeout(self, run: Run) -> bool:
+        now = self.clock.now()
+        code = "runner_timeout"
+        message = f"execution exceeded {run.timeout_seconds}s timeout"
+        updated = self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={
+                "status": RunStatus.TIMED_OUT,
+                "finished_at": now,
+                "error_code": code,
+                "error_message": message,
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_TIMED_OUT,
+                    created_at=now,
+                    from_status=RunStatus.RUNNING,
+                    to_status=RunStatus.TIMED_OUT,
+                    attempt=run.attempt,
+                    code=code,
+                    message=message,
+                )
+            ],
+            now=now,
+        )
+        return updated is not None
+
+    def schedule_retry(
+        self,
+        run: Run,
+        *,
+        available_at: datetime,
+        code: str = "runner_transient",
+        message: str | None = None,
+    ) -> bool:
+        now = self.clock.now()
+        updated = self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={
+                "status": RunStatus.QUEUED,
+                "available_at": available_at,
+                "heartbeat_at": None,
+                "deadline_at": None,
+                "error_code": code[:64],
+                "error_message": clamp_message(message),
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_RETRY_SCHEDULED,
+                    created_at=now,
+                    from_status=RunStatus.RUNNING,
+                    to_status=RunStatus.QUEUED,
+                    attempt=run.attempt,
+                    code=code[:64],
+                    message=message,
+                    details={
+                        "available_at": available_at.isoformat(),
+                        "next_attempt": run.attempt + 1,
+                    },
+                )
+            ],
+            now=now,
+        )
+        return updated is not None
+
+    def finish_cancelled(self, run: Run) -> bool:
+        now = self.clock.now()
+        updated = self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={
+                "status": RunStatus.CANCELLED,
+                "finished_at": now,
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_CANCELLED,
+                    created_at=now,
+                    from_status=RunStatus.RUNNING,
+                    to_status=RunStatus.CANCELLED,
+                    attempt=run.attempt,
+                    details={"reason": "cooperative_cancel"},
+                )
+            ],
+            now=now,
+        )
+        return updated is not None
+
+    # -- stale-run recovery primitive (M1; full reaper + fencing in M3) ----
+
+    def recover_stale_runs(self, stale_after_seconds: int | None = None) -> list[str]:
+        """Requeue or fail runs whose worker heartbeat went stale.
+
+        M1 primitive: no attempt-token fencing yet. M3 replaces this with the reaper and
+        the per-attempt token. Returns run ids that were requeued.
+        """
+        stale_after = (
+            self.settings.run_stale_after_seconds
+            if stale_after_seconds is None
+            else stale_after_seconds
+        )
+        now = self.clock.now()
+        cutoff = now - timedelta(seconds=stale_after)
+        requeued: list[str] = []
+
+        for candidate in self.repo.list_stale_running(cutoff):
+            run = self.repo.get_run(candidate.id)
+            if run is None or run.status != RunStatus.RUNNING:
+                continue
+            if run.heartbeat_at is None or run.heartbeat_at >= cutoff:
+                continue
+
+            if run.cancel_requested:
+                self.repo.guarded_update(
+                    run.id,
+                    expected_row_version=run.row_version,
+                    expected_status=RunStatus.RUNNING,
+                    changes={"status": RunStatus.CANCELLED, "finished_at": now},
+                    events=[
+                        new_event(
+                            run_id=run.id,
+                            event_type=EV_RECOVERED,
+                            created_at=now,
+                            from_status=RunStatus.RUNNING,
+                            to_status=RunStatus.CANCELLED,
+                            attempt=run.attempt,
+                            code="stale_heartbeat",
+                        ),
+                        new_event(
+                            run_id=run.id,
+                            event_type=EV_CANCELLED,
+                            created_at=now,
+                            from_status=RunStatus.RUNNING,
+                            to_status=RunStatus.CANCELLED,
+                            attempt=run.attempt,
+                            code="stale_heartbeat",
+                        ),
+                    ],
+                    now=now,
+                )
+                continue
+
+            if run.attempt >= run.max_attempts:
+                self.repo.guarded_update(
+                    run.id,
+                    expected_row_version=run.row_version,
+                    expected_status=RunStatus.RUNNING,
+                    changes={
+                        "status": RunStatus.FAILED,
+                        "finished_at": now,
+                        "error_code": "stale_run_failed",
+                        "error_message": "worker heartbeat stale after final attempt",
+                    },
+                    events=[
+                        new_event(
+                            run_id=run.id,
+                            event_type=EV_RECOVERED,
+                            created_at=now,
+                            from_status=RunStatus.RUNNING,
+                            to_status=RunStatus.FAILED,
+                            attempt=run.attempt,
+                            code="stale_heartbeat",
+                        ),
+                        new_event(
+                            run_id=run.id,
+                            event_type=EV_FAILED,
+                            created_at=now,
+                            from_status=RunStatus.RUNNING,
+                            to_status=RunStatus.FAILED,
+                            attempt=run.attempt,
+                            code="stale_run_failed",
+                        ),
+                    ],
+                    now=now,
+                )
+                continue
+
+            updated = self.repo.guarded_update(
+                run.id,
+                expected_row_version=run.row_version,
+                expected_status=RunStatus.RUNNING,
+                changes={
+                    "status": RunStatus.QUEUED,
+                    "available_at": now,
+                    "heartbeat_at": None,
+                    "deadline_at": None,
+                },
+                events=[
+                    new_event(
+                        run_id=run.id,
+                        event_type=EV_RECOVERED,
+                        created_at=now,
+                        from_status=RunStatus.RUNNING,
+                        to_status=RunStatus.QUEUED,
+                        attempt=run.attempt,
+                        code="stale_heartbeat",
+                    ),
+                    new_event(
+                        run_id=run.id,
+                        event_type=EV_RETRY_SCHEDULED,
+                        created_at=now,
+                        from_status=RunStatus.RUNNING,
+                        to_status=RunStatus.QUEUED,
+                        attempt=run.attempt,
+                        code="stale_heartbeat",
+                        details={"available_at": now.isoformat(), "next_attempt": run.attempt + 1},
+                    ),
+                ],
+                now=now,
+            )
+            if updated is not None:
+                requeued.append(run.id)
+        return requeued

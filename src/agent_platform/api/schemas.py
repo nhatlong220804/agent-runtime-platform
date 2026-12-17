@@ -1,0 +1,124 @@
+"""Request/response schemas for the M1 run API."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..domain.models import Run, RunEvent
+
+
+class EchoInput(BaseModel):
+    """M1 input contract for the inert EchoRunner (design 001 §Runner and timing)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=2000)
+    work_seconds: float = Field(default=0.0, ge=0, le=30)
+    fail_times: int = Field(default=0, ge=0, le=10)
+
+
+class RunCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_name: str = Field(min_length=1, max_length=100)
+    agent_version: str = Field(min_length=1, max_length=64)
+    input: EchoInput
+    timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
+    max_attempts: int | None = Field(default=None, ge=1, le=10)
+
+
+class RunOut(BaseModel):
+    id: str
+    agent_name: str
+    agent_version: str
+    trigger_type: str
+    input: dict[str, Any]
+    status: str
+    attempt: int
+    max_attempts: int
+    timeout_seconds: int
+    available_at: datetime
+    cancel_requested: bool
+    started_at: datetime | None
+    finished_at: datetime | None
+    heartbeat_at: datetime | None
+    deadline_at: datetime | None
+    row_version: int
+    output: dict[str, Any] | None
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RunListOut(BaseModel):
+    items: list[RunOut]
+    limit: int
+    offset: int
+    count: int
+
+
+class RunEventOut(BaseModel):
+    id: str
+    run_id: str
+    seq: int
+    type: str
+    from_status: str | None
+    to_status: str | None
+    attempt: int | None
+    code: str | None
+    message: str | None
+    details: dict[str, Any]
+    created_at: datetime | None
+
+
+class RunEventListOut(BaseModel):
+    items: list[RunEventOut]
+    limit: int
+    offset: int
+    count: int
+
+
+def to_run_out(run: Run) -> RunOut:
+    return RunOut(
+        id=run.id,
+        agent_name=run.agent_name,
+        agent_version=run.agent_version,
+        trigger_type=run.trigger_type,
+        input=run.input,
+        status=str(run.status),
+        attempt=run.attempt,
+        max_attempts=run.max_attempts,
+        timeout_seconds=run.timeout_seconds,
+        available_at=run.available_at,
+        cancel_requested=run.cancel_requested,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        heartbeat_at=run.heartbeat_at,
+        deadline_at=run.deadline_at,
+        row_version=run.row_version,
+        output=run.output,
+        error_code=run.error_code,
+        error_message=run.error_message,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
+
+
+def to_event_out(event: RunEvent) -> RunEventOut:
+    return RunEventOut(
+        id=event.id,
+        run_id=event.run_id,
+        seq=int(event.seq or 0),
+        type=event.type,
+        from_status=str(event.from_status) if event.from_status else None,
+        to_status=str(event.to_status) if event.to_status else None,
+        attempt=event.attempt,
+        code=event.code,
+        message=event.message,
+        details=event.details or {},
+        created_at=event.created_at,
+    )

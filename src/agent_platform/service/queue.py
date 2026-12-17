@@ -1,0 +1,73 @@
+"""Queue adapter contract and the Redis/RQ implementation.
+
+The queue carries run UUIDs only — never the authoritative run document. PostgreSQL remains
+the source of truth. A test fake lives in tests/conftest.py.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any, Protocol
+
+from ..domain.errors import QueueUnavailable
+
+DEFAULT_JOB_PATH = "agent_platform.worker.jobs.process_run_job"
+
+
+class Queue(Protocol):
+    def enqueue(self, run_id: str, delay_seconds: float = 0.0) -> None: ...
+    def ping(self) -> bool: ...
+
+
+class RQQueue:
+    """Thin RQ adapter. Connection is lazy so importing the API needs no Redis."""
+
+    def __init__(
+        self,
+        redis_url: str,
+        *,
+        queue_name: str = "runs",
+        job_path: str = DEFAULT_JOB_PATH,
+    ) -> None:
+        self._redis_url = redis_url
+        self._queue_name = queue_name
+        self._job_path = job_path
+        self._connection: Any = None
+        self._queue: Any = None
+
+    def _connect(self) -> Any:
+        if self._queue is None:
+            import redis
+            from rq import Queue
+
+            self._connection = redis.Redis.from_url(
+                self._redis_url, socket_connect_timeout=2, socket_timeout=2
+            )
+            self._queue = Queue(self._queue_name, connection=self._connection)
+        return self._queue
+
+    @property
+    def queue(self) -> Any:
+        return self._connect()
+
+    @property
+    def connection(self) -> Any:
+        self._connect()
+        return self._connection
+
+    def enqueue(self, run_id: str, delay_seconds: float = 0.0) -> None:
+        try:
+            queue = self._connect()
+            if delay_seconds and delay_seconds > 0:
+                queue.enqueue_in(timedelta(seconds=delay_seconds), self._job_path, run_id)
+            else:
+                queue.enqueue(self._job_path, run_id)
+        except Exception as exc:  # redis/RQ connection or serialization error
+            raise QueueUnavailable(f"queue unavailable: {exc}") from exc
+
+    def ping(self) -> bool:
+        try:
+            self._connect()
+            return bool(self._connection.ping())
+        except Exception:
+            return False
