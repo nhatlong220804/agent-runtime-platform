@@ -102,6 +102,10 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 - Earlier, the OOM integration test failed until the runner applied `--memory`/`--memory-swap`
   (the first version of the runner only detected `OOMKilled` after the fact). Memory limits are now
   part of the run command, not just inspect metadata.
+- On the GitHub Actions Linux runner a single 200 MiB `bytearray` allocation raised Python
+  `MemoryError` (exit 1, `OOMKilled=false`), mapping to `sandbox_exit_nonzero` instead of
+  `sandbox_oom`; the local Docker Desktop kernel OOM-killed it. The tests now allocate touched
+  1 MiB chunks in a loop so the cgroup OOM killer fires reliably on both environments.
 - The `docker inspect` isolation test first raced the container start (`State.Running` briefly
   false between create and start) when the runner moved from `subprocess.run` to `Popen`; the
   helper now waits for `State.Running is True` before asserting.

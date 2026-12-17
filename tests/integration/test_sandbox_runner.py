@@ -27,6 +27,15 @@ pytestmark = pytest.mark.integration
 
 IMAGE = "python:3.12-slim"
 MISSING_IMAGE = "agent-platform-missing-image:0000"
+# Allocate in 1 MiB touched chunks so the cgroup OOM killer fires reliably instead of a single
+# large allocation raising MemoryError (which exits 1 with OOMKilled=false on some kernels).
+OOM_SCRIPT = (
+    "chunks = []\n"
+    "while True:\n"
+    "    b = bytearray(1024 * 1024)\n"
+    "    b[0] = 1\n"
+    "    chunks.append(b)\n"
+)
 
 
 @pytest.fixture(scope="session")
@@ -104,11 +113,7 @@ def test_timeout_facts_and_container_is_removed(runner, docker_bin):
 def test_oom_facts(runner):
     result = runner.run(
         make_spec(
-            command=[
-                "python",
-                "-c",
-                "a = bytearray(200 * 1024 * 1024); print('allocated')",
-            ],
+            command=["python", "-c", OOM_SCRIPT],
             memory_mb=64,
         )
     )
@@ -273,10 +278,7 @@ def test_worker_timeout_maps_to_timed_out_once(env, docker_bin):
 
 
 def test_worker_oom_maps_to_failed_sandbox_oom_once(env, docker_bin):
-    run = create_run(
-        env,
-        ["python", "-c", "a = bytearray(200 * 1024 * 1024); print('allocated')"],
-    )
+    run = create_run(env, ["python", "-c", OOM_SCRIPT])
     outcome = process(
         env,
         run.id,
