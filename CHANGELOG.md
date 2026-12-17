@@ -41,10 +41,10 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ### Fixed — M2
 
-- Sandbox OOM integration fixtures now allocate touched 1 MiB chunks in a loop so the cgroup OOM
-  killer fires on the GitHub Actions runner as well as Docker Desktop; a single 200 MiB
-  `bytearray` raised `MemoryError` on CI (exit 1, `OOMKilled=false`), mapping to
-  `sandbox_exit_nonzero` instead of `sandbox_oom` (commit `d91cdfa`).
+- Sandbox OOM integration fixtures now write to the container's `/dev/shm` tmpfs with `dd` under a
+  32 MiB cgroup limit, so the kernel always OOM-kills the process (exit 137, `OOMKilled=true`).
+  Python allocation loops could raise `MemoryError` (exit 1, `OOMKilled=false`) on CI runners,
+  mapping to `sandbox_exit_nonzero` instead of `sandbox_oom` (bugs BUG-004/BUG-008).
 
 ### Added — M2-T05 SIGTERM → grace → SIGKILL timeout path (2026-12-17)
 

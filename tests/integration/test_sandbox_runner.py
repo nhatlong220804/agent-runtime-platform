@@ -27,15 +27,10 @@ pytestmark = pytest.mark.integration
 
 IMAGE = "python:3.12-slim"
 MISSING_IMAGE = "agent-platform-missing-image:0000"
-# Allocate in 1 MiB touched chunks so the cgroup OOM killer fires reliably instead of a single
-# large allocation raising MemoryError (which exits 1 with OOMKilled=false on some kernels).
-OOM_SCRIPT = (
-    "chunks = []\n"
-    "while True:\n"
-    "    b = bytearray(1024 * 1024)\n"
-    "    b[0] = 1\n"
-    "    chunks.append(b)\n"
-)
+# Write to the container's /dev/shm tmpfs (default 64 MiB) under a 32 MiB cgroup limit so the
+# page charge fails and the kernel OOM-kills dd (exit 137, OOMKilled=true). A Python allocation
+# loop can raise MemoryError (exit 1) on some kernels instead of being OOM-killed.
+OOM_COMMAND = ["dd", "if=/dev/zero", "of=/dev/shm/blob", "bs=1M", "count=256"]
 
 
 @pytest.fixture(scope="session")
@@ -113,8 +108,8 @@ def test_timeout_facts_and_container_is_removed(runner, docker_bin):
 def test_oom_facts(runner):
     result = runner.run(
         make_spec(
-            command=["python", "-c", OOM_SCRIPT],
-            memory_mb=64,
+            command=OOM_COMMAND,
+            memory_mb=32,
         )
     )
     assert result.error is None
@@ -278,12 +273,12 @@ def test_worker_timeout_maps_to_timed_out_once(env, docker_bin):
 
 
 def test_worker_oom_maps_to_failed_sandbox_oom_once(env, docker_bin):
-    run = create_run(env, ["python", "-c", OOM_SCRIPT])
+    run = create_run(env, OOM_COMMAND)
     outcome = process(
         env,
         run.id,
         docker_bin,
-        limits_factory=lambda r: Limits(wall_seconds=r.timeout_seconds, memory_mb=64),
+        limits_factory=lambda r: Limits(wall_seconds=r.timeout_seconds, memory_mb=32),
     )
     assert outcome.outcome == "failed"
     final = env["repo"].get_run(run.id)
