@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | design accepted; implementation not started |
+| Status | implemented and verified in M1 (2026-12-17); see `reports/m1-verification.md` |
 | Milestone | [M1-foundation.md](../milestones/M1-foundation.md) |
 | Related ADRs | [001-foundation-stack.md](../adr/001-foundation-stack.md) |
 
@@ -163,9 +163,21 @@ health + one successful run. Local Docker absence is recorded in `reports/m1-ver
 
 ## Spec vs reality
 
-To be updated with measured implementation details in `reports/m1-verification.md`.
-Initial known divergence: Docker is unavailable locally, so Compose cannot be claimed locally
-verified. In-memory/SQLite tests are supporting checks, not substitutes for integration evidence.
+Implemented and verified in M1 (commit `c2005e9`, CI run
+<https://github.com/nhatlong220804/agent-runtime-platform/actions/runs/50032044745>, evidence in
+[`reports/m1-verification.md`](../../reports/m1-verification.md)). Divergences and clarifications
+observed during implementation:
+
+| Spec | Reality | Note |
+|---|---|---|
+| validation: FastAPI 422 | domain errors use `{"error": {"code", "message"}}`; request-schema validation (422) uses FastAPI's default `{"detail": [...]}` | two shapes exist; clients should tolerate both; a unified envelope is a later review item |
+| event taxonomy lists `run.heartbeat` | heartbeats update `heartbeat_at` only; no event emitted per tick | avoids one event per second per run; transition and retry events are unchanged |
+| completion guards heartbeat owner when M3 adds ownership | M1 completion guards `status=running`, `row_version`, `attempt`; stale recovery is a requeue/fail primitive without attempt-token fencing | M3 leases + attempt token replace it |
+| dispatch failure after commit | returns 503 `queue_unavailable` and leaves a durable `queued` row; no automatic outbox reconciliation yet | matches the failure-mode table; reconciliation is an open question for M2/M3 |
+| `POST /runs/{uuid}/cancel` on running run | sets `cancel_requested=true` without bumping `row_version` (guarded on status + flag false); worker calls `finish_cancelled` | keeps the worker's in-flight guarded completion valid; repeated cancel is idempotent and emits no extra event |
+| timeout semantics | execution timeout is terminal (`timed_out`), not retried | retries apply to transient runner errors only while attempts remain |
+| ORM insert ordering | `SqlRepository.create_run` flushes the `runs` row before inserting `run_events` | models have no ORM relationship; without the flush PostgreSQL rejects the FK (found by the CI integration job, fixed in `e0747e3`) |
+| Docker/Compose locally | Docker is not installed on the local Windows machine | Compose stack + smoke verified on the GitHub Actions `compose-smoke` job only; local unit/API tests use in-memory adapters + fake clock/queue |
 
 ## Open questions for M2/M3
 

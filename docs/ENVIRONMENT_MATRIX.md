@@ -21,9 +21,9 @@ report.
 
 | Check | local | ci | compose | kind | Evidence | Verified? |
 |---|---|---|---|---|---|---|
-| Lint / type / unit / API tests | planned | planned (G1) | — | — | CI log | no — no code yet |
-| PostgreSQL + Redis integration | no | planned (G2) | planned (smoke) | — | CI job log | no |
-| Compose clean start + smoke | no | planned (G4) | planned | — | `reports/clean_start.md` | no |
+| Lint / type / unit / API tests | yes (80 tests, ruff clean) | yes (G1 `lint-test`) | - | - | `reports/m1-verification.md`, CI run 50032044745 | yes |
+| PostgreSQL + Redis integration | no | yes (12 tests) | smoke | - | CI `integration` job (run 50032044745) | yes |
+| Compose clean start + smoke | no (Docker absent) | yes (`compose-smoke` job) | ran on CI runner | - | `reports/m1-verification.md`, CI run 50032044745 | yes (CI runner only; `reports/clean_start.md` still M6) |
 | Snapshot benchmark (20k-50k files) | planned (needs Docker) | not a gate (G6 artifact) | planned | — | `reports/snapshot_benchmark.md` | no |
 | Load 30-50 concurrent runs | planned (needs stack) | G6 nightly | planned | — | `reports/load_test.md` | no |
 | Chaos worker kill / Redis restart | planned | G6 nightly | planned | — | `reports/chaos.md` | no |

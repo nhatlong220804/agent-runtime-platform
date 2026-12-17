@@ -5,6 +5,42 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M1 durable run foundation (2026-12-17)
+
+- `src/agent_platform/domain/` — `RunStatus` state machine with transition table and
+  `InvalidTransition`, typed bounds/validation, UTC clock abstraction (`SystemClock`/`FakeClock`),
+  retry backoff/deadline math, canonical SHA-256 request fingerprint, frozen `Run`/`RunEvent`.
+- `src/agent_platform/db/` — SQLAlchemy 2 models (`runs`, `run_events`, unique
+  `(agent_name, idempotency_key)`, unique `(run_id, seq)`, indexes), guarded updates
+  (`row_version`/status/extra conditions), in-memory repository adapter with the same contract,
+  Alembic migration `0001_initial`.
+- `src/agent_platform/service/` — `RunService` (idempotent create: 201 new / 200 replay / 409
+  conflict; claim, heartbeat, complete once, retry schedule, timeout, cancel, stale-run recovery
+  primitive) and RQ queue adapter with lazy connection.
+- `src/agent_platform/api/` — FastAPI app factory; `POST /runs`, `GET /runs`,
+  `GET /runs/{uuid}`, `GET /runs/{uuid}/events`, `POST /runs/{uuid}/cancel`,
+  `GET /health/live`, `GET /health/ready`; error envelope + 503 when database/queue is down.
+- `src/agent_platform/worker/` — `Worker.process_run` lifecycle with heartbeat, cancellation and
+  deadline checks, deterministic retry/backoff/exhaustion, `EchoRunner` (inert), RQ job entry
+  point, RQ worker module with startup stale recovery.
+- `Dockerfile` (python:3.12-slim, non-root uid 10001), `docker-compose.yml` (postgres:16-alpine,
+  redis:7-alpine, migrate job, api, worker, healthchecks), `scripts/smoke.py`, `task.ps1`,
+  `.env.example`, `pyproject.toml`, `.github/workflows/ci.yml` (`lint-test`, `integration`,
+  `compose-smoke`).
+- Tests: `tests/unit/` (domain, in-memory repository, service, worker),
+  `tests/api/test_api.py`, `tests/integration/` (PostgreSQL repository/service races; Redis/RQ
+  worker flow).
+- `reports/m1-verification.md` — M1 measurements and gate checklist; `docs/design/001-runtime.md`
+  Spec vs reality filled; `docs/STATUS.md`, `docs/TASK_BOARD.md`, `docs/CLAIMS_REGISTER.md`,
+  `docs/ENVIRONMENT_MATRIX.md`, `reports/README.md` updated.
+
+### Fixed — M1
+
+- `SqlRepository.create_run` now flushes the `runs` row before inserting `run_events`; without
+  an ORM relationship SQLAlchemy did not order the inserts and PostgreSQL rejected the FK
+  (found by the CI integration job, commit `e0747e3`).
+- Smoke script now also verifies persisted event ordering ends with `run.succeeded`.
+
 ### Added — documentation phase (2026-12-17)
 
 - `ROADMAP.md`, `docs/PROJECT_CHARTER.md`, `docs/CONSTRAINTS.md`, `docs/NVIDIA_ENGINEERING_BAR.md`,
@@ -27,9 +63,18 @@ semantic versioning once `v0.1.0` is tagged (M6).
 - Status lines corrected so docs do not claim implementation: M1 status is "design accepted;
   implementation not started"; design 001 status is "design accepted; implementation not started".
 
-### Measured
+### Measured (M1, 2026-12-17)
 
-Nothing yet. No code, tests or reports exist; all reports are `not started`.
+Source: [`reports/m1-verification.md`](reports/m1-verification.md), CI run
+<https://github.com/nhatlong220804/agent-runtime-platform/actions/runs/50032044745>.
+
+- 80 unit/API tests passed, 0 failed, 0 skipped; `ruff check` clean (local Windows + CI `lint-test`).
+- 12 integration tests passed against `postgres:16` + `redis:7` service containers (CI `integration`).
+- Compose smoke green on CI (`compose-smoke`): migrate → `/health/ready` → create run (201) →
+  identical replay (200) → real RQ worker completes it → ordered events ending `run.succeeded`.
+- Docker is not installed on the local Windows machine; compose was verified in CI only.
+
+Earlier reports remain `not started` (see [`reports/README.md`](reports/README.md)).
 
 ## [0.1.0] — not released
 

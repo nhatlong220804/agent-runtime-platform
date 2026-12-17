@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | design accepted; implementation not started (0/6 slices, 0/8 gates) |
+| Status | complete — 21/21 tasks, 8/8 gates passed with evidence (2026-12-17) |
 | Milestone | M1 of 6 |
 | Objective | Create and execute durable, idempotent agent runs through API → PostgreSQL → Redis → worker |
 | Dependencies | none; docs complete 2026-12-17 |
 | Design | [001-runtime.md](../design/001-runtime.md) |
 | ADR | [001-foundation-stack.md](../adr/001-foundation-stack.md) |
-| Reports | `reports/m1-verification.md` (not started) |
+| Reports | [`reports/m1-verification.md`](../../reports/m1-verification.md) (complete) |
 | Effort | 5-8 focused sessions; slice order is fixed |
 
 ## 1. Why this slice, and where it sits in the JD
@@ -127,14 +127,14 @@ code, message, details, created_at`, unique `(run_id, seq)`.
 
 ## 7. Acceptance gate
 
-- [ ] migration creates schema and indexes from an empty PostgreSQL database;
-- [ ] unit and API suites pass with lint clean;
-- [ ] PostgreSQL + Redis integration behaviour verified in CI;
-- [ ] an API-created run finishes through a real worker with ordered persisted events;
-- [ ] retry, timeout, cancel, idempotency conflict and terminal immutability have tests;
-- [ ] compose smoke recorded, or marked `unverified locally` with the exact reason;
-- [ ] report records target misses and the design has `Spec vs reality` filled;
-- [ ] README never claims real agents, crash-safety completeness, or production readiness in M1.
+- [x] migration creates schema and indexes from an empty PostgreSQL database — CI `Migrate` step (`alembic upgrade head`, migration `0001_initial`)
+- [x] unit and API suites pass with lint clean — 80 passed, `ruff check` clean (local + CI `lint-test`)
+- [x] PostgreSQL + Redis integration behaviour verified in CI — 12 passed (CI `integration`, `postgres:16` + `redis:7` service containers)
+- [x] an API-created run finishes through a real worker with ordered persisted events — CI `compose-smoke` (`scripts/smoke.py`: 201 → replay 200 → `succeeded` → ordered events ending `run.succeeded`)
+- [x] retry, timeout, cancel, idempotency conflict and terminal immutability have tests — see `reports/m1-verification.md` test coverage table
+- [x] compose smoke recorded, or marked `unverified locally` with the exact reason — recorded in CI `compose-smoke`; local Docker unavailable (documented in report)
+- [x] report records target misses and the design has `Spec vs reality` filled — `reports/m1-verification.md`, `docs/design/001-runtime.md`
+- [x] README never claims real agents, crash-safety completeness, or production readiness in M1 — README status/limitations state M1 is the control plane with the inert `EchoRunner`
 
 ## 8. Evidence to publish (contents of `reports/m1-verification.md`)
 

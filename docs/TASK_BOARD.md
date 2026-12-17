@@ -7,34 +7,34 @@ in one place. Pick the top unblocked `todo` task, do it, update this file and `S
 A task becomes `done` only when its "done when" criteria have evidence: a test, command output,
 or a report line.
 
-> All tasks are `todo` until M1 implementation starts. No sheet exists yet — this file is the
-> sheet.
+> M1 is complete (21/21 tasks done, gate passed, evidence in `reports/m1-verification.md`).
+> M2-M6 tasks are `todo`.
 
 ## M1 — Durable run foundation (21 tasks)
 
 | ID | Slice | Task | Depends | Status |
 |---|---|---|---|---|
-| M1-T01 | S0 Setup | Repo skeleton, pyproject, ruff, pytest, env names, task.ps1, fix design status | — | todo |
-| M1-T02 | S1 Domain | Status enum + transition table + InvalidTransition | T01 | todo |
-| M1-T03 | S1 Domain | Typed Run/Input validation bounds | T01 | todo |
-| M1-T04 | S1 Domain | Retry/timeout math with injectable UTC clock | T01 | todo |
-| M1-T05 | S1 Domain | Canonical request fingerprint | T01 | todo |
-| M1-T06 | S2 Persistence | SQLAlchemy models, indexes, Alembic migration | T02,T03 | todo |
-| M1-T07 | S2 Persistence | Repository: transactional create, guarded update, events | T06 | todo |
-| M1-T08 | S2 Persistence | In-memory repository adapter (lock) | T07 | todo |
-| M1-T09 | S2 Persistence | PostgreSQL integration tests (constraints, races) | T07 | todo |
-| M1-T10 | S3 Service | Create/replay idempotency 201/200/409 | T05,T07 | todo |
-| M1-T11 | S3 Service | Cancel semantics (queued/running/terminal) | T02,T07 | todo |
-| M1-T12 | S3 Service | Query: filters, order, bounded pagination, 404s | T07 | todo |
-| M1-T13 | S4 API | FastAPI app factory, routes, error mapping, health | T10,T11,T12 | todo |
-| M1-T14 | S5 Runtime | Env config, RQ adapter, worker entrypoint, 503 path | T13 | todo |
-| M1-T15 | S4 Worker | Claim, heartbeat, EchoRunner, deadline, cancel checks | T14 | todo |
-| M1-T16 | S4 Worker | Retry/backoff/exhaustion, terminal-once | T15 | todo |
-| M1-T17 | S4 Worker | Worker/API unit + race tests (>=20 meaningful) | T15,T16 | todo |
-| M1-T18 | S5 Runtime | Dockerfile (non-root) + compose (api/worker/pg/redis) | T13 | todo |
-| M1-T19 | S6 Verify | CI: lint/type + unit/API + integration PG/Redis | T17 | todo |
-| M1-T20 | S6 Verify | Compose smoke, or documented unverified | T18,T19 | todo |
-| M1-T21 | S6 Verify | m1-verification report, Spec vs reality, README M1 | T17-T20 | todo |
+| M1-T01 | S0 Setup | Repo skeleton, pyproject, ruff, pytest, env names, task.ps1, fix design status | — | done |
+| M1-T02 | S1 Domain | Status enum + transition table + InvalidTransition | T01 | done |
+| M1-T03 | S1 Domain | Typed Run/Input validation bounds | T01 | done |
+| M1-T04 | S1 Domain | Retry/timeout math with injectable UTC clock | T01 | done |
+| M1-T05 | S1 Domain | Canonical request fingerprint | T01 | done |
+| M1-T06 | S2 Persistence | SQLAlchemy models, indexes, Alembic migration | T02,T03 | done |
+| M1-T07 | S2 Persistence | Repository: transactional create, guarded update, events | T06 | done |
+| M1-T08 | S2 Persistence | In-memory repository adapter (lock) | T07 | done |
+| M1-T09 | S2 Persistence | PostgreSQL integration tests (constraints, races) | T07 | done |
+| M1-T10 | S3 Service | Create/replay idempotency 201/200/409 | T05,T07 | done |
+| M1-T11 | S3 Service | Cancel semantics (queued/running/terminal) | T02,T07 | done |
+| M1-T12 | S3 Service | Query: filters, order, bounded pagination, 404s | T07 | done |
+| M1-T13 | S4 API | FastAPI app factory, routes, error mapping, health | T10,T11,T12 | done |
+| M1-T14 | S5 Runtime | Env config, RQ adapter, worker entrypoint, 503 path | T13 | done |
+| M1-T15 | S4 Worker | Claim, heartbeat, EchoRunner, deadline, cancel checks | T14 | done |
+| M1-T16 | S4 Worker | Retry/backoff/exhaustion, terminal-once | T15 | done |
+| M1-T17 | S4 Worker | Worker/API unit + race tests (>=20 meaningful) | T15,T16 | done |
+| M1-T18 | S5 Runtime | Dockerfile (non-root) + compose (api/worker/pg/redis) | T13 | done |
+| M1-T19 | S6 Verify | CI: lint/type + unit/API + integration PG/Redis | T17 | done |
+| M1-T20 | S6 Verify | Compose smoke, or documented unverified | T18,T19 | done |
+| M1-T21 | S6 Verify | m1-verification report, Spec vs reality, README M1 | T17-T20 | done |
 
 ## M2 — Sandbox + workspace benchmark (14 tasks)
 
@@ -139,10 +139,10 @@ or a report line.
 
 | Milestone | Tasks | Done |
 |---|---|---|
-| M1 | 21 | 0 |
+| M1 | 21 | 21 |
 | M2 | 14 | 0 |
 | M3 | 17 | 0 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **0** |
+| **Total** | **95** | **21** |

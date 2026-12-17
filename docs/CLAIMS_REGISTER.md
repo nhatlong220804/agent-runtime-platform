@@ -23,10 +23,10 @@ from memory.
 | C-10 | Version diff finds ≥1 regression or honest negative on two real RAG versions | M5 | paired per-fixture flags | `reports/version_diff.md` | described, not a numeric promise | unmeasured |
 | C-11 | Console e2e green incl. loading/empty/error/partial states + a11y basics | M5 | Playwright pass | `reports/console_e2e.md` | green | unmeasured |
 | C-12 | Clean start ≤ 10 min from fresh checkout | M6 | timed fresh-env run | `reports/clean_start.md` | <= 10 min | unmeasured |
-| C-13 | Compose smoke: health ready + one real run through worker | M1/M6 | command output | `reports/m1-verification.md`, `clean_start.md` | pass | unmeasured |
+| C-13 | Compose smoke: health ready + one real run through worker | M1/M6 | command output | `reports/m1-verification.md`, `clean_start.md` | pass | measured in CI (`compose-smoke` job, 2026-12-17; local Docker absent) — see `reports/m1-verification.md` |
 | C-14 | Kubernetes manifests: migrate Job + pods ready + smoke run | M6 | kind/k3s apply + run | `reports/final_verification.md` | pass | unmeasured |
 | C-15 | Rollback drill executed; history unchanged; readiness recovers | M6 | before/after query + timestamps | `reports/release_review.md` | pass | unmeasured |
-| C-16 | >= 20 meaningful M1 tests; full suite green | M1 | test counts + CI log | `reports/m1-verification.md`, CI | >= 20 meaningful | unmeasured |
+| C-16 | >= 20 meaningful M1 tests; full suite green | M1 | test counts + CI log | `reports/m1-verification.md`, CI | >= 20 meaningful | measured: 80 unit/API + 12 integration passed, ruff clean (local + CI run 50032044745, 2026-12-17) — see `reports/m1-verification.md` |
 
 ## Anti-claims (things we explicitly do NOT claim)
 

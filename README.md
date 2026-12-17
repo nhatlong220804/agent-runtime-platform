@@ -8,11 +8,15 @@ console.
 Built as a portfolio project targeting the **NVIDIA Software Engineer Intern, AI Agent Platform
 (Summer 2027)** job description, and as a junior backend / AI-platform work sample.
 
-> **Status (2026-12-17): design complete, implementation not started.**
-> This repository currently contains design documents, ADRs, working docs and empty report
-> placeholders — **no application code, no tests and no measured results yet**. See
-> [`docs/STATUS.md`](docs/STATUS.md) for the truthful progress board. Nothing here is
-> production-ready.
+> **Status (2026-12-17): M1 complete and verified; M2–M6 not started.**
+> This repository currently contains the durable run foundation (M1): idempotent run creation
+> through a FastAPI control plane, PostgreSQL state, Redis/RQ dispatch and a deterministic worker
+> with an inert `EchoRunner`. Evidence: 80 unit/API tests, 12 PostgreSQL + Redis integration
+> tests, and a Docker Compose smoke run, all green in
+> [CI run 50032044745](https://github.com/nhatlong220804/agent-runtime-platform/actions/runs/50032044745)
+> — see [`reports/m1-verification.md`](reports/m1-verification.md). There is **no sandbox, no
+> real agent, no scheduler, no SSE/console yet**, and nothing here is production-ready. Truthful
+> progress board: [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Why this project
 
@@ -30,9 +34,69 @@ It also maps directly to the JD's intern projects:
 | Compare runs of two agent versions (outcomes, duration, cost, regressions) — API + console view | M5 | Diff job + paired fixture comparison + React/TypeScript console |
 | Run status view (blocked / failed / healthy) with activity log — API + tests | M3 + M5 | Event stream + SSE + run timeline in console |
 
+## What M1 implements
+
+| Capability | Where | Verified by |
+|---|---|---|
+| Run lifecycle state machine (`queued → running → succeeded / failed / timed_out / cancelled`, transient retry back to `queued`; `blocked` reserved for M4) with `InvalidTransition` on illegal moves and immutable terminal states | `src/agent_platform/domain/` | `tests/unit/test_domain.py` |
+| Idempotent create: `Idempotency-Key` 8–128 chars scoped by `agent_name`, canonical SHA-256 request fingerprint → 201 new / 200 identical replay (never re-enqueued) / 409 conflict | `service/runs.py`, `db/repository.py`, `api/app.py` | `tests/unit/test_service.py`, `tests/api/test_api.py`, `tests/integration/test_postgres_repository.py` |
+| PostgreSQL 16 schema via SQLAlchemy 2 + Alembic (`runs`, `run_events`, unique constraints, indexes); guarded updates on `status` + `row_version` + optional conditions; stale writes affect zero rows | `db/`, `migrations/` | `tests/integration/test_postgres_repository.py`, `tests/unit/test_memory_repository.py` |
+| FastAPI API: `POST /runs`, `GET /runs` (status/agent filters, pagination), `GET /runs/{id}`, `GET /runs/{id}/events` (ordered by `seq`), `POST /runs/{id}/cancel`, `GET /health/live`, `GET /health/ready` (503 if DB or queue down) | `src/agent_platform/api/` | `tests/api/test_api.py` |
+| Redis 7 + RQ dispatch adapter (run UUIDs only; PostgreSQL stays authoritative); queue failure after commit returns 503 `queue_unavailable` while leaving a durable `queued` run | `service/queue.py`, `worker/jobs.py` | `tests/api/test_api.py`, `tests/integration/test_redis_rq.py` |
+| Worker: claim, heartbeat, deadline/timeout, cancellation checks, deterministic backoff retry, exhaustion → terminal failure once, `EchoRunner` (inert input only) | `src/agent_platform/worker/` | `tests/unit/test_worker.py`, `tests/integration/test_redis_rq.py` |
+| Stale-running recovery primitive (requeue with backoff, fail after final attempt, honour pending cancel) — **no attempt-token fencing yet** (M3) | `service/runs.py`, `worker/__main__.py` | `tests/unit/test_service.py`, `tests/integration/test_postgres_repository.py` |
+| Packaging: Dockerfile (non-root uid 10001), Compose stack (`postgres:16-alpine`, `redis:7-alpine`, migrate job, api, worker), `scripts/smoke.py`, `task.ps1`, GitHub Actions CI (`lint-test`, `integration`, `compose-smoke`) | `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` | CI run 50032044745 |
+
+### M1 API at a glance
+
+```text
+POST /runs                      headers: Idempotency-Key: 8..128 chars
+  body: {"agent_name":"echo","agent_version":"0.1.0","input":{"message":"hello"},"timeout_seconds":30,"max_attempts":3}
+  201 new | 200 identical replay | 409 idempotency_conflict | 422 validation | 503 queue_unavailable
+GET  /runs?status=&agent_name=&limit=20&offset=0   -> {items, limit, offset, count}
+GET  /runs/{uuid}                                   -> run resource or 404 run_not_found
+GET  /runs/{uuid}/events?limit=20&offset=0          -> ordered by seq ascending
+POST /runs/{uuid}/cancel                            -> queued: cancelled | running: cancel_requested=true | terminal: 409
+GET  /health/live                                   -> {"status":"ok"}
+GET  /health/ready                                  -> dependency status; 503 when not ready
+```
+
+`EchoRunner` input: `message` (required, ≤ 2000 chars), optional `work_seconds` (0–30) and
+`fail_times` (0–10) to exercise timeout/retry behaviour deterministically. Domain errors use
+`{"error": {"code", "message"}}`; FastAPI request-validation 422s use its default `{"detail": [...]}`.
+
+## Quick start
+
+Prerequisites: Python 3.12 (local tests need no database, Redis or Docker). On Windows use
+`.\task.ps1 <task>` (no `make` required); the same commands work cross-platform with the module
+invocations shown in parentheses.
+
+```powershell
+# 1. Local setup + verification (in-memory adapters, no services)
+.\task.ps1 setup          # creates .venv and installs the package with dev extras
+.\task.ps1 lint           # ruff check src tests scripts          (python -m ruff check ...)
+.\task.ps1 test           # 80 unit/API tests, 12 integration deselected (pytest -m "not integration")
+
+# 2. Full stack (requires Docker with Compose v2)
+docker compose up -d --build
+curl http://localhost:8000/health/ready
+python scripts/smoke.py   # POST run -> replay -> wait for worker -> assert succeeded + ordered events
+
+# 3. Integration tests against real services (as CI does)
+#    DATABASE_URL=postgresql+psycopg://...  REDIS_URL=redis://...
+alembic upgrade head
+pytest -m integration     # 12 tests: PostgreSQL repository/races + Redis/RQ worker flow
+```
+
+Environment variables are documented in [`.env.example`](.env.example) (database/redis URLs, page
+sizes, default timeout/attempts, retry base/cap, stale threshold, input max bytes, worker id,
+runner). Local tests use `FakeClock`, a fake queue and an in-memory repository lock; Docker is not
+installed on the author's Windows machine, so `docker compose`/smoke was verified on the GitHub
+Actions runner only (recorded in the M1 report).
+
 ## Architecture (target)
 
-```
+```text
 Client/API/Webhook/Cron/Chat
             │
       Control Plane — FastAPI + PostgreSQL + Redis queue
@@ -56,17 +120,21 @@ Client/API/Webhook/Cron/Chat
       React/TypeScript Console — run status · activity log · version diff · regressions
 ```
 
+Shipped so far: the control plane (FastAPI + PostgreSQL), Redis/RQ dispatch, the worker with the
+inert `EchoRunner`, and the recovery primitive. Everything from the Sandbox Runner down is
+designed but not built yet (M2–M6).
+
 Key decisions (see ADRs): PostgreSQL is the authoritative run state and Redis/RQ only carries run
-ids; every attempt is fenced by an attempt token; a content-addressed workspace store backs
-snapshot/restore; every tool call goes through one gateway with deterministic, deny-by-default
+ids; every attempt will be fenced by an attempt token (M3); a content-addressed workspace store
+backs snapshot/restore; every tool call goes through one gateway with deterministic, deny-by-default
 policy and attempt-bound one-time approvals; the console is a static read-only client.
 
 ## Milestones
 
 | Milestone | Objective | Status |
 |---|---|---|
-| [M1 Foundation](docs/milestones/M1-foundation.md) | Durable, idempotent runs through API → PostgreSQL → Redis → worker | design accepted; implementation not started |
-| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | not started |
+| [M1 Foundation](docs/milestones/M1-foundation.md) | Durable, idempotent runs through API → PostgreSQL → Redis → worker | **complete** — gate passed, [`reports/m1-verification.md`](reports/m1-verification.md) |
+| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | not started (needs a Docker daemon) |
 | [M3 Triggers + observability + recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics, crash recovery | not started |
 | [M4 MCP gateway + policy + budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed MCP tools, approvals, token/cost budgets, audit | not started |
 | [M5 Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired version comparison API + React/TypeScript console | not started |
@@ -84,11 +152,11 @@ Full map: [`docs/README.md`](docs/README.md).
 | [`docs/CONSTRAINTS.md`](docs/CONSTRAINTS.md) | Binding engineering defaults and local-environment reality |
 | [`docs/STATUS.md`](docs/STATUS.md) + [`docs/TASK_BOARD.md`](docs/TASK_BOARD.md) | Truthful progress + every task M1-T01 … M6-T13 |
 | [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | Session loop, commit/PR rules, definition of ready/done, when to stop and ask |
-| Designs [`001`](docs/design/001-runtime.md) … [`006`](docs/design/006-production-delivery.md) | Spec-first contracts, data models, failure modes |
+| Designs [`001`](docs/design/001-runtime.md) … [`006`](docs/design/006-production-delivery.md) | Spec-first contracts, data models, failure modes, Spec vs reality |
 | ADRs [`docs/adr/`](docs/adr/) | Decisions with alternatives, consequences, revisit triggers |
 | [`docs/RISK_REGISTER.md`](docs/RISK_REGISTER.md), [`CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md), [`ENVIRONMENT_MATRIX.md`](docs/ENVIRONMENT_MATRIX.md) | What can go wrong; which number may be claimed; what is verified where |
 | [`docs/INTERVIEW_PREP.md`](docs/INTERVIEW_PREP.md) | Interview prompts with answer outlines per milestone |
-| [`reports/README.md`](reports/README.md) | Evidence index — every report's question and status (all `not started`) |
+| [`reports/README.md`](reports/README.md) | Evidence index — M1 complete, others `not started` |
 
 ## Repository layout
 
@@ -100,9 +168,20 @@ docs/                     charter, constraints, designs, ADRs, milestones, worki
   design/                 000 template + 001-runtime … 006-production-delivery
   adr/                    000 template + 001 (accepted) … 010 (proposed)
   milestones/             M1-foundation … M6-production-delivery
-reports/                  evidence index + (as milestones complete) one report per measured claim
-.github/                  PR template; CI workflows arrive with M1
-src/ tests/ scripts/      to be created in M1 onward — not present yet
+reports/                  evidence index + m1-verification.md (measured); other reports placeholders
+src/agent_platform/       M1 control plane
+  domain/                 status machine, errors, clock, retry math, fingerprint, models
+  db/                     SQLAlchemy models, PostgreSQL repository, in-memory adapter
+  service/                RunService lifecycle + RQ queue adapter
+  api/                    FastAPI app factory + schemas
+  worker/                 Worker lifecycle, EchoRunner, RQ job entrypoint + worker module
+migrations/               Alembic env + 0001_initial (runs, run_events)
+tests/                    unit/, api/, integration/ (marker: integration)
+scripts/smoke.py          compose smoke check (health, create, replay, worker completion, events)
+Dockerfile                python:3.12-slim, non-root uid 10001
+docker-compose.yml        postgres:16-alpine + redis:7-alpine + migrate + api + worker
+alembic.ini, pyproject.toml, task.ps1, .env.example
+.github/                  PR template + ci.yml (lint-test, integration, compose-smoke)
 ```
 
 ## How evidence works here
@@ -117,10 +196,20 @@ src/ tests/ scripts/      to be created in M1 onward — not present yet
 
 ## Known limitations (current)
 
-There is no implementation yet, so every capability above is a plan. Once milestones complete,
-remaining limitations are listed here and in `reports/release_review.md`; explicitly **not**
-claimed: production readiness, high availability, exactly-once execution, or performance beyond
-what a report measured.
+- **`EchoRunner` is inert.** It echoes input and can simulate work/failures; it runs no LLM, no
+  untrusted code and has no sandbox (M2).
+- **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and `attempt`;
+  stale-running recovery is a requeue/fail primitive with no crash/chaos measurement yet (M3).
+- **No scheduler, webhook/chat triggers, SSE, OpenTelemetry/Prometheus, MCP gateway, budgets,
+  version diff or console** (M3–M5).
+- **No API authentication** in M1 — it assumes a single trusted caller; policy/auth arrive with
+  the gateway and M6 review.
+- **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued` run;
+  there is no automatic outbox reconciliation yet.
+- **Docker was not available locally**, so Compose and smoke were verified on CI only.
+- Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
+  performance beyond what a report measured. Remaining limitations will be tracked in
+  `reports/release_review.md`.
 
 ## License
 
