@@ -5,6 +5,22 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed — onboarding polish (2026-12-17)
+
+- Added `Makefile` (Linux/macOS task parity with `task.ps1`) and `.dockerignore` (keeps
+  `.git`/`.venv`/caches/tests/docs/reports out of image build context).
+- Clarified README quickstart: per-step PowerShell/Linux commands, venv activation for raw
+  `alembic`/`pytest`, a `curl` example for creating a run, and the note that compose keeps
+  PostgreSQL/Redis internal while integration tests need reachable services.
+- Added `pyproject.toml` author/keywords/project URLs metadata and listed `Makefile`,
+  `.dockerignore` in the repository map.
+
+### Added — M2-T08 restore fixture/property suite + stale attempt guard (2026-12-17)
+
+- `tests/unit/test_workspace_fixtures.py` — 23 fixture/property tests: duplicate content restored to every path, empty files and nested empty dirs, Unicode/space/dotfile/long names (long-name length portable to Windows `MAX_PATH`), 5 MiB file roundtrip, 5 seeded random trees byte-equivalent, symlink escape rejected on snapshot, traversal/absolute/drive/symlink-escape entries rejected on restore with zero writes, malformed manifest bytes, stale attempt cannot write or overwrite a newer manifest, partial snapshot failure leaves no manifest and retry succeeds, concurrent snapshots/restores of identical content, restore write failure cleans staging, POSIX mode restoration.
+- `BlobStore.save_manifest` rejects writing attempt N when a manifest for a higher attempt of the same run already exists (`ManifestError`); same-path different bytes also rejected.
+- Non-integration suite: 192 collected (187 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them). Report/board/README/design 002/ADR 002/bug log updated.
+
 ### Added — M2-T07 content-addressed blob store + fail-closed restore (2026-12-17)
 
 - `src/agent_platform/workspace/blobs.py` — `BlobStore` with layout

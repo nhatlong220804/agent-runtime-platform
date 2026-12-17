@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (manifest v1 + content-addressed blob store + fail-closed restore implemented in M2-T06/T07; optimization, benchmark and acceptance pending) |
+| Status | proposed (manifest v1 + blob store + fail-closed restore + fixture/property suite implemented in M2-T06..T08; optimization, benchmark and acceptance pending) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |

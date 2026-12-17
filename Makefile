@@ -1,0 +1,37 @@
+# Local task runner for Linux/macOS. Windows users: .\task.ps1 <task>
+PYTHON ?= python
+
+.PHONY: help setup lint test test-integration migrate run-api run-worker smoke clean
+
+help:
+	@echo "setup lint test test-integration migrate run-api run-worker smoke clean"
+
+setup:
+	test -d .venv || $(PYTHON) -m venv .venv
+	$(PYTHON) -m pip install -U pip
+	$(PYTHON) -m pip install -e ".[dev]"
+
+lint:
+	$(PYTHON) -m ruff check src tests scripts
+
+test:
+	$(PYTHON) -m pytest -m "not integration"
+
+test-integration:
+	$(PYTHON) -m pytest -m integration
+
+migrate:
+	$(PYTHON) -m alembic upgrade head
+
+run-api:
+	$(PYTHON) -m uvicorn agent_platform.api.app:create_app --factory --host 0.0.0.0 --port 8000
+
+run-worker:
+	$(PYTHON) -m agent_platform.worker
+
+smoke:
+	$(PYTHON) scripts/smoke.py
+
+clean:
+	find . -type d -name __pycache__ -prune -exec rm -rf {} +
+	rm -rf .pytest_cache .ruff_cache

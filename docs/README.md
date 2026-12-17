@@ -52,7 +52,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 |---|---|---|
 | [design/000-design-template.md](design/000-design-template.md) | template | - |
 | [design/001-runtime.md](design/001-runtime.md) | M1 | implemented and verified |
-| [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | in progress (M2-T01..T07 implemented) |
+| [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | in progress (M2-T01..T08 implemented) |
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | draft (design complete) |
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | draft (design complete) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | draft (design complete) |

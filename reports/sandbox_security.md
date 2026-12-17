@@ -4,7 +4,7 @@
 |---|---|
 | Report | `sandbox_security` |
 | Milestone | M2 — Sandbox isolation + integrity |
-| Status | in progress (isolation controls, fact mapping, bounded output, SIGTERM→grace→SIGKILL, manifest v1 and blob store/fail-closed restore measured; full restore property/traversal fixtures pending T08) |
+| Status | in progress (isolation controls, fact mapping, bounded output, SIGTERM→grace→SIGKILL, manifest v1, blob store/fail-closed restore and restore fixture/property suite measured; snapshot optimization/benchmark and M1 integration under sandbox runner pending) |
 | Date | 2026-12-17 |
 | Commit | M2-T03 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host, Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2, overlayfs — full details in `reports/m2-environment.md`; image `python:3.12-slim`; `python:3.12.10` venv for pytest |
@@ -101,7 +101,7 @@ Modules: `src/agent_platform/workspace/blobs.py` (`BlobStore`, `BlobStoreError`,
 `restore_workspace`). Unit tests: `tests/unit/test_blob_store.py` (13 cases) and
 `tests/unit/test_workspace_snapshot.py` (8 cases) — local run: **21 passed, 1 skipped** in
 snapshot file (symlink restore skipped on this Windows user; CI Linux runs it). Whole
-non-integration suite: **169 collected, 167 passed, 2 skipped locally**.
+non-integration suite after M2-T07: 169 collected, 167 passed, 2 skipped locally.
 
 Layout: blobs at `blobs/sha256/<first2>/<full64>`; manifests at
 `manifests/<run_id>/<attempt>.json`. Blob writes use a temp file in the same directory and
@@ -126,6 +126,28 @@ on an `os.replace` conflict.
 | Non-empty destination rejected | `test_restore_rejects_non_empty_destination` | `ManifestError`; existing file untouched | yes |
 | Directly constructed unsafe manifest rejected | `test_restore_rejects_directly_constructed_unsafe_manifest` | `ManifestError` before any write; no file escaped | yes |
 | Manifest overwrite guard | `test_snapshot_refuses_to_overwrite_manifest_with_different_bytes` | saving different bytes for same run/attempt raises `ManifestError`; same bytes idempotent | yes |
+
+### Restore fixture/property suite (M2-T08)
+
+Test file: `tests/unit/test_workspace_fixtures.py` — local run: **20 passed, 3 skipped** (3
+Windows-only skips: POSIX permission-bit test and the two real-symlink snapshot tests; CI Linux
+runs them). Whole non-integration suite: **192 collected, 187 passed, 5 skipped locally**.
+
+| Requirement | Test | Observed | Pass? |
+|---|---|---|---|
+| Duplicates restored to every path | `test_duplicate_content_restored_to_every_path` | 5 files / 3 unique blobs / 3 blob files; `dedup_ratio=0.4`; byte-equivalent tree | yes |
+| Empty files + empty dirs | `test_empty_files_and_empty_dirs` | 0-byte files (sha256 of empty) and nested empty dirs preserved | yes |
+| Unicode, spaces, dotfiles, long names | `test_unicode_spaces_dotfiles_and_long_names` | Vietnamese/Japanese/emoji names, `.hidden`, punctuation, nested path, long filename (portable length on Windows, longer on Linux) roundtrip identical; manifest entries sorted UTF-8 bytes | yes |
+| Large file | `test_large_file_roundtrip` | 5 MiB file: size + bytes identical after restore | yes |
+| Seeded random trees | `test_seeded_random_trees_restore_byte_equivalent` (seeds 1–5) | 100% tree equivalence (types, bytes, names, empty dirs); stats match files/total bytes | yes |
+| POSIX modes (CI Linux) | `test_posix_file_mode_is_restored` | skipped on Windows; asserts 0750 restored on POSIX | n/a locally |
+| Symlink escape rejected on snapshot | `test_symlink_escaping_workspace_rejected_on_snapshot`, `..._nested_...` | skipped locally (Windows symlink permission); no manifest written when rejected | n/a locally |
+| Traversal / absolute / drive / symlink-escape on restore | `test_restore_rejects_malicious_entries_with_zero_writes_outside_dest` (6 cases) | all raise `ManifestError`; destination and outside paths absent | yes |
+| Malformed manifest bytes fail closed | `test_malformed_manifest_bytes_fail_closed` (5 cases) | invalid JSON, non-UTF8, missing fields, wrong types, incomplete stats rejected | yes |
+| Stale attempt cannot write or overwrite newer manifest | `test_stale_attempt_cannot_write_manifest_or_overwrite_newer_attempt` | attempt 1 after attempt 2 raises; `1.json` absent; `2.json` bytes unchanged; attempt 3 allowed | yes |
+| Partial snapshot failure + retry | `test_partial_snapshot_failure_leaves_no_manifest_and_retry_succeeds` | simulated disk error leaves no manifest; retry succeeds and restores equivalent tree | yes |
+| Concurrent snapshots/restores | `test_concurrent_snapshots_and_restores_of_identical_content_are_safe` | two concurrent snapshots + two concurrent restores: blobs verify, manifests match, both destinations equivalent | yes |
+| Restore write failure cleanup | `test_restore_write_failure_cleans_staging_without_partial_dest` | simulated `os.replace` error leaves no destination and no staging dir | yes |
 
 ### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags + bounded output)
 
@@ -171,6 +193,11 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
   store serializes in-process writes per digest and verifies the winner's blob on conflict
   (`BUG-009`). Cross-process identical writes still rely on atomic replace + hash verification on
   read.
+- Windows `MAX_PATH` limits filenames under long staging paths; the fixture suite uses a shorter
+  long-name length on Windows and exercises the longer name in CI Linux. Cross-platform path
+  length is a known Windows limitation, not a Linux/macOS issue.
+- Stale-attempt protection in M2 is ordering-based (`attempt` number in the manifest namespace);
+  M3 replaces this with attempt-token fencing on every worker write.
 - The first version of the runner killed containers immediately with the default `docker kill`
   signal (SIGKILL); timeout tests now prove the two-stage SIGTERM → grace → SIGKILL sequence and
   that a well-behaved agent exits with code 143 before the grace deadline.
@@ -193,18 +220,17 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 
 ## 4. Next
 
-1. M2-T08 — property/fixture tests: duplicates, empty files/dirs, Unicode/long names, large file,
-   symlink escape, `..`, absolute paths, stale manifest; then complete this report.
-2. M2-T09..T12 — snapshot/restore optimization candidates one at a time, dataset generator,
-   benchmark harness and profiling report.
+1. M2-T09..T11 — snapshot/restore optimization candidates one at a time, dataset generator,
+   benchmark harness and cProfile/py-spy profiling.
+2. M2-T12 — complete `reports/snapshot_benchmark.md` with baselines, p50/p95 and workloads where
+   the chosen method loses.
 3. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with workspace restore/snapshot.
 
 ## 5. Limitations
 
-- This report is **in progress**: broader filesystem-level path/symlink fixtures (`..`, absolute,
-  symlink escape on restore), concurrent snapshot/restore, benchmark/path performance and M1
-  integration under `RUNNER=sandbox` are not measured yet. Manifest v1, blob store, fail-closed
-  restore and bounded output are measured above.
+- This report is **in progress**: snapshot/restore benchmark and performance, and M1 integration
+  under `RUNNER=sandbox` are not measured yet. Manifest v1, blob store, fail-closed restore,
+  fixture/property suite and bounded output are measured above.
 - Isolation is Docker container isolation on a single host; the Docker daemon is trusted. No
   container-escape audit, no gVisor/microVM, no seccomp profile tuning beyond Docker default.
 - CPU/pids exhaustion behaviour is asserted from inspect limits, not measured under stress.

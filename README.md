@@ -8,10 +8,10 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete and verified; M2 in progress** (M2-T01..T07: environment record, sandbox
+> Status: **M1 complete and verified; M2 in progress** (M2-T01..T08: environment record, sandbox
 > contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace
-> manifest v1, content-addressed blob store + fail-closed restore). Optimization/benchmark and
-> M3–M6 are not started. Every number below is measured and links to the report
+> manifest v1, content-addressed blob store + fail-closed restore, restore fixture/property
+> suite). Optimization/benchmark and M3–M6 are not started. Every number below is measured and links to the report
 > that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
@@ -63,7 +63,8 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2 sandbox Docker integration | **17 passed** (fact mapping, `docker inspect` isolation controls, bounded output, SIGTERM/grace/SIGKILL) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | M2 workspace manifest v1 | **34 passed**, 1 skipped locally (Windows symlink permission; CI Linux runs it); canonical JSON determinism, path/symlink rules, schema rejection | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | M2 workspace blob store + restore | **21 new tests** (content addressing, atomic writes, concurrent put, byte-equivalent roundtrip, corrupt/missing blob fail-closed, unsafe manifest/destination rejection) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite | **169 collected** (167 passed, 2 skipped locally on Windows symlink; CI Linux runs them) | `pytest -m "not integration"` |
+| M2 restore fixture/property suite | **23 cases** (20 passed, 3 skipped locally on Windows-only skips; duplicated content, empty files/dirs, Unicode/spaces/long names, 5 MiB file, seeded random trees, symlink escape, traversal/absolute entries, stale attempt guard, failure cleanup, concurrent snapshot/restore) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
+| Non-integration test suite | **192 collected** (187 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"` |
 | Snapshot/restore benchmark | not measured yet — no speedup claim | M2-T09..T12 remaining |
 
 ## Architecture
@@ -103,31 +104,41 @@ privileged boundary held only by the worker.
 Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Docker.
 
 ```powershell
-# Local setup + verification (in-memory adapters, fake clock/queue)
+# 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 169 non-integration tests
+.\task.ps1 test           # 192 non-integration tests
 
-# Full stack (Docker + Compose v2)
+# 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
-curl http://localhost:8000/health/ready
-python scripts/smoke.py   # create -> replay -> wait for worker -> assert succeeded + ordered events
+curl.exe http://localhost:8000/health/ready   # Linux/macOS: curl ...
+.\task.ps1 smoke          # create -> replay -> real worker -> succeeded + ordered events
 
-# Integration suites against real services
-#   DATABASE_URL=postgresql+psycopg://agent:agent@localhost:5432/agent_platform
-#   REDIS_URL=redis://localhost:6379/0
+# 3. Integration tests against real PostgreSQL 16 + Redis 7 (CI wires service containers)
+#    Point DATABASE_URL / REDIS_URL at local services (the compose file keeps DB/Redis internal).
+.\.venv\Scripts\Activate.ps1
 alembic upgrade head
 pytest -m integration     # PostgreSQL/Redis + Docker sandbox tests
 ```
 
-Cross-platform equivalents: `python -m ruff check src tests scripts`, `pytest -m "not
-integration"`, `pytest -m integration`. Environment variables are documented in
+Create a run against the running stack (scan `scripts/smoke.py` for the full replay/poll flow):
+
+```bash
+curl -s http://localhost:8000/runs \
+  -H "content-type: application/json" \
+  -H "Idempotency-Key: readme-example-0001" \
+  -d '{"agent_name":"echo","agent_version":"0.1.0","input":{"message":"hello"}}'
+```
+
+On Linux/macOS use `make setup`, `make lint`, `make test`, `make test-integration`, `make smoke`
+(or the equivalent `python -m ...` commands); activate `.venv/bin/activate` before calling
+`alembic`, `pytest` or `python scripts/smoke.py` directly. Environment variables are documented in
 [`.env.example`](.env.example) (database/Redis URLs, page sizes, timeout/attempt defaults, retry
 base/cap, stale threshold, input max bytes, worker id, runner, `STORE_DIR`). Compose publishes only
 port 8000; PostgreSQL and Redis are internal to the compose network. Host and container limits:
 [`reports/m2-environment.md`](reports/m2-environment.md).
 
-The test sandbox needs a running Docker daemon and the `python:3.12-slim` image (pulled if
+The test sandbox suites need a running Docker daemon and the `python:3.12-slim` image (pulled if
 missing). Compatibility: Python 3.12+, Linux/Windows with Docker, PostgreSQL 16, Redis 7.
 
 ## API
@@ -158,7 +169,7 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 169
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 192
 non-integration tests), `integration` (`alembic upgrade head` + 29 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox suites) and `compose-smoke` (build the
 stack, wait for readiness, run `scripts/smoke.py`). Reports follow a fixed structure — Measured /
@@ -197,7 +208,7 @@ src/agent_platform/
   api/          FastAPI app factory + schemas
   worker/       Worker lifecycle, EchoRunner, SandboxTaskRunner adapter, RQ job entrypoint
   sandbox/      contracts (Limits/SandboxSpec/SandboxResult), Docker runner, bounded output store
-  workspace/    manifest v1, content-addressed blob store, snapshot/restore verify
+  workspace/    manifest v1, content-addressed blob store, snapshot + fail-closed restore
 migrations/     Alembic env + 0001_initial (runs, run_events)
 tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox)
 scripts/        smoke.py (compose smoke check)
@@ -205,7 +216,8 @@ docs/           designs, ADRs, milestones, working docs, threat model, runbook
 reports/        measured reports + evidence index (m1-verification, m2-environment, sandbox_security)
 Dockerfile      python:3.12-slim, non-root uid 10001
 docker-compose.yml  postgres:16-alpine + redis:7-alpine + migrate + api + worker
-alembic.ini, pyproject.toml, task.ps1, .env.example, SECURITY.md, CONTRIBUTING.md
+alembic.ini, pyproject.toml, Makefile, task.ps1, .dockerignore, .env.example, SECURITY.md,
+CONTRIBUTING.md
 .github/        PR template + ci.yml (lint-test, integration, compose-smoke)
 ```
 
@@ -213,9 +225,9 @@ alembic.ini, pyproject.toml, task.ps1, .env.example, SECURITY.md, CONTRIBUTING.m
 
 - **M2 is in progress.** The sandbox runs containers with isolation controls and maps outcomes;
   the workspace has a deterministic manifest v1, content-addressed blob store and fail-closed
-  restore. The broader restore property/traversal fixture suite (M2-T08), snapshot/restore
-  optimization + 20k–50k benchmark + profiling (M2-T09..T12) and `RUNNER=sandbox` worker wiring
-  (M2-T13) are not done. No performance claim exists yet.
+  restore, plus the restore fixture/property suite. Snapshot/restore optimization + 20k–50k
+  benchmark + profiling (M2-T09..T12) and `RUNNER=sandbox` worker wiring (M2-T13) are not done.
+  No performance claim exists yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

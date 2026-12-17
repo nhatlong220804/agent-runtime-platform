@@ -171,6 +171,17 @@ class BlobStore:
 
     def save_manifest(self, manifest: Manifest) -> Path:
         path = self.manifest_path(manifest.run_id, manifest.attempt)
+        if path.parent.is_dir():
+            newer = [
+                int(existing.stem)
+                for existing in path.parent.glob("*.json")
+                if existing.stem.isdigit() and int(existing.stem) > manifest.attempt
+            ]
+            if newer:
+                raise ManifestError(
+                    f"stale attempt {manifest.attempt} for run {manifest.run_id}: "
+                    f"newer manifest exists ({max(newer)})"
+                )
         data = manifest.to_bytes()
         if path.exists():
             existing = path.read_bytes()
