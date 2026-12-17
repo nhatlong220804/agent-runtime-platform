@@ -54,7 +54,10 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
   `docker inspect` isolation controls, bounded output + truncation, SIGTERM/grace/SIGKILL), 34
   passed + 1 skipped manifest tests, 21 blob store/snapshot/restore tests and 23 restore
   fixture/property cases (seeded random trees, Unicode/empty/large files, traversal and symlink
-  escapes, stale attempts, failure cleanup, concurrent snapshot/restore).
+  escapes, stale attempts, failure cleanup, concurrent snapshot/restore). T09 pilot adds a
+  1,500-file / 30%-dupes candidate comparison (raw JSON, 3 reps, all restores verified): cold
+  dedup/parallel and restore are slower than copy/tar on Windows/NTFS; incremental warm snapshot
+  beats copy but not tar. No speedup claim yet — full 20k–50k matrix is pending.
 
 ## Trade-offs and open limitations
 
@@ -62,14 +65,15 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
   container-escape audit, gVisor or microVM boundary is claimed.
 - There is no attempt-token fencing yet: completion guards `status`, `row_version` and `attempt`,
   and stale recovery is a primitive without chaos measurement (M3).
-- The blob store, fail-closed restore and restore fixture/property suite are implemented and
-  unit-tested; optimization candidates, snapshot/restore benchmark and 20k–50k file profiling are
-  the next M2 tasks. No speedup is claimed yet.
+- The blob store, fail-closed restore, fixture/property suite and optimisation candidates
+  (single-pass ingest, parallel jobs, incremental warm, parallel/direct-staging restore) are
+  implemented and unit-tested; a 1,500-file pilot comparison is recorded, while the full 20k–50k
+  benchmark/profile and `RUNNER=sandbox` wiring are next. No speedup is claimed yet.
 - The platform is not production-ready: no auth, triggers, observability, tool governance,
   console or high availability yet.
 
 ## Next
 
-Implement snapshot/restore candidates one at a time with profiling, benchmark them against copy
-and tar baselines on the recorded hardware, then wire the sandbox runner into the worker behind
-`RUNNER=sandbox`.
+Profile the selected snapshot/restore path (cProfile + py-spy), run and report the full
+20k–50k × dupes 0/30/70% benchmark on the recorded hardware, then wire the sandbox runner into
+the worker behind `RUNNER=sandbox`.

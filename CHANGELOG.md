@@ -5,6 +5,34 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T09 snapshot/restore optimisation candidates + benchmark harness pilot (2026-12-17)
+
+- Workspace refactor/candidates: `scan_tree`/`assemble_manifest`/`hash_file` split in
+  `workspace/manifest.py`; `BlobStore.ingest_file` (single-pass hash + temp+replace, dedups if blob
+  exists) and `BlobStore.has_blob`; `snapshot_workspace(jobs, incremental)` supports parallel
+  ingest/hash (deterministic sorted manifest), and incremental/warm snapshots using present-blob
+  check without rewriting existing blobs; `restore_workspace(jobs)` parallelises verified writes,
+  preflights each unique blob once, writes staging files directly (atomic directory swap; no
+  per-file temp+replace) and retries transient Windows final-rename permission errors (BUG-011).
+- Harness/dataset: `scripts/gen_workspace.py` deterministic seeded generator with explicit size
+  classes and duplicate ratio; `scripts/bench_workspace.py` comparing `copy`, `tar`, `dedup_seq`,
+  `dedup_parallel`, `incremental_warm` with warm-up + timed reps, shuffled order, tree-equivalence
+  verification before timings count, cache/store labels and raw JSON output.
+- Tests: 14 new cases (7 workspace optimisation + 7 dataset generator), total non-integration
+  suite **206 collected (201 passed, 5 skipped locally for Windows symlink/POSIX-mode checks)**.
+- T09 pilot: **1,500 files / 30% dupes / seed 42 / 3 reps / jobs=4** — raw JSON
+  `reports/local/t09-candidates-1500-30.json`; all 3/3 restores per method byte-equivalent.
+  Snapshot/restore p50 ms: copy 709.7/655.8, tar 126.2/427.9, dedup_seq 1999.0/5540.6,
+  dedup_parallel 988.0/3411.8, incremental_warm 437.5/1698.4. Cold CAS is slower than copy/tar on
+  this Windows/NTFS pilot; `incremental_warm` beats copy snapshot but not tar; dedup stores
+  7,911,617 B vs copy 11,046,986 B / tar 12,172,288 B. **No speedup claim yet** — full 20k–50k
+  matrix + profile pending. Packing deferred to M2-T11 profile evidence.
+- `reports/snapshot_benchmark.md` opened (in progress) with T09 pilot table, losses, raw path,
+  harness-scaling concern and incomplete gate checklist; `reports/README.md`, `STATUS.md`,
+  `TASK_BOARD.md` (M2 9/14, total 30/95), M2 milestone, design 002 Spec vs reality, ADR 002
+  Spec vs reality/status, `CLAIMS_REGISTER` C-04, `bug_log.md` (BUG-011), `design_notes.md`
+  update log, `case_study.md`, `ROADMAP.md`, `README.md`, `docs/README.md` updated.
+
 ### Added — per-milestone work logs (2026-12-17)
 
 - `docs/sessions/M1.md` … `docs/sessions/M6.md` — one chronological work-log file per milestone.

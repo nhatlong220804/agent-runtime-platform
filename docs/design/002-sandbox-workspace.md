@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M2-T01..T08 implemented; optimization, benchmark and worker wiring pending) |
+| Status | in progress (M2-T01..T09 implemented; full benchmark/profile/worker wiring pending) |
 | Milestone | [M2](../milestones/M2-sandbox-workspace.md) |
 | Related ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Measured results | partial: isolation, output capture, signal path, manifest v1, blob store, fail-closed restore and restore fixture/property suite in `reports/sandbox_security.md`; benchmark in `reports/snapshot_benchmark.md` (not started yet) |
+| Measured results | partial: isolation, output capture, signal path, manifest v1, blob store, fail-closed restore and fixtures in `reports/sandbox_security.md`; T09 pilot comparison in `reports/snapshot_benchmark.md` (in progress; full 20k–50k matrix pending) |
 
 ## 1. Problem and why now
 
@@ -270,5 +270,9 @@ benchmark land (M2-T14).
 | Output refs are store keys | Output keys remain plain store paths under `STORE_DIR/outputs/<run>/<attempt>/`; the CAS blob store keys workspace file content under `STORE_DIR/blobs/sha256/<first2>/<full64>` | Bounded capture and truncation flags implemented; workspace blobs implemented in M2-T07 | 002 |
 | Concurrent identical blob writes are safe via temp file + replace | On Windows two threads can race `os.replace` with a sharing violation; the store serializes writes per digest in-process and verifies the winner's blob on conflict | Per-digest lock plus verify-existing fallback; manifest save refuses to overwrite different bytes | 002 |
 | Stale attempt tries to snapshot | `save_manifest` rejects any write when a manifest for a higher attempt of the same run already exists; same-path differing bytes are rejected too | Higher-attempt scan in `BlobStore.save_manifest`; test asserts no overwrite and no stale file | 002 |
+| Restore writes are verified after write; staging directory is private until the atomic swap | Restore writes staging files directly (no per-file temp + `os.replace`) and keeps blob-on-read verification, post-write size/hash verification, and final staging-directory swap; failure removes staging | Direct staging writes avoided heavy NTFS temp+replace overhead in T09 pilot; `test_restore_write_failure_cleans_staging_without_partial_dest` still covers failure cleanup | 002 |
+| Parallel restore final staging rename | Windows can transiently deny `os.replace(staging, dest)` with `PermissionError` while freshly written files are scanned; retry final swap with bounded backoff | BUG-011; `test_restore_retries_transient_permission_error_on_final_swap` | 002 |
+| Incremental snapshot: parent manifest id or present-blob check? | `snapshot_workspace(incremental=True)` hashes files and reuses blobs already present in the store (presence check; no rewrite); integrity is verified on read/restore | Default per open question; pilot `incremental_warm` 437 ms vs cold `dedup_seq` 1,999 ms at 1,500 files | 002 |
+| Packing only if profiling shows it matters | Not implemented in T09; decision deferred to T11 profile evidence | Recorded under `failed_or_excluded` in T09 raw JSON | 002 |
 | Wall-clock kill uses SIGTERM, grace, SIGKILL | `grace_seconds` defaults to 5.0 s on the runner; cooperative agents exit on SIGTERM before the grace expires | Signal tests cover handler exit (143) and trap-ignoring fixture (137 after grace) | 003 |
 | Local Docker verified before M2 | Docker Desktop 4.103.0 (WSL2, cgroup v2, overlayfs) installed and recorded; real-symlink unit test skips on a Windows user without symlink permission and runs in CI Linux | `reports/m2-environment.md`, CI | 003 |

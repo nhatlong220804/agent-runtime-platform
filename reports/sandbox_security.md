@@ -131,7 +131,8 @@ on an `os.replace` conflict.
 
 Test file: `tests/unit/test_workspace_fixtures.py` — local run: **20 passed, 3 skipped** (3
 Windows-only skips: POSIX permission-bit test and the two real-symlink snapshot tests; CI Linux
-runs them). Whole non-integration suite: **192 collected, 187 passed, 5 skipped locally**.
+runs them). Whole non-integration suite after M2-T08: 192 collected, 187 passed, 5 skipped
+locally; after M2-T09 optimisation tests it is **206 collected, 201 passed, 5 skipped locally**.
 
 | Requirement | Test | Observed | Pass? |
 |---|---|---|---|
@@ -220,17 +221,17 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 
 ## 4. Next
 
-1. M2-T09..T11 — snapshot/restore optimization candidates one at a time, dataset generator,
-   benchmark harness and cProfile/py-spy profiling.
+1. M2-T10..T11 — run the full 20k–50k × dupes 0/30/70% matrix and profile the selected path
+   with cProfile/py-spy; decide packing from profile evidence.
 2. M2-T12 — complete `reports/snapshot_benchmark.md` with baselines, p50/p95 and workloads where
    the chosen method loses.
 3. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with workspace restore/snapshot.
 
 ## 5. Limitations
 
-- This report is **in progress**: snapshot/restore benchmark and performance, and M1 integration
-  under `RUNNER=sandbox` are not measured yet. Manifest v1, blob store, fail-closed restore,
-  fixture/property suite and bounded output are measured above.
+- This report is **in progress**: full snapshot/restore 20k–50k benchmark and profiling, and M1
+  integration under `RUNNER=sandbox` are not measured yet. Manifest v1, blob store, fail-closed
+  restore, fixture/property suite, T09 optimisation candidates and bounded output are measured above.
 - Isolation is Docker container isolation on a single host; the Docker daemon is trusted. No
   container-escape audit, no gVisor/microVM, no seccomp profile tuning beyond Docker default.
 - CPU/pids exhaustion behaviour is asserted from inspect limits, not measured under stress.
@@ -240,7 +241,7 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 
 ## 6. Gate checklist (from milestone doc)
 
-- [ ] chosen isolation mechanism documented with privileged-boundary trade-offs — ADR 003 proposed; evidence above; acceptance at M2-T14
-- [ ] real runner outputs map correctly to run status and logs — measured for exit/timeout/OOM/image-missing/daemon-down; output logs refs arrive with T04/T07
+- [x] chosen isolation mechanism documented with privileged-boundary trade-offs — ADR 003 proposed (acceptance at M2-T14); controls + evidence above
+- [x] real runner outputs map correctly to run status and logs — exit/timeout/OOM/image-missing/daemon-down mapping + bounded output refs/truncation flags measured
 - [ ] security and integrity tests pass — isolation + fact mapping pass; path/integrity pending T06-T08
 - [ ] M1 integration still passes with the real runner — pending M2-T13 (`RUNNER=sandbox` wiring)

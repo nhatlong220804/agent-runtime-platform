@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (manifest v1 + blob store + fail-closed restore + fixture/property suite implemented in M2-T06..T08; optimization, benchmark and acceptance pending) |
+| Status | proposed (manifest v1 + blob store + fail-closed restore + fixtures implemented in M2-T06..T08; optimisation candidates + T09 pilot measured; full 20k–50k benchmark, profile and acceptance pending) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |
@@ -61,4 +61,12 @@ packs / SQLite) only if inode/metadata cost is the measured bottleneck.
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M2.
+Partially filled during M2-T06..T09; remaining rows after the full benchmark (M2-T12/T14).
+
+| Spec said | Reality was |
+|---|---|
+| Manifest v1, content-addressed blobs, fail-closed restore | Implemented and tested (M2-T06..T08); restore writes staging files directly and swaps the directory atomically, keeping blob-on-read and post-write hash verification |
+| Restore writes use temp file + `os.replace` per blob; staging is private until swap | Per-file temp+replace inside staging was very slow on NTFS in T09 pilot; direct staging write keeps fail-closed behavior and removes overhead. Blob *store* writes still use temp+replace |
+| Incremental snapshot needs parent manifest id? | Present-blob check chosen: incremental warm snapshot hashes files and reuses existing blobs without rewriting; restore verifies integrity |
+| Packing if profiling shows it matters | Deferred to M2-T11 profile evidence; T09 pilot excludes packing and records why |
+| Speedup vs copy/tar target depends on workload and is reported, not promised | T09 pilot (1,500 files, 30% dupes, 3 reps): cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms snapshot/restore are slower than `copy` 710/656 ms and `tar` 126/428 ms on this Windows host; `incremental_warm` snapshot 437 ms beats copy but not tar; all 3/3 restores per method byte-equivalent. Full 20k–50k matrix pending |

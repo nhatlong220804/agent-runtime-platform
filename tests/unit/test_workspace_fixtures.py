@@ -300,22 +300,22 @@ def test_partial_snapshot_failure_leaves_no_manifest_and_retry_succeeds(tmp_path
     write(src, "a.txt", b"a" * 100)
     write(src, "b.txt", b"b" * 200)
     store = BlobStore(tmp_path / "store")
-    original_put_file = BlobStore.put_file
+    original_ingest_file = BlobStore.ingest_file
     calls = {"count": 0}
 
-    def flaky_put_file(self, path):
+    def flaky_ingest_file(self, path):
         calls["count"] += 1
         if calls["count"] == 2:
             raise OSError("simulated disk error")
-        return original_put_file(self, path)
+        return original_ingest_file(self, path)
 
-    monkeypatch.setattr(BlobStore, "put_file", flaky_put_file)
+    monkeypatch.setattr(BlobStore, "ingest_file", flaky_ingest_file)
     manifest_path = tmp_path / "store" / "manifests" / FIXED["run_id"] / "1.json"
     with pytest.raises(OSError):
         snapshot_workspace(src, store, **FIXED)
     assert not manifest_path.exists()
 
-    monkeypatch.setattr(BlobStore, "put_file", original_put_file)
+    monkeypatch.setattr(BlobStore, "ingest_file", original_ingest_file)
     manifest = snapshot_workspace(src, store, **FIXED)
     assert manifest_path.exists()
     dest = tmp_path / "restored"

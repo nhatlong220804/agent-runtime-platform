@@ -25,7 +25,7 @@ with evidence. The live board is [`docs/STATUS.md`](docs/STATUS.md) and the task
 | Milestone | Objective | Main evidence | Status |
 |---|---|---|---|
 | [M1 — Durable run foundation](docs/milestones/M1-foundation.md) | Idempotent run API → PostgreSQL → Redis/RQ → worker lifecycle | 80 unit/API + 12 integration tests, compose smoke, [`m1-verification.md`](reports/m1-verification.md) | **complete** |
-| [M2 - Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution and a fast, correct content-addressed workspace store | 17 Docker integration tests, manifest v1 + blob store/restore + restore fixture/property tests, [`sandbox_security.md`](reports/sandbox_security.md) (in progress), 20k-50k file benchmark (pending) | **in progress** (8/14 tasks) |
+| [M2 - Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution and a fast, correct content-addressed workspace store | 17 Docker integration tests, manifest v1 + blob store/restore + fixtures, T09 pilot candidate comparison ([`snapshot_benchmark.md`](reports/snapshot_benchmark.md) in progress), 20k-50k file benchmark (pending) | **in progress** (9/14 tasks) |
 | [M3 — Triggers, observability, recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics/logs, attempt-token fencing and crash recovery | load, chaos and event-query reports | not started |
 | [M4 — MCP gateway, policy, budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed tool calls with deny-by-default policy, one-time approvals and token/cost budgets | adversarial matrix, audit sample, cost report | not started |
 | [M5 — Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired comparison of two agent versions and a read-only React/TypeScript console | golden-set diff and Playwright report | not started |
@@ -35,11 +35,12 @@ with evidence. The live board is [`docs/STATUS.md`](docs/STATUS.md) and the task
 
 Done: environment record, sandbox contract + Docker runner, isolation controls asserted from
 `docker inspect`, bounded stdout/stderr capture, SIGTERM → grace → SIGKILL timeout, deterministic
-workspace manifest schema v1, content-addressed blob store, fail-closed snapshot/restore and
-the restore fixture/property suite.
+workspace manifest schema v1, content-addressed blob store, fail-closed snapshot/restore, the
+restore fixture/property suite, and optimisation candidates (single-pass ingest, parallel jobs,
+incremental warm, direct staging restore) compared in a 1,500-file T09 pilot.
 
-Next: dedup/parallel/incremental candidates one at a time with profiles, a 20k–50k file
-benchmark against copy and tar baselines, and wiring `RUNNER=sandbox` into the worker.
+Next: full 20k–50k × dupes 0/30/70% benchmark matrix with profiling, packing decision from
+profile evidence, final report, and wiring `RUNNER=sandbox` into the worker.
 
 ## Non-goals
 

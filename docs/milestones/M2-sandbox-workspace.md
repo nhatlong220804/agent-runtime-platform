@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M2-T01..T08 complete (8/14 tasks); S2 workspace format + correctness slice complete |
+| Status | in progress — M2-T01..T09 complete (9/14 tasks); S3 optimisation candidates implemented and pilot-compared (packing deferred to profile, T10 full benchmark next) |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |
 | Design | [002-sandbox-workspace.md](../design/002-sandbox-workspace.md) |
 | ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Reports | `reports/m2-environment.md` (complete); `reports/sandbox_security.md` (in progress - isolation, output, signals, manifest, blob store/restore, fixtures measured); `reports/snapshot_benchmark.md` (not started) |
+| Reports | `reports/m2-environment.md` (complete); `reports/sandbox_security.md` (in progress - isolation, output, signals, manifest, blob store/restore, fixtures measured); `reports/snapshot_benchmark.md` (in progress - T09 pilot; full matrix T10-T12) |
 | Effort | 6-9 focused sessions (environment check first; benchmark last) |
 
 ## 1. Why this slice

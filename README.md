@@ -8,10 +8,11 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete and verified; M2 in progress** (M2-T01..T08: environment record, sandbox
+> Status: **M1 complete and verified; M2 in progress** (M2-T01..T09: environment record, sandbox
 > contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace
 > manifest v1, content-addressed blob store + fail-closed restore, restore fixture/property
-> suite). Optimization/benchmark and M3–M6 are not started. Every number below is measured and links to the report
+> suite, optimisation candidates + T09 pilot comparison). Full 20k–50k benchmark/profile and
+> M3–M6 are not started. Every number below is measured and links to the report
 > that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
@@ -47,8 +48,9 @@ the roadmap — tool governance, observability, version diffing and a small web 
 - **Spec-first evidence**: design docs, 10 ADRs with rejected alternatives, per-milestone plans,
   a claims register that blocks unmeasured numbers, and reports that record what was worse than
   expected and what remains unverified.
-- **Honest limitations**: the workspace blob store, snapshot benchmark, triggers, observability,
-  MCP gateway and console are designed but not built yet; nothing here is production-ready.
+- **Honest limitations**: the full 20k–50k snapshot benchmark/profile, triggers,
+  observability, MCP gateway and console are still roadmap work; a 1,500-file T09
+  pilot shows cold CAS is slower than copy/tar; nothing here is production-ready.
 
 ## Results at a glance
 
@@ -65,8 +67,9 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2 workspace manifest v1 | **34 passed**, 1 skipped locally (Windows symlink permission; CI Linux runs it); canonical JSON determinism, path/symlink rules, schema rejection | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | M2 workspace blob store + restore | **21 new tests** (content addressing, atomic writes, concurrent put, byte-equivalent roundtrip, corrupt/missing blob fail-closed, unsafe manifest/destination rejection) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | M2 restore fixture/property suite | **23 cases** (20 passed, 3 skipped locally on Windows-only skips; duplicated content, empty files/dirs, Unicode/spaces/long names, 5 MiB file, seeded random trees, symlink escape, traversal/absolute entries, stale attempt guard, failure cleanup, concurrent snapshot/restore) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite | **192 collected** (187 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"` |
-| Snapshot/restore benchmark | not measured yet — no speedup claim | M2-T09..T12 remaining |
+| M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
+| Non-integration test suite | **206 collected** (201 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"` |
+| Snapshot/restore benchmark | Pilot measured (1,500 files, 30% dupes, 3 reps): cold dedup/restore slower than copy/tar; `incremental_warm` snapshot beats copy but not tar; no speedup claim yet — full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
 
@@ -108,7 +111,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 192 non-integration tests
+.\task.ps1 test           # 206 non-integration tests
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
@@ -170,7 +173,7 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 192
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 206
 non-integration tests), `integration` (`alembic upgrade head` + 29 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox suites) and `compose-smoke` (build the
 stack, wait for readiness, run `scripts/smoke.py`). Reports follow a fixed structure — Measured /
@@ -215,7 +218,7 @@ src/agent_platform/
   workspace/    manifest v1, content-addressed blob store, snapshot + fail-closed restore
 migrations/     Alembic env + 0001_initial (runs, run_events)
 tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox)
-scripts/        smoke.py (compose smoke check)
+scripts/        smoke.py, gen_workspace.py (deterministic dataset), bench_workspace.py (harness)
 docs/           designs, ADRs, milestones, working docs, threat model, runbook
 reports/        measured reports + evidence index (m1-verification, m2-environment, sandbox_security)
 Dockerfile      python:3.12-slim, non-root uid 10001
@@ -229,9 +232,10 @@ CONTRIBUTING.md
 
 - **M2 is in progress.** The sandbox runs containers with isolation controls and maps outcomes;
   the workspace has a deterministic manifest v1, content-addressed blob store and fail-closed
-  restore, plus the restore fixture/property suite. Snapshot/restore optimization + 20k–50k
-  benchmark + profiling (M2-T09..T12) and `RUNNER=sandbox` worker wiring (M2-T13) are not done.
-  No performance claim exists yet.
+  restore, plus the restore fixture/property suite and optimisation candidates in a 1,500-file
+  pilot. Full 20k–50k benchmark + profiling (M2-T10..T12) and `RUNNER=sandbox` worker wiring
+  (M2-T13) are not done. Pilot shows cold CAS dedup/restore are slower than copy/tar on this
+  Windows host, while incremental warm snapshot beats copy but not tar; no speedup is claimed yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

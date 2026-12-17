@@ -123,6 +123,50 @@ class BlobStore:
         self._store_blob(dest, digest, writer)
         return digest
 
+    def has_blob(self, sha256: str) -> bool:
+        return self.path_for(sha256).is_file()
+
+    def ingest_file(self, src: str | Path) -> tuple[str, int]:
+        """Hash and store a source file in one streaming pass (temp file + os.replace).
+
+        If the content-addressed blob already exists, the streamed temp file is discarded:
+        a present blob is reused (dedup). Integrity of existing blobs is verified on read.
+        """
+        source = Path(src)
+        tmp_dir = self.root / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"ingest-{uuid.uuid4().hex}.tmp"
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with source.open("rb") as inp, tmp.open("wb") as out:
+                while True:
+                    chunk = inp.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    out.write(chunk)
+                    size += len(chunk)
+                out.flush()
+            hexdigest = digest.hexdigest()
+            dest = self.path_for(hexdigest)
+            with self._lock_for(hexdigest):
+                if dest.is_file():
+                    tmp.unlink(missing_ok=True)
+                    return hexdigest, size
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.replace(tmp, dest)
+                except OSError:
+                    if dest.is_file():
+                        tmp.unlink(missing_ok=True)
+                        return hexdigest, size
+                    raise
+            return hexdigest, size
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+
     def get_bytes(self, sha256: str, expected_size: int | None = None) -> bytes:
         return self.read_verified(sha256, expected_size)
 

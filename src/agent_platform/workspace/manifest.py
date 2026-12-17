@@ -246,7 +246,20 @@ def _parse_stats(raw: Any) -> ManifestStats:
     )
 
 
-def _hash_file(path: Path) -> tuple[int, str]:
+@dataclass(frozen=True)
+class ScannedFile:
+    path: str
+    abs_path: Path
+    mode: str
+
+
+@dataclass(frozen=True)
+class TreeScan:
+    other_entries: list[ManifestEntry]
+    files: list[ScannedFile]
+
+
+def hash_file(path: Path) -> tuple[int, str]:
     digest = hashlib.sha256()
     size = 0
     with path.open("rb") as handle:
@@ -259,19 +272,12 @@ def _hash_file(path: Path) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def build_manifest(
-    root: str | Path,
-    *,
-    run_id: str,
-    attempt: int,
-    created_at: str,
-    root_label: str = "/work",
-) -> Manifest:
+def scan_tree(root: str | Path) -> TreeScan:
     root_path = Path(root)
     if not root_path.is_dir():
         raise ManifestError(f"workspace root is not a directory: {root_path}")
-    entries: list[ManifestEntry] = []
-    file_hashes: dict[str, int] = {}
+    other_entries: list[ManifestEntry] = []
+    files: list[ScannedFile] = []
 
     def visit(directory: Path, prefix: str) -> None:
         with os.scandir(directory) as iterator:
@@ -280,29 +286,52 @@ def build_manifest(
             rel = f"{prefix}/{item.name}" if prefix else item.name
             if item.is_symlink():
                 target = _validate_symlink_target(rel, os.readlink(item.path))
-                entries.append(ManifestEntry(path=rel, type="symlink", target=target))
+                other_entries.append(ManifestEntry(path=rel, type="symlink", target=target))
             elif item.is_dir(follow_symlinks=False):
-                entries.append(ManifestEntry(path=rel, type="dir"))
+                other_entries.append(ManifestEntry(path=rel, type="dir"))
                 visit(Path(item.path), rel)
             elif item.is_file(follow_symlinks=False):
-                size, digest = _hash_file(Path(item.path))
                 mode_bits = stat.S_IMODE(item.stat(follow_symlinks=False).st_mode) & 0o7777
-                entries.append(
-                    ManifestEntry(
+                files.append(
+                    ScannedFile(
                         path=rel,
-                        type="file",
-                        size=size,
+                        abs_path=Path(item.path),
                         mode=f"{mode_bits:04o}",
-                        sha256=digest,
                     )
                 )
-                file_hashes[digest] = size
             else:
                 raise ManifestError(f"unsupported workspace entry type: {rel!r}")
 
     visit(root_path, "")
-    entries.sort(key=lambda entry: entry.path.encode("utf-8"))
+    return TreeScan(other_entries=other_entries, files=files)
 
+
+def assemble_manifest(
+    tree: TreeScan,
+    file_results: dict[str, tuple[int, str]],
+    *,
+    run_id: str,
+    attempt: int,
+    created_at: str,
+    root_label: str = "/work",
+) -> Manifest:
+    entries = list(tree.other_entries)
+    file_hashes: dict[str, int] = {}
+    for scanned in tree.files:
+        if scanned.path not in file_results:
+            raise ManifestError(f"missing file result while building manifest: {scanned.path}")
+        size, digest = file_results[scanned.path]
+        entries.append(
+            ManifestEntry(
+                path=scanned.path,
+                type="file",
+                size=size,
+                mode=scanned.mode,
+                sha256=digest,
+            )
+        )
+        file_hashes[digest] = size
+    entries.sort(key=lambda entry: entry.path.encode("utf-8"))
     files = sum(1 for entry in entries if entry.type == "file")
     dirs = sum(1 for entry in entries if entry.type == "dir")
     symlinks = sum(1 for entry in entries if entry.type == "symlink")
@@ -327,4 +356,24 @@ def build_manifest(
         root=root_label,
         entries=entries,
         stats=stats,
+    )
+
+
+def build_manifest(
+    root: str | Path,
+    *,
+    run_id: str,
+    attempt: int,
+    created_at: str,
+    root_label: str = "/work",
+) -> Manifest:
+    tree = scan_tree(root)
+    results = {scanned.path: hash_file(scanned.abs_path) for scanned in tree.files}
+    return assemble_manifest(
+        tree,
+        results,
+        run_id=run_id,
+        attempt=attempt,
+        created_at=created_at,
+        root_label=root_label,
     )

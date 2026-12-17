@@ -172,6 +172,7 @@ nhất và chưa có claim nào về OTel/Prometheus/JSON-log.
 |---|---|---|
 | 2026-12-17 | Khởi tạo design notes: architectural patterns (thin queue/Claim-Check, fault tolerance, ephemeral one-container-per-attempt, bounded output + manifest v1, single terminal writer, idempotency, fail-closed workspace), ba production challenges (cold start, Docker isolation depth, cross-tier observability) và các production concern khác | Tạo từ M1/M2 architecture review; liên kết tới `docs/architecture.md`, ADRs, `design/002` Spec vs reality và `reports/sandbox_security.md` |
 | 2026-12-17 | Viết lại toàn bộ file bằng tiếng Việt, giữ nguyên technical terms tiếng Anh và giải thích xen kẽ sau dấu `:` | Theo yêu cầu owner; nội dung kỹ thuật, bằng chứng và link không đổi |
+| 2026-12-17 | Ghi nhận pilot benchmark M2-T09 (1.500 file, 30% dupes, 3 reps, Windows/NTFS): cold `dedup_seq` 1.999/5.541 ms và `dedup_parallel` 988/3.412 ms (snapshot/restore) chậm hơn `copy` 710/656 ms và `tar` 126/428 ms; `incremental_warm` snapshot 437 ms nhanh hơn copy nhưng chậm hơn tar; 3/3 restore mỗi method verified byte-equivalent; chưa có speedup claim, packing chờ profile M2-T11 | Raw JSON `reports/local/t09-candidates-1500-30.json`; báo cáo `reports/snapshot_benchmark.md` (in progress); xác nhận lại: cold CAS trên NTFS chậm vì metadata/hash/verify chứ chưa phải bottleneck do thiếu parallel |
 
 ### Cách cập nhật file này
 
