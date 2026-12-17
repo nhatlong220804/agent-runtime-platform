@@ -4,7 +4,7 @@
 |---|---|
 | Report | `sandbox_security` |
 | Milestone | M2 — Sandbox isolation + integrity |
-| Status | in progress (isolation controls + runner fact mapping measured; workspace path/integrity tests pending T06-T08) |
+| Status | in progress (isolation controls, runner fact mapping and bounded output measured; workspace path/integrity tests pending T06-T08) |
 | Date | 2026-12-17 |
 | Commit | M2-T03 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host, Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2, overlayfs — full details in `reports/m2-environment.md`; image `python:3.12-slim`; `python:3.12.10` venv for pytest |
@@ -47,11 +47,27 @@ containers never receive `/var/run/docker.sock`, host binds, devices or publishe
 | Read-only rootfs rejects writes outside workspace | same test | writing `/etc/should_fail` exits nonzero (`EROFS`) | yes |
 | Network `none` blocks outbound connection | `test_network_none_blocks_outbound_connection` | `socket.connect(('1.1.1.1', 80))` exits nonzero | yes |
 
-### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags)
+### Bounded stdout/stderr capture (M2-T04)
 
-Test files: `tests/integration/test_sandbox_runner.py` (10 tests: 5 direct `DockerSandboxRunner`
-facts + 5 `Worker` mappings), all passed locally in 7.9 s with the 3 isolation tests: **13 passed,
-0 failed, 0 skipped**.
+`DockerSandboxRunner` streams both pipes through reader threads into an `OutputStore`
+(`outputs/<run_id>/<attempt>/stdout.txt` and `stderr.txt`, temp file + `os.replace`). Every stream
+is drained completely so a chatty container cannot block on a full pipe; only the first
+`output_bytes` bytes are persisted and truncation is returned as a flag and surfaced in the
+succeeded run output.
+
+| Check | Test | Input → cap | Observed | Pass? |
+|---|---|---|---|---|
+| Truncation at cap | `test_output_capture_bounded_and_truncation_flag` | 5,000 B stdout / 3,000 B stderr, cap 100 B | stored 100 B `A…` / 100 B `B…`; `stdout_truncated=True`, `stderr_truncated=True`; refs `outputs/<run_id>/1/stdout.txt` / `stderr.txt` | yes |
+| Under cap is exact | same test | `hi` / `oops`, cap 100 B | stored exactly `hi` / `oops`; both flags false | yes |
+| Large output drained | `test_large_output_is_drained_when_capped` | 2,000,000 B stdout, cap 1,024 B | exit 0 without hanging; stored file exactly 1,024 B; truncated true | yes |
+| Exact cap not truncated | `test_capture_exact_limit_is_not_truncated` (unit) | 10 B, cap 10 B | stored 10 B; `truncated=False` | yes |
+| Zero cap | `test_capture_zero_bytes_is_truncated_when_input_exists` (unit) | 1 B, cap 0 B | stored 0 B; `truncated=True` | yes |
+
+### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags + bounded output)
+
+Test files: `tests/integration/test_sandbox_runner.py` (12 tests: 5 direct `DockerSandboxRunner`
+facts + 2 bounded-output tests + 5 `Worker` mappings), all passed locally in 9.4 s with the 3
+isolation tests: **15 passed, 0 failed, 0 skipped**.
 
 | Case | Sandbox facts | Worker result | Error code | Terminal events | Pass? |
 |---|---|---|---|---|---|
@@ -75,6 +91,11 @@ facts + 5 `Worker` mappings), all passed locally in 7.9 s with the 3 isolation t
 - Earlier, the OOM integration test failed until the runner applied `--memory`/`--memory-swap`
   (the first version of the runner only detected `OOMKilled` after the fact). Memory limits are now
   part of the run command, not just inspect metadata.
+- The `docker inspect` isolation test first raced the container start (`State.Running` briefly
+  false between create and start) when the runner moved from `subprocess.run` to `Popen`; the
+  helper now waits for `State.Running is True` before asserting.
+- Output refs are currently plain store paths under `STORE_DIR` (`outputs/<run>/<attempt>/…`), not
+  yet content-addressed blobs; the CAS workspace store arrives in M2-T07.
 
 ## 3. Decision
 
@@ -90,10 +111,10 @@ facts + 5 `Worker` mappings), all passed locally in 7.9 s with the 3 isolation t
 
 ## 4. Next
 
-1. M2-T04 — bounded stdout/stderr capture to store refs with truncation flag (cap test).
-2. M2-T05 — SIGTERM → grace → SIGKILL path with a trap-ignoring fixture.
-3. M2-T06..T08 — manifest v1, content-addressed blob store, path/symlink/corrupt-blob tests;
+1. M2-T05 — SIGTERM → grace → SIGKILL path with a trap-ignoring fixture.
+2. M2-T06..T08 — manifest v1, content-addressed blob store, path/symlink/corrupt-blob tests;
    then complete this report (workspace path/integrity section and remaining gate checkboxes).
+3. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with output refs visible.
 
 ## 5. Limitations
 

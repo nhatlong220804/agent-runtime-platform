@@ -5,6 +5,21 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T04 bounded stdout/stderr capture (2026-12-17)
+
+- `src/agent_platform/sandbox/outputs.py` — `capture_stream` (drains the whole stream, stores at
+  most `limit` bytes, reports total/stored/truncated) and `OutputStore` writing
+  `outputs/<run_id>/<attempt>/{stdout,stderr}.txt` under `STORE_DIR` via temp file + `os.replace`.
+- `DockerSandboxRunner` now starts containers with `Popen` and reader threads for both pipes,
+  returns `stdout_ref` / `stderr_ref` store keys and `stdout_truncated` / `stderr_truncated` flags;
+  large outputs are drained without blocking; a 2 MB stdout with a 1 KB cap finishes normally with
+  a 1 KB stored file.
+- `SandboxResult` gains truncation flags; succeeded run output includes refs and truncation flags.
+- `.env.example` documents `STORE_DIR`; `.gitignore` ignores `store/`.
+- Tests: 4 new unit tests (`test_output_capture.py`) + 2 new Docker integration tests; 113
+  non-integration and 15 Docker integration tests pass locally. `reports/sandbox_security.md`
+  updated with the bounded-output table.
+
 ### Added — M2-T03 sandbox isolation controls (2026-12-17)
 
 - `DockerSandboxRunner` runs containers with: `--network none`, `--user 10001:10001`,

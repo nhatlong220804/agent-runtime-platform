@@ -87,5 +87,7 @@ def test_result_defaults_are_safe():
     assert result.duration_ms == 0
     assert result.stdout_ref == ""
     assert result.stderr_ref == ""
+    assert result.stdout_truncated is False
+    assert result.stderr_truncated is False
     assert result.workspace_out is None
     assert result.error is None

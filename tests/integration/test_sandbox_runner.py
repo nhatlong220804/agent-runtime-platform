@@ -45,8 +45,8 @@ def docker_bin() -> str:
 
 
 @pytest.fixture
-def runner(docker_bin):
-    return DockerSandboxRunner(docker_bin=docker_bin)
+def runner(docker_bin, tmp_path):
+    return DockerSandboxRunner(docker_bin=docker_bin, store_dir=tmp_path / "store")
 
 
 def make_spec(run_id: str | None = None, command=None, **limits_over) -> SandboxSpec:
@@ -118,6 +118,66 @@ def test_oom_facts(runner):
     assert result.exit_code != 0
 
 
+def test_output_capture_bounded_and_truncation_flag(tmp_path, docker_bin):
+    store_dir = tmp_path / "store"
+    runner = DockerSandboxRunner(docker_bin=docker_bin, store_dir=store_dir)
+    run_id = str(uuid.uuid4())
+    spec = SandboxSpec(
+        run_id=run_id,
+        attempt=1,
+        attempt_token=f"{run_id}:1",
+        image=IMAGE,
+        command=[
+            "python",
+            "-c",
+            "import sys; sys.stdout.write('A' * 5000); sys.stderr.write('B' * 3000)",
+        ],
+        limits=Limits(wall_seconds=10, output_bytes=100),
+    )
+    result = runner.run(spec)
+    assert result.error is None
+    assert result.exit_code == 0
+    assert result.stdout_truncated is True
+    assert result.stderr_truncated is True
+    assert result.stdout_ref == f"outputs/{run_id}/1/stdout.txt"
+    assert result.stderr_ref == f"outputs/{run_id}/1/stderr.txt"
+    assert (store_dir / result.stdout_ref).read_bytes() == b"A" * 100
+    assert (store_dir / result.stderr_ref).read_bytes() == b"B" * 100
+
+    small = SandboxSpec(
+        run_id=str(uuid.uuid4()),
+        attempt=1,
+        attempt_token="small:1",
+        image=IMAGE,
+        command=["python", "-c", "import sys; sys.stdout.write('hi'); sys.stderr.write('oops')"],
+        limits=Limits(wall_seconds=10, output_bytes=100),
+    )
+    small_result = runner.run(small)
+    assert small_result.exit_code == 0
+    assert small_result.stdout_truncated is False
+    assert small_result.stderr_truncated is False
+    assert (store_dir / small_result.stdout_ref).read_bytes() == b"hi"
+    assert (store_dir / small_result.stderr_ref).read_bytes() == b"oops"
+
+
+def test_large_output_is_drained_when_capped(tmp_path, docker_bin):
+    runner = DockerSandboxRunner(docker_bin=docker_bin, store_dir=tmp_path / "store")
+    run_id = str(uuid.uuid4())
+    spec = SandboxSpec(
+        run_id=run_id,
+        attempt=1,
+        attempt_token=f"{run_id}:1",
+        image=IMAGE,
+        command=["python", "-c", "import sys; sys.stdout.write('x' * 2_000_000)"],
+        limits=Limits(wall_seconds=15, output_bytes=1024),
+    )
+    result = runner.run(spec)
+    assert result.error is None
+    assert result.exit_code == 0
+    assert result.stdout_truncated is True
+    assert (tmp_path / "store" / result.stdout_ref).stat().st_size == 1024
+
+
 def test_missing_image_facts(runner):
     spec = make_spec()
     spec = SandboxSpec(
@@ -133,7 +193,7 @@ def test_missing_image_facts(runner):
 
 
 @pytest.fixture
-def env():
+def env(tmp_path):
     settings = Settings(
         run_default_timeout_seconds=10,
         run_retry_base_seconds=1.0,
@@ -142,7 +202,13 @@ def env():
     clock = FakeClock()
     repo = InMemoryRepository()
     service = RunService(repo, clock, settings)
-    return {"settings": settings, "clock": clock, "repo": repo, "service": service}
+    return {
+        "settings": settings,
+        "clock": clock,
+        "repo": repo,
+        "service": service,
+        "store_dir": tmp_path / "store",
+    }
 
 
 def create_run(env, command, timeout_seconds=10, image=IMAGE):
@@ -158,7 +224,7 @@ def create_run(env, command, timeout_seconds=10, image=IMAGE):
 
 def process(env, run_id, docker_bin, limits_factory=None):
     task = SandboxTaskRunner(
-        DockerSandboxRunner(docker_bin=docker_bin),
+        DockerSandboxRunner(docker_bin=docker_bin, store_dir=env["store_dir"]),
         limits_factory=limits_factory,
     )
     worker = Worker(env["repo"], env["clock"], env["settings"], runner=task)

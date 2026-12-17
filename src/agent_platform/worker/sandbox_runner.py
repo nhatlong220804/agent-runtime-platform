@@ -97,5 +97,7 @@ def map_sandbox_result(result: SandboxResult) -> dict[str, Any]:
         "duration_ms": result.duration_ms,
         "stdout_ref": result.stdout_ref,
         "stderr_ref": result.stderr_ref,
+        "stdout_truncated": result.stdout_truncated,
+        "stderr_truncated": result.stderr_truncated,
         "workspace_out": result.workspace_out,
     }

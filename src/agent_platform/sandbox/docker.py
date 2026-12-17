@@ -1,22 +1,28 @@
 """Docker CLI sandbox runner (M2).
 
-Runs one container per attempt and returns facts: exit code, timeout, OOM kill and infra error.
-Only the worker maps those facts onto the M1 run lifecycle. The container runs as uid 10001 with
---cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs /work, network none and pids/cpu/memory
-limits (M2-T03). Bounded output (T04) and SIGTERM -> grace -> SIGKILL (T05) arrive next.
+Runs one container per attempt and returns facts: exit code, timeout, OOM kill, bounded
+stdout/stderr refs and infra error. Only the worker maps those facts onto the M1 run lifecycle.
+The container runs as uid 10001 with --cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs
+/work, network none, pids/cpu/memory limits (M2-T03) and drained, capped output capture (T04).
+SIGTERM -> grace -> SIGKILL handling arrives in M2-T05.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import threading
 import time
-from typing import Any
+from pathlib import Path
+from typing import Any, BinaryIO
 
 from .contract import SandboxResult, SandboxSpec
+from .outputs import OutputStore
 
 _DOCKER_TIMEOUT_SECONDS = 15.0
+_READER_JOIN_SECONDS = 10.0
 
 
 def _is_daemon_error(text: str) -> bool:
@@ -33,8 +39,14 @@ def _is_daemon_error(text: str) -> bool:
 
 
 class DockerSandboxRunner:
-    def __init__(self, docker_bin: str = "docker") -> None:
+    def __init__(
+        self,
+        docker_bin: str = "docker",
+        store_dir: str | Path | None = None,
+    ) -> None:
         self.docker_bin = docker_bin
+        root = store_dir if store_dir is not None else os.environ.get("STORE_DIR", "store")
+        self.outputs = OutputStore(root)
 
     def run(self, spec: SandboxSpec) -> SandboxResult:
         started = time.monotonic()
@@ -98,40 +110,97 @@ class DockerSandboxRunner:
             *spec.command,
         ]
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 command,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=spec.limits.wall_seconds,
-            )
-        except subprocess.TimeoutExpired:
-            self._kill(name)
-            state = self._inspect_state(name)
-            exit_code = state.get("ExitCode") if state else None
-            self._cleanup(name)
-            return SandboxResult(
-                exit_code=exit_code,
-                timed_out=True,
-                oom_killed=False,
-                duration_ms=self._ms(started),
-                error=None,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
             )
         except OSError:
             return self._result(started, error="daemon_unavailable")
 
+        captures: dict[str, tuple[str, bool]] = {}
+        threads: list[threading.Thread] = []
+
+        def reader(stream_name: str, stream: BinaryIO | None) -> None:
+            try:
+                if stream is not None:
+                    captures[stream_name] = self.outputs.capture(
+                        spec.run_id,
+                        spec.attempt,
+                        stream_name,
+                        stream,
+                        spec.limits.output_bytes,
+                    )
+            except Exception:
+                if stream is not None:
+                    try:
+                        while stream.read(65536):
+                            pass
+                    except Exception:
+                        pass
+                captures[stream_name] = ("", False)
+
+        for stream_name, stream in (("stdout", proc.stdout), ("stderr", proc.stderr)):
+            thread = threading.Thread(target=reader, args=(stream_name, stream), daemon=True)
+            thread.start()
+            threads.append(thread)
+
+        timed_out = False
+        try:
+            proc.wait(timeout=spec.limits.wall_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            self._kill(name)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+        for thread in threads:
+            thread.join(timeout=_READER_JOIN_SECONDS)
+
         state = self._inspect_state(name)
         self._cleanup(name)
+
+        stdout_ref, stdout_truncated = captures.get("stdout", ("", False))
+        stderr_ref, stderr_truncated = captures.get("stderr", ("", False))
+        duration_ms = self._ms(started)
+
+        if timed_out:
+            exit_code = state.get("ExitCode") if state else None
+            return SandboxResult(
+                exit_code=exit_code,
+                timed_out=True,
+                oom_killed=False,
+                duration_ms=duration_ms,
+                stdout_ref=stdout_ref,
+                stderr_ref=stderr_ref,
+                stdout_truncated=stdout_truncated,
+                stderr_truncated=stderr_truncated,
+                error=None,
+            )
         if state is None:
-            stderr = proc.stderr or ""
-            error = "daemon_unavailable" if _is_daemon_error(stderr) else "sandbox_failed"
-            return self._result(started, error=error)
+            error = "sandbox_failed"
+            if proc.returncode == 125 and self._daemon_unreachable():
+                error = "daemon_unavailable"
+            return SandboxResult(
+                duration_ms=duration_ms,
+                stdout_ref=stdout_ref,
+                stderr_ref=stderr_ref,
+                stdout_truncated=stdout_truncated,
+                stderr_truncated=stderr_truncated,
+                error=error,
+            )
         return SandboxResult(
             exit_code=state.get("ExitCode"),
             timed_out=False,
             oom_killed=bool(state.get("OOMKilled", False)),
-            duration_ms=self._ms(started),
+            duration_ms=duration_ms,
+            stdout_ref=stdout_ref,
+            stderr_ref=stderr_ref,
+            stdout_truncated=stdout_truncated,
+            stderr_truncated=stderr_truncated,
             error=None,
         )
 
@@ -148,6 +217,10 @@ class DockerSandboxRunner:
 
     def _result(self, started: float, *, error: str) -> SandboxResult:
         return SandboxResult(duration_ms=self._ms(started), error=error)
+
+    def _daemon_unreachable(self) -> bool:
+        probe = self._exec(["info"])
+        return probe is None or probe.returncode != 0
 
     def _exec(self, args: list[str]) -> subprocess.CompletedProcess[str] | None:
         try:

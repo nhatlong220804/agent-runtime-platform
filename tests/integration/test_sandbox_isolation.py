@@ -36,8 +36,8 @@ def docker_bin() -> str:
 
 
 @pytest.fixture
-def runner(docker_bin):
-    return DockerSandboxRunner(docker_bin=docker_bin)
+def runner(docker_bin, tmp_path):
+    return DockerSandboxRunner(docker_bin=docker_bin, store_dir=tmp_path / "store")
 
 
 def spec_for(run_id: str, command: list[str], **limits_over) -> SandboxSpec:
@@ -65,7 +65,7 @@ def wait_for_container(docker_bin: str, name: str, timeout: float = 20.0) -> dic
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         info = inspect_container(docker_bin, name)
-        if info is not None:
+        if info is not None and info.get("State", {}).get("Running") is True:
             return info
         time.sleep(0.1)
     raise AssertionError(f"container {name} did not appear within {timeout}s")

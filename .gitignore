@@ -40,3 +40,6 @@ Thumbs.db
 # Local coding-assistant state
 .commandcode/
 .superpowers/
+
+# Runtime sandbox store (outputs, blobs, manifests)
+store/

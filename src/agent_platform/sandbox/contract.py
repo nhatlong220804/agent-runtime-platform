@@ -82,6 +82,8 @@ class SandboxResult:
     duration_ms: int = 0
     stdout_ref: str = ""
     stderr_ref: str = ""
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
     workspace_out: str | None = None
     error: str | None = None
 

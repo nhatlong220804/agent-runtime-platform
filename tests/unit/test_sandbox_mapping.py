@@ -89,6 +89,8 @@ def test_exit_zero_maps_to_succeeded_with_output(env):
         "duration_ms": 42,
         "stdout_ref": "store/stdout/1",
         "stderr_ref": "store/stderr/1",
+        "stdout_truncated": False,
+        "stderr_truncated": False,
         "workspace_out": None,
     }
     assert event_types(env, run.id) == [
@@ -97,6 +99,25 @@ def test_exit_zero_maps_to_succeeded_with_output(env):
         "run.started",
         "run.succeeded",
     ]
+
+
+def test_truncation_flags_are_visible_in_succeeded_output(env):
+    sandbox = ScriptedSandboxRunner(
+        [
+            SandboxResult(
+                exit_code=0,
+                stdout_ref="outputs/r/1/stdout.txt",
+                stderr_ref="outputs/r/1/stderr.txt",
+                stdout_truncated=True,
+                stderr_truncated=False,
+            )
+        ]
+    )
+    run = create(env)
+    assert worker_for(env, sandbox).process_run(run.id).outcome == "succeeded"
+    output = env.repo.get_run(run.id).output
+    assert output["stdout_truncated"] is True
+    assert output["stderr_truncated"] is False
 
 
 def test_nonzero_exit_maps_to_failed_with_single_terminal(env):
