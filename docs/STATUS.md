@@ -1,26 +1,26 @@
 # Project Status
 
 > Single source of truth for progress. Updated at the end of every session. Status changes only
-> with evidence. Last updated: **2026-12-17** (M2-T01..T04 complete: sandbox contract, Docker runner, isolation controls, bounded output).
+> with evidence. Last updated: **2026-12-17** (M2-T01..T05 complete: sandbox contract, Docker runner, isolation, bounded output, signal path).
 
 ## Snapshot
 
 | Item | Value |
 |---|---|
-| Phase | M1 **complete** (gate passed); M2 **in progress** — M2-T01..T04 done (4/14 tasks) |
+| Phase | M1 **complete** (gate passed); M2 **in progress** — M2-T01..T05 done (5/14 tasks; S1 slice complete) |
 | Repository | Public GitHub repo `nhatlong220804/agent-runtime-platform`, branch `main`, CI green |
-| Code written | M1 run foundation + M2 `sandbox/` contract, `DockerSandboxRunner` (isolation controls, bounded stdout/stderr capture to `STORE_DIR` refs with truncation flags, timeout/OOM/image facts), `SandboxTaskRunner` worker adapter. Workspace store (manifest/blobs) not started |
-| Tests | 113 unit/API tests (local + CI), 15 Docker sandbox integration tests (local; CI — 12 runner/mapping/output + 3 isolation), 12 PostgreSQL/Redis integration tests (CI), compose smoke (CI + local) |
+| Code written | M1 run foundation + M2 `sandbox/` contract, `DockerSandboxRunner` (isolation controls, bounded stdout/stderr capture to `STORE_DIR`, SIGTERM→grace→SIGKILL timeout, OOM/image facts), `SandboxTaskRunner` worker adapter. Workspace store (manifest/blobs) not started |
+| Tests | 113 unit/API tests (local + CI), 17 Docker sandbox integration tests (local; CI — 12 runner/mapping/output + 3 isolation + 2 signal), 12 PostgreSQL/Redis integration tests (CI), compose smoke (CI + local) |
 | Reports complete | 2 of 15 planned (`reports/m1-verification.md`, `reports/m2-environment.md`); `reports/sandbox_security.md` in progress |
 | Milestone gates passed | 1 of 6 (M1) |
-| Next action | M2-T05: SIGTERM → grace → SIGKILL path with a trap-ignoring fixture |
+| Next action | M2-T06: manifest schema v1 — sorted/normalised entries, hashes, modes, symlink rule, schema version rejection |
 
 ## Milestones
 
 | Milestone | Design | Tasks done | Gate | Report | Notes |
 |---|---|---|---|---|---|
 | M1 Foundation | implemented and verified | 21 / 21 | 8 / 8 passed | complete — `reports/m1-verification.md` | CI run 50032044745: `lint-test`, `integration`, `compose-smoke` all green |
-| M2 Sandbox + workspace | draft (design complete) | 4 / 14 | 0 / 9 | in progress — `reports/m2-environment.md` complete; `reports/sandbox_security.md` in progress | Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2) local; 15 Docker sandbox integration tests green locally |
+| M2 Sandbox + workspace | draft (design complete) | 5 / 14 | 0 / 9 | in progress — S1 sandbox isolation complete; `reports/m2-environment.md` complete, `reports/sandbox_security.md` in progress | Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2) local; 17 Docker sandbox integration tests green locally |
 | M3 Triggers + observability + recovery | draft (design complete) | 0 / 17 | 0 / 8 | not started | blocked by M2 |
 | M4 MCP gateway + policy + budgets | draft (design complete) | 0 / 17 | 0 / 7 | not started | blocked by M3 |
 | M5 Version diff + console | draft (design complete) | 0 / 13 | 0 / 8 | not started | blocked by M4 |
@@ -30,18 +30,19 @@
 
 | Field | Value |
 |---|---|
-| Task | M2-T04 complete; next is M2-T05 |
+| Task | M2-T05 complete; next is M2-T06 |
 | Blocked by | none for M2 on this host (Docker Desktop WSL2 verified; see `reports/m2-environment.md`) |
 | Decisions open | none blocking M2 design; ADRs 002–010 remain proposed |
 | Environment | Windows 11 Pro, Python 3.12.10, Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2, cgroup v2, overlayfs), 16 vCPU / 15.54 GiB Docker VM on i5-13400F / 31.8 GiB host, NTFS NVMe; GitHub Actions `ubuntu-latest` for CI |
 
 ## Next three actions
 
-1. M2-T05 — SIGTERM → grace → SIGKILL path with a trap-ignoring fixture.
-2. M2-T06 — manifest schema v1: sorted/normalised entries, hashes, modes, symlink rule, schema
+1. M2-T06 — manifest schema v1: sorted/normalised entries, hashes, modes, symlink rule, schema
    version rejection.
-3. M2-T07 — content-addressed blob store: temp + `os.replace`, hash verify on read, integrity on
+2. M2-T07 — content-addressed blob store: temp + `os.replace`, hash verify on read, integrity on
    restore, corrupt/missing blob fails closed.
+3. M2-T08 — property/fixture tests for duplicates, empty files/dirs, Unicode/long names, large
+   file, symlink escape, `..`, absolute paths, stale manifest.
 
 ## Evidence counters (proof inventory)
 
@@ -72,3 +73,4 @@
 | 2026-12-17 | M2-T02 implemented: `sandbox/` contract + `DockerSandboxRunner` + `SandboxTaskRunner` worker adapter; worker maps exit 0 / exit nonzero / timeout / OOM / image-missing / daemon-unavailable with one terminal event. 108 unit/API tests + 10 Docker integration tests (local) green; CI green (`1bb5b8e`). | `tests/unit/test_sandbox_contract.py`, `tests/unit/test_sandbox_mapping.py`, `tests/integration/test_sandbox_runner.py` | M2-T03 |
 | 2026-12-17 | M2-T03 implemented: container isolation controls (uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs `/work` with uid/gid/mode, network none, pids/mem/cpu limits) asserted via `docker inspect`; agent can write only `/work`; outbound network blocked. 13 Docker integration tests green locally. | `tests/integration/test_sandbox_isolation.py`, `reports/sandbox_security.md` | M2-T04 |
 | 2026-12-17 | M2-T04 implemented: `OutputStore` + `capture_stream` bounded stdout/stderr to `STORE_DIR/outputs/<run>/<attempt>/{stdout,stderr}.txt` (temp + replace), drains full stream, truncation flags in `SandboxResult` and succeeded output; runner streams via `Popen` reader threads. 4 new unit tests + 2 new Docker integration tests (15 Docker integration total, 113 non-integration). | `src/agent_platform/sandbox/outputs.py`, `tests/unit/test_output_capture.py`, `reports/sandbox_security.md` | M2-T05 |
+| 2026-12-17 | M2-T05 implemented: timeout path sends SIGTERM, polls `docker inspect` up to `grace_seconds` (default 5.0 s), then SIGKILL if still running; graceful handler exits code 143 before grace, trap-ignoring fixture killed with 137 after grace and container removed. 17 Docker integration tests green locally. | `tests/integration/test_sandbox_signals.py`, `reports/sandbox_security.md` | M2-T06 |

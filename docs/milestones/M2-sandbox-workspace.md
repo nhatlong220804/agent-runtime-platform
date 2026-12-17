@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M2-T01..T04 complete (4/14 tasks); sandbox runner, isolation controls + bounded output done |
+| Status | in progress — M2-T01..T05 complete (5/14 tasks); S1 sandbox isolation slice finished |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |

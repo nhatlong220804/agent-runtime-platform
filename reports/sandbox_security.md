@@ -4,7 +4,7 @@
 |---|---|
 | Report | `sandbox_security` |
 | Milestone | M2 — Sandbox isolation + integrity |
-| Status | in progress (isolation controls, runner fact mapping and bounded output measured; workspace path/integrity tests pending T06-T08) |
+| Status | in progress (isolation controls, runner fact mapping, bounded output and SIGTERM→grace→SIGKILL measured; workspace path/integrity tests pending T06-T08) |
 | Date | 2026-12-17 |
 | Commit | M2-T03 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host, Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2, overlayfs — full details in `reports/m2-environment.md`; image `python:3.12-slim`; `python:3.12.10` venv for pytest |
@@ -63,11 +63,22 @@ succeeded run output.
 | Exact cap not truncated | `test_capture_exact_limit_is_not_truncated` (unit) | 10 B, cap 10 B | stored 10 B; `truncated=False` | yes |
 | Zero cap | `test_capture_zero_bytes_is_truncated_when_input_exists` (unit) | 1 B, cap 0 B | stored 0 B; `truncated=True` | yes |
 
+### Timeout termination: SIGTERM → grace → SIGKILL (M2-T05)
+
+On wall-clock expiry the runner sends `SIGTERM` to the container, polls `docker inspect` every
+50 ms up to `grace_seconds` (default 5.0 s, configurable on `DockerSandboxRunner`), and sends
+`SIGKILL` only if the container is still running after the grace period.
+
+| Behaviour | Test (`tests/integration/test_sandbox_signals.py`) | Setup | Observed | Pass? |
+|---|---|---|---|---|
+| Graceful agent exits on SIGTERM before grace expires | `test_timeout_sends_sigterm_and_graceful_agent_exits_before_grace` | agent installs SIGTERM handler, prints `ready`, sleeps 30; wall 1 s, grace 5 s | `timed_out=True`, exit code 143, elapsed < 4 s, stdout capture `ready\nsigterm\n` | yes |
+| Trap-ignoring agent is SIGKILLed after grace | `test_timeout_kills_container_after_grace_when_sigterm_is_ignored` | agent sets `SIGTERM` to `SIG_IGN`, prints `ready`, sleeps 30; wall 1 s, grace 1 s | `timed_out=True`, exit code 137, elapsed ≥ 1.7 s and < 15 s, stdout capture `ready\n`, container removed | yes |
+
 ### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags + bounded output)
 
 Test files: `tests/integration/test_sandbox_runner.py` (12 tests: 5 direct `DockerSandboxRunner`
-facts + 2 bounded-output tests + 5 `Worker` mappings), all passed locally in 9.4 s with the 3
-isolation tests: **15 passed, 0 failed, 0 skipped**.
+facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.py` (3),
+`test_sandbox_signals.py` (2), all passed locally in 24.2 s: **17 passed, 0 failed, 0 skipped**.
 
 | Case | Sandbox facts | Worker result | Error code | Terminal events | Pass? |
 |---|---|---|---|---|---|
@@ -96,6 +107,13 @@ isolation tests: **15 passed, 0 failed, 0 skipped**.
   helper now waits for `State.Running is True` before asserting.
 - Output refs are currently plain store paths under `STORE_DIR` (`outputs/<run>/<attempt>/…`), not
   yet content-addressed blobs; the CAS workspace store arrives in M2-T07.
+- The first version of the runner killed containers immediately with the default `docker kill`
+  signal (SIGKILL); timeout tests now prove the two-stage SIGTERM → grace → SIGKILL sequence and
+  that a well-behaved agent exits with code 143 before the grace deadline.
+- For the trap-ignoring fixture the whole timeout path costs wall + grace (2 s in the test with
+  grace 1 s); the default grace stays 5 s as the design open question suggested, exercised by the
+  graceful-exit test (handler exit does not wait for it). A shorter grace can be configured per
+  runner when workloads are known to be cooperative.
 
 ## 3. Decision
 
@@ -111,10 +129,11 @@ isolation tests: **15 passed, 0 failed, 0 skipped**.
 
 ## 4. Next
 
-1. M2-T05 — SIGTERM → grace → SIGKILL path with a trap-ignoring fixture.
-2. M2-T06..T08 — manifest v1, content-addressed blob store, path/symlink/corrupt-blob tests;
+1. M2-T06..T08 — manifest v1, content-addressed blob store, path/symlink/corrupt-blob tests;
    then complete this report (workspace path/integrity section and remaining gate checkboxes).
-3. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with output refs visible.
+2. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with output refs visible.
+3. M2-T09..T12 — snapshot/restore optimization candidates, dataset generator, benchmark harness
+   and profiling report.
 
 ## 5. Limitations
 

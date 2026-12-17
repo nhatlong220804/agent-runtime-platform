@@ -5,6 +5,17 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T05 SIGTERM → grace → SIGKILL timeout path (2026-12-17)
+
+- `DockerSandboxRunner` accepts `grace_seconds` (default 5.0 s, validated ≥ 0); on wall-clock
+  timeout it sends `SIGTERM`, polls `docker inspect` every 50 ms until the container stops or the
+  grace period expires, then sends `SIGKILL` only if still running.
+- Integration tests (`tests/integration/test_sandbox_signals.py`): graceful SIGTERM handler exits
+  with code 143 before grace (< 4 s for wall 1 s + grace 5 s); trap-ignoring fixture is SIGKILLed
+  (exit 137) only after grace and container is removed; stdout capture proves the agent ran.
+- 17 Docker integration tests pass locally; `reports/sandbox_security.md` updated with the
+  timeout-termination table.
+
 ### Added — M2-T04 bounded stdout/stderr capture (2026-12-17)
 
 - `src/agent_platform/sandbox/outputs.py` — `capture_stream` (drains the whole stream, stores at

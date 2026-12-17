@@ -3,8 +3,8 @@
 Runs one container per attempt and returns facts: exit code, timeout, OOM kill, bounded
 stdout/stderr refs and infra error. Only the worker maps those facts onto the M1 run lifecycle.
 The container runs as uid 10001 with --cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs
-/work, network none, pids/cpu/memory limits (M2-T03) and drained, capped output capture (T04).
-SIGTERM -> grace -> SIGKILL handling arrives in M2-T05.
+/work, network none, pids/cpu/memory limits (M2-T03), drained/capped output capture (T04), and
+SIGTERM -> grace -> SIGKILL timeout handling (T05).
 """
 
 from __future__ import annotations
@@ -43,10 +43,14 @@ class DockerSandboxRunner:
         self,
         docker_bin: str = "docker",
         store_dir: str | Path | None = None,
+        grace_seconds: float = 5.0,
     ) -> None:
+        if grace_seconds < 0:
+            raise ValueError("grace_seconds must be >= 0")
         self.docker_bin = docker_bin
         root = store_dir if store_dir is not None else os.environ.get("STORE_DIR", "store")
         self.outputs = OutputStore(root)
+        self.grace_seconds = grace_seconds
 
     def run(self, spec: SandboxSpec) -> SandboxResult:
         started = time.monotonic()
@@ -150,9 +154,9 @@ class DockerSandboxRunner:
             proc.wait(timeout=spec.limits.wall_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
-            self._kill(name)
+            self._terminate(name)
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=max(5.0, self.grace_seconds + 2.0))
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
@@ -245,8 +249,15 @@ class DockerSandboxRunner:
             return None
         return state if isinstance(state, dict) else None
 
-    def _kill(self, name: str) -> None:
-        self._exec(["kill", name])
+    def _terminate(self, name: str) -> None:
+        self._exec(["kill", "--signal=SIGTERM", name])
+        deadline = time.monotonic() + self.grace_seconds
+        while time.monotonic() < deadline:
+            state = self._inspect_state(name)
+            if state is not None and not state.get("Running", False):
+                return
+            time.sleep(0.05)
+        self._exec(["kill", "--signal=SIGKILL", name])
 
     def _cleanup(self, name: str) -> None:
         self._exec(["rm", "-f", name])
