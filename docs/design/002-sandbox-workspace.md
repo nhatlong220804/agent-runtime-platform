@@ -4,17 +4,16 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | draft (design complete; implementation not started) |
+| Status | in progress (M2-T01..T06 implemented; blob store, snapshot/restore and benchmark pending) |
 | Milestone | [M2](../milestones/M2-sandbox-workspace.md) |
 | Related ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Measured results | not measured yet; target `reports/snapshot_benchmark.md`, `reports/sandbox_security.md` |
+| Measured results | partial: isolation, output capture, signal path and manifest v1 in `reports/sandbox_security.md`; benchmark in `reports/snapshot_benchmark.md` (not started yet) |
 
 ## 1. Problem and why now
 
 M1 proves the control plane with an inert `EchoRunner`. That runner executes no untrusted code
-and writes no files. The first job in the NVIDIA AI Agent Platform internship description is to
-make agent working files save and restore fast on tens of thousands of files; the platform also
-has to run each agent in its own isolated environment.
+and writes no files. Agent working files must save and restore quickly and correctly across
+tens of thousands of files, and each agent must run in its own isolated environment.
 
 Two things must be true before any real workload runs on the platform:
 
@@ -54,17 +53,17 @@ against an agent whose execution and state are not real.
 | Speedup target | >= 40-60% vs naive copy on 20k+ files (target, not promise) | ROADMAP; report actual |
 | Security posture | no privileged containers, no Docker socket mount, no host binds beyond workspace | SECURITY_BASELINE.md |
 | Python | 3.12, stdlib `hashlib`/`os`/`shutil` first, no new dependency without ADR | CONSTRAINTS.md |
-| Time box | 1 milestone, slices 1-6 in order; correctness before timing | WORKING_RULES.md |
+| Time box | 1 milestone, slices 1-6 in order; correctness before timing | ../../CONTRIBUTING.md |
 
 ## 4. Options considered
 
 | Option | How it works | Why rejected / chosen | Evidence |
 |---|---|---|---|
 | Subprocess runner with rlimits | `os.setrlimit`, separate uid, no container | weaker boundary: shared host filesystem, shared kernel namespaces, no rootfs control | rejected |
-| Docker container per run (chosen) | one container per run, non-root, read-only rootfs, tmpfs workspace | real boundary, docker is in the JD, debuggable | chosen, see ADR 003 |
+| Docker container per run (chosen) | one container per run, non-root, read-only rootfs, tmpfs workspace | real boundary, standard tooling, inspectable and debuggable | chosen, see ADR 003 |
 | Docker socket mounted into container | agent calls the Docker API | rejected: socket = host root; documented as a security boundary, never exposed | ADR 003 |
 | gVisor / Firecracker | stronger isolation, VM boundary | out of scope for M2; leaves room for a revisit trigger | ADR 003 revisit trigger |
-| Naive copy baseline | `shutil.copytree` into new dir | correctness reference and the baseline the JD asks to beat | benchmark baseline |
+| Naive copy baseline | `shutil.copytree` into new dir | correctness reference and the baseline the benchmark compares against | benchmark baseline |
 | tar archive baseline | `tar` create/extract | second baseline, cheap to run, common in agent sandboxes | benchmark baseline |
 | Content-addressed store (chosen) | blob = SHA-256 of content; manifest maps paths to hashes | dedup is free, incremental is a manifest diff, integrity check is natural | ADR 002 |
 | Remote object store | S3/MinIO | out of scope, adds a service without a demonstrated failure it solves | ROADMAP non-goal |
@@ -261,8 +260,13 @@ any workload where the winning method is not faster.
 
 ## 10. Spec vs reality
 
-Not implemented yet. Fill after M2:
+Partially filled after M2-T01..T06; remaining rows are added as the workspace store and
+benchmark land (M2-T14).
 
 | Spec said | Reality was | Change made | ADR |
 |---|---|---|---|
-| | | | |
+| Manifest entries list files, dirs and symlinks; sample shows an empty dir | Builder lists every directory (including parents of files) in sorted byte order | Tests assert directory entries and `stats.dirs` matches | 002 |
+| Symlink target must be relative and stay inside root | `..` that resolves to the workspace root itself is also rejected as ambiguous | Reject targets resolving to `.` or `..` | 002 |
+| Output refs are store keys | Output keys are plain store paths under `STORE_DIR/outputs/<run>/<attempt>/` until the CAS blob store lands | Bounded capture and truncation flags implemented; CAS refs in M2-T07 | 002 |
+| Wall-clock kill uses SIGTERM, grace, SIGKILL | `grace_seconds` defaults to 5.0 s on the runner; cooperative agents exit on SIGTERM before the grace expires | Signal tests cover handler exit (143) and trap-ignoring fixture (137 after grace) | 003 |
+| Local Docker verified before M2 | Docker Desktop 4.103.0 (WSL2, cgroup v2, overlayfs) installed and recorded; real-symlink unit test skips on a Windows user without symlink permission and runs in CI Linux | `reports/m2-environment.md`, CI | 003 |

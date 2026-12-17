@@ -5,6 +5,24 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed — repository presentation cleanup (2026-12-17)
+
+- Reworked `README.md` into a public-project front page with CI/Python/license badges, a status
+  block, reviewer fast path, "What this demonstrates", measured "Results at a glance", Mermaid
+  architecture, quickstart, API table, verification commands, design/ADR links, repository map
+  and an explicit limitations section.
+- Replaced the planning-only `ROADMAP.md` with a neutral engineering roadmap (principles,
+  milestones, current focus, non-goals).
+- Added `docs/architecture.md`, `docs/case_study.md`, `docs/bug_log.md`, `SECURITY.md`,
+  `CONTRIBUTING.md`; added `docs/ENGINEERING_BAR.md`.
+- Removed personal/process-only documents (a separate engineering-bar file, workflow and working-rules docs) and generalized the review dimensions into a
+  project-agnostic review rubric (`docs/REVIEW_RUBRIC.md`).
+- Scrubbed goal-specific wording from designs, ADRs, milestones, reports and registers; reports
+  and milestone gates are unchanged in substance. Updated `docs/README.md`, `docs/STATUS.md`,
+  `docs/RISK_REGISTER.md` (removed personal schedule rows), `docs/CLAIMS_REGISTER.md`,
+  `docs/ENVIRONMENT_MATRIX.md`, `docs/CONSTRAINTS.md`, `docs/GLOSSARY.md`,
+  `docs/OBSERVABILITY_AND_EVIDENCE.md` and `docs/design/002`'s Spec vs reality.
+
 ### Added — M2-T06 workspace manifest schema v1 (2026-12-17)
 
 - `src/agent_platform/workspace/manifest.py` — frozen `Manifest`, `ManifestEntry`, `ManifestStats`
@@ -16,7 +34,7 @@ semantic versioning once `v0.1.0` is tagged (M6).
   creation order do not change the bytes. `Manifest.from_bytes/from_dict` fail closed on unknown
   schema versions, unsorted/duplicate entries, unsafe paths (`..`, absolute, drive, backslash,
   empty segments), escaping symlink targets, bad hashes/sizes/modes/types.
-- Tests: `tests/unit/test_workspace_manifest.py` (33 passed, 1 skipped on Windows symlink
+- Tests: `tests/unit/test_workspace_manifest.py` (34 passed, 1 skipped on Windows symlink
   permission; 148 non-integration tests collected). `reports/sandbox_security.md` updated with the
   manifest table; `STATUS.md`, `TASK_BOARD.md`, `M2-sandbox-workspace.md`, `reports/README.md`,
   `README.md` updated (M2: 6/14 tasks).
@@ -138,21 +156,20 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ### Added — documentation phase (2026-12-17)
 
-- `ROADMAP.md`, `docs/PROJECT_CHARTER.md`, `docs/CONSTRAINTS.md`, `docs/NVIDIA_ENGINEERING_BAR.md`,
-  `docs/WORKING_RULES.md`, `docs/TEST_STRATEGY.md`, `docs/SECURITY_BASELINE.md`,
-  `docs/OBSERVABILITY_AND_EVIDENCE.md` — the original planning set.
+- `ROADMAP.md`, `docs/PROJECT_CHARTER.md`, `docs/CONSTRAINTS.md`, `docs/TEST_STRATEGY.md`,
+  `docs/SECURITY_BASELINE.md`, `docs/OBSERVABILITY_AND_EVIDENCE.md` - the original planning set
+  (reorganized during the repository presentation cleanup above).
 - Design docs `docs/design/000-design-template.md` and `001-runtime.md` … `006-production-delivery.md`
   (M1-M6 specs: contracts, data models, failure modes, measurement protocol, Spec vs reality).
 - ADRs `docs/adr/001-foundation-stack.md` (accepted) and `002` … `010` (proposed) covering
   workspace store, sandbox isolation, triggers, recovery fencing, policy/approval, observability,
   diff semantics, console stack, deployment/CI.
 - Milestones `docs/milestones/M1-foundation.md` … `M6-production-delivery.md` expanded to
-  task-level plans with gate checklists, evidence lists and an NVIDIA reviewer lens per milestone.
+  task-level plans with gate checklists, evidence lists and a review lens per milestone.
 - Working documents: `docs/README.md` (docs map), `docs/STATUS.md`, `docs/TASK_BOARD.md`
-  (all tasks M1-T01 … M6-T13), `docs/WORKFLOW.md`, `docs/RISK_REGISTER.md`,
-  `docs/CLAIMS_REGISTER.md`, `docs/ENVIRONMENT_MATRIX.md`, `docs/REVIEW_RUBRIC.md`,
-  `docs/INTERVIEW_PREP.md`, `docs/REPORT_TEMPLATE.md`, `docs/GLOSSARY.md`, `docs/SLO.md`,
-  `docs/RUNBOOK.md`, `docs/THREAT_MODEL.md`.
+  (all tasks M1-T01 … M6-T13), `docs/RISK_REGISTER.md`, `docs/CLAIMS_REGISTER.md`,
+  `docs/ENVIRONMENT_MATRIX.md`, `docs/REVIEW_RUBRIC.md`, `docs/REPORT_TEMPLATE.md`,
+  `docs/GLOSSARY.md`, `docs/SLO.md`, `docs/RUNBOOK.md`, `docs/THREAT_MODEL.md`.
 - `README.md`, this changelog, `LICENSE` (MIT), `.gitignore`, `.github/pull_request_template.md`,
   `reports/README.md`, `reports/_TEMPLATE.md`.
 - Status lines corrected so docs do not claim implementation: M1 status is "design accepted;

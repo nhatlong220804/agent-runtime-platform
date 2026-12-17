@@ -16,10 +16,10 @@ observability. None of that answers the question every platform team asks before
 call real tools: **what can an agent do, on whose authority, at what cost, and can we prove it
 afterwards?**
 
-The NVIDIA JD lists "safety rules, model access, file storage and monitoring" as platform
-responsibilities and mentions tool calling / MCP as a way to stand out. The existing
-`mcp-sql-agent` repository and the `rag-banking-assistant` policy tools are real MCP work; M4
-turns them from *a server the model can call* into *tools governed by the platform*.
+Platform responsibilities include safety rules, model access, file storage and monitoring, and
+tool calling / MCP is the main integration surface. The existing `mcp-sql-agent` repository and
+the `rag-banking-assistant` policy tools are real MCP work; M4 turns them from *a server the
+model can call* into *tools governed by the platform*.
 
 Design stance, stated up front:
 

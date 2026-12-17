@@ -9,19 +9,18 @@
 
 ## Context
 
-The JD lists a "simple view in the web console" for the version comparison, a run-status view
-with activity log, and React + TypeScript as a stand-out skill. The console must not become an
-admin panel, must not talk to the database, and must be deployable next to the existing compose
-stack without new runtime services.
+The console provides a simple view of version comparison and a run-status view with an activity
+log. It must not become an admin panel, must not talk to the database, and must be deployable
+next to the existing compose stack without new runtime services.
 
 ## Options
 
 | Option | Pros | Cons | Why not chosen |
 |---|---|---|---|
-| Server-rendered Jinja templates from FastAPI | no JS build chain, one process | does not demonstrate React/TS (explicitly listed in JD) | rejected |
-| React + TypeScript + Vite SPA, static bundle (chosen) | matches JD; small; typed API client; easy to test with Playwright | adds node toolchain and a static server (nginx) | chosen |
+| Server-rendered Jinja templates from FastAPI | no JS build chain, one process | no typed SPA client surface or component tests | rejected |
+| React + TypeScript + Vite SPA, static bundle (chosen) | small; typed API client; static deploy; easy to test with Playwright | adds node toolchain and a static server (nginx) | chosen |
 | Next.js / SSR framework | routing, SEO, server components | server runtime to deploy, heavier than an internal read-only console needs | rejected; revisit not expected |
-| Desktop app / CLI only | no browser | JD wants web console and browser e2e | rejected |
+| Desktop app / CLI only | no browser | no browser UI or browser e2e coverage | rejected |
 | SPA with privileged API access | simpler auth | browser cannot hold DB/queue/admin credentials; violates trust boundary | rejected |
 
 ## Decision

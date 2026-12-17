@@ -45,6 +45,6 @@ Terms used consistently across designs, milestones, reports and code.
 | **Clean start** | M6 test: fresh checkout + fresh environment + documented commands to healthy + one smoke run, timed (<= 10 min target). |
 | **SLO** | Service level objective draft in `docs/SLO.md`, filled with measured values from reports in M6; aspirational numbers are labelled. |
 | **Rollback drill** | M6 exercised procedure: previous image tag, readiness check, history unchanged, recorded with timestamps. |
-| **Claim** | A number/statement for README/CV/interview; tracked in `CLAIMS_REGISTER.md`; `unmeasured` until a committed report exists. |
+| **Claim** | A number/statement for README, docs or release notes; tracked in `CLAIMS_REGISTER.md`; `unmeasured` until a committed report exists. |
 | **Spec vs reality** | Mandatory section in every design/ADR recording where implementation/measurement differed from the design and what changed. |
 | **Don't say** | Phrases forbidden without qualification: `production-ready`, `exactly-once`, `highly available`, unqualified `secure sandbox`. See CLAIMS_REGISTER anti-claims. |

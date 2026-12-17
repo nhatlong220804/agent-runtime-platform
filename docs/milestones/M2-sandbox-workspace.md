@@ -11,19 +11,12 @@
 | Reports | `reports/m2-environment.md` (complete); `reports/sandbox_security.md` (in progress — isolation/T02 measured); `reports/snapshot_benchmark.md` (not started) |
 | Effort | 6-9 focused sessions (environment check first; benchmark last) |
 
-## 1. Why this slice, and which JD project it maps to
+## 1. Why this slice
 
-This is the closest match to **intern project A** in the NVIDIA JD:
-
-> *"Speed up how agents save and restore their working files: profile the process, find
-> bottlenecks, and implement improvements such as batching, incremental or parallel transfer and
-> smarter packing, then show a measured speedup on a benchmark with tens of thousands of files."*
-
-The JD's "what we need to see" also names Docker or Kubernetes, and "stand out" names performance
-profiling, file systems or storage. The roadmap is explicit that the core exercise is not writing
-a file-copy function: it is profiling an agent save/restore path, identifying the actual
-bottleneck, comparing baselines on tens of thousands of files, and justifying the optimisation
-with correctness and measured speedup.
+The core exercise is not writing a file-copy function: it is profiling an agent save/restore
+path, identifying the actual bottleneck, comparing baselines on tens of thousands of files, and
+justifying the optimisation with correctness and measured speedup alongside per-run container
+isolation.
 
 M2 is the first milestone where an agent is **untrusted** and where the platform manages **state
 that outlives one process**. Until this exists, "run status" and "recovery" are talking about a
@@ -142,7 +135,7 @@ Manifest example; dataset-generation command; baseline and candidate tables; pro
 (top functions + % share); integrity/security test output; container controls list from
 `docker inspect`; one failed or excluded experiment; explicit cold-vs-warm labels; hardware line.
 
-## 10. NVIDIA reviewer lens
+## 10. Review lens
 
 | They will check | Passing looks like | What fails review |
 |---|---|---|
@@ -171,15 +164,13 @@ container termination interact; why is Docker socket access itself a security bo
 | Symlink/Unicode edge cases | normaliser + explicit tests | failing property test |
 | Scope creep into registry/S3/gVisor | non-goals list; new service needs ADR | PR mentions MinIO/gVisor/S3 |
 
-## 12. Interview prompts
+## 12. Design review questions
 
 1. Why can hashing or parallel transfer be slower for some file distributions?
 2. How do you benchmark cold cache without claiming more than the operating system permits?
 3. What is trusted in a content hash and what still needs authorization?
 4. How do timeout, worker heartbeat, and container termination interact?
 5. Why is Docker socket access itself a security boundary?
-
-Answer outlines in [`docs/INTERVIEW_PREP.md`](../INTERVIEW_PREP.md) §M2.
 
 ## 13. Hand-off to M3
 

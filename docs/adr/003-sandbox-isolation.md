@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M2 start; not implemented) |
+| Status | proposed (isolation controls implemented and tested in M2-T03; acceptance at M2-T14) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |
@@ -11,9 +11,8 @@
 
 The platform executes packaged agents supplied by teams. Agent code is untrusted from the
 control plane's point of view. It must not read host secrets, escape its workspace, exhaust the
-host, or reach the network beyond policy. The NVIDIA JD lists Docker/Kubernetes and prior
-backend project work; the sandbox is also the milestone where timeout/OOM/signal outcomes must
-map cleanly onto the M1 run lifecycle.
+host, or reach the network beyond policy. The sandbox is also the milestone where
+timeout/OOM/signal outcomes must map cleanly onto the M1 run lifecycle.
 
 ## Options
 

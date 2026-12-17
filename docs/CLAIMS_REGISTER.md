@@ -1,7 +1,7 @@
 # Claims Register
 
-Every measurable or comparative claim this project may put in README, a CV, LinkedIn or an
-interview must appear here **before** it is used. A claim is `unmeasured` until a committed
+Every measurable or comparative claim this project may put in README, docs or release notes
+must appear here **before** it is used. A claim is `unmeasured` until a committed
 report contains its number and reproduce command. Numbers are copied from the report, not typed
 from memory.
 
@@ -46,6 +46,6 @@ from memory.
 1. A report is complete and committed; it contains the metric, environment line, reproduce
    command and raw-data path.
 2. Update the row here: status → `measured`, link to the report file and metric name.
-3. The README/CV bullet may then state the number with a link to the report.
+3. The README or docs may then state the number with a link to the report.
 4. If a later re-run changes the number materially, update the report (re-run) and the row; never
    delete the old report silently.

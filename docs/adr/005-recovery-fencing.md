@@ -15,8 +15,8 @@ that an old attempt cannot write after a newer attempt owns the run. Heartbeats 
 signal, but a stale timestamp alone cannot stop the old process from writing a terminal state
 when it wakes up.
 
-The NVIDIA JD lists concurrency and recovery as review themes. "Kill worker mid-run, measure
-recovery" is an explicit target.
+A killed worker mid-run must recover in measured time with no duplicate owner and no false
+success.
 
 ## Options
 

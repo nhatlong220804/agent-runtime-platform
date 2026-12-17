@@ -11,19 +11,18 @@
 | Reports | [`reports/m1-verification.md`](../../reports/m1-verification.md) (complete) |
 | Effort | 5-8 focused sessions; slice order is fixed |
 
-## 1. Why this slice, and where it sits in the JD
+## 1. Why this slice
 
-JD line: *"Backend fundamentals: REST APIs, a relational database such as PostgreSQL, and
-concurrency."* Intern project C: *"a run status view that shows which agent runs are blocked,
-failed or healthy, … backed by an API and automated tests."* M1 is the durable data model and
-lifecycle everything else reads from.
+M1 is the durable data model and lifecycle everything else reads from: a REST API, a relational
+database of runs and events, and concurrency between API and workers.
 
 Queueing a string and printing `done` proves nothing about an agent platform. The foundation is
 a durable lifecycle: repeated submission does not duplicate work, a worker can recover state,
 retry follows explicit policy, cancellation is visible, and run history survives processes.
 
-Every milestone must contain all four layers of the "intern-plus-one" bar in
-`NVIDIA_ENGINEERING_BAR.md`: core behaviour, correctness tests, operations, and measurement.
+Every milestone must contain all four layers of the engineering bar in
+[`ENGINEERING_BAR.md`](../ENGINEERING_BAR.md): core behaviour, correctness tests, operations and
+measurement.
 
 ## 2. Scope
 
@@ -145,7 +144,7 @@ plus a real event-history sample; known limitations (fake runner, no sandbox, no
 recovery not load-tested); four required sections — Measured / Worse than expected / Decision /
 Next.
 
-## 9. NVIDIA reviewer lens
+## 9. Review lens
 
 | They will check | Passing looks like | What fails review |
 |---|---|---|
@@ -158,7 +157,7 @@ Next.
 | Contract hygiene | stable error codes; bounded pagination; no unbounded list endpoints | 500s for expected errors; open-ended `LIMIT` |
 | Docs ↔ code | design contract matches routes and statuses; Spec vs reality filled | design says one thing, tests assert another |
 
-**Design-review questions the intern should answer before coding:** why is PostgreSQL the
+**Design-review questions to answer before implementation:** why is PostgreSQL the
 source of truth rather than Redis; what exactly is inside the fingerprint; which timeout applies to
 an inert runner versus a blocking subprocess later; what does `row_version` prevent that a status
 check alone does not; which crash scenarios remain untested until M3.
@@ -173,15 +172,13 @@ check alone does not; which crash scenarios remain untested until M3.
 | SQLite behaviour confused with PostgreSQL | integration suite mandatory before gate | concurrency test only runs on SQLite |
 | Over-engineering the state machine | only M1 statuses; `blocked` reserved | extra statuses with no transition |
 
-## 11. Interview prompts (answer out loud, 60-90 s each)
+## 11. Design review questions
 
 1. Why keep run state in PostgreSQL if Redis already stores queued jobs?
 2. What exactly does an idempotency key cover?
 3. Which timeout applies to an inert runner versus a real blocking subprocess later?
 4. What does a version number prevent that a status check alone does not?
 5. Which crash scenarios remain untested until M3?
-
-Hint coverage lives in [`docs/INTERVIEW_PREP.md`](../INTERVIEW_PREP.md) §M1.
 
 ## 12. Hand-off to M2
 

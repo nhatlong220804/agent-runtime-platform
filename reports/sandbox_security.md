@@ -78,7 +78,7 @@ On wall-clock expiry the runner sends `SIGTERM` to the container, polls `docker 
 
 Module: `src/agent_platform/workspace/manifest.py` (`Manifest`, `ManifestEntry`,
 `ManifestStats`, `ManifestError`, `build_manifest`). Unit tests:
-`tests/unit/test_workspace_manifest.py` — local run: **33 passed, 1 skipped** (real-symlink builder
+`tests/unit/test_workspace_manifest.py` — local run: **34 passed, 1 skipped** (real-symlink builder
 test skipped on this Windows user because symlink creation is not permitted; CI Linux runs it).
 
 | Property | Test | Observed | Pass? |

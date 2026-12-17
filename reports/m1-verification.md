@@ -121,8 +121,8 @@ Lifecycle: `queued -> running -> succeeded | failed | timed_out | cancelled`, pl
    record `reports/m2-environment.md` before any benchmark work. (M2 needs a real container runtime.)
 2. M2-T02..T05: `SandboxRunner`, isolation controls, exit/timeout/OOM mapping.
 3. M2-T06..T12: manifest/blob store, correctness tests, benchmark harness + profile report.
-4. Keep the NVIDIA Summer 2027 eligibility question (risk register R-10) resolved before investing
-   in later milestones; the project remains valid as a junior backend / AI-platform portfolio.
+4. Keep benchmark claims scoped to the recorded hardware; no speedup is claimed until
+   `reports/snapshot_benchmark.md` is complete.
 
 ## 5. Limitations
 

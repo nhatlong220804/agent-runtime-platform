@@ -1,13 +1,12 @@
-# NVIDIA Reviewer Rubric
+# Review Rubric
 
-How this repository will be scored by an NVIDIA engineer reviewing it as a portfolio project or
-an interview work sample. It is also the self-review sheet before every milestone gate: score
-honestly, fix the lowest dimension first.
+How changes and milestones are reviewed in this repository. It is also the self-review sheet
+before every milestone gate: score honestly from artifacts only, fix the lowest dimension first.
 
-This rubric extends `NVIDIA_ENGINEERING_BAR.md` (JD-to-proof matrix, intern-plus-one rule) with
-an explicit scale and rejection reasons.
+This rubric extends [`ENGINEERING_BAR.md`](ENGINEERING_BAR.md) with an explicit scale and
+rejection reasons.
 
-## Scale (0-4)
+## Scale (0–4)
 
 | Score | Meaning |
 |---|---|
@@ -17,11 +16,11 @@ an explicit scale and rejection reasons.
 | 3 | correct on normal, boundary and failure cases; measured; docs match reality |
 | 4 | 3 + a reviewer can rerun, find the trade-off and the limitation, and defend it without the author |
 
-A milestone gate requires **every dimension >= 2**, and core dimensions (C1, C3, C6, C9) >= 3.
+A milestone gate requires **every dimension >= 2**, and core dimensions (D1, D3, D4, D9) >= 3.
 
 ## Dimensions
 
-| ID | Dimension | What an NVIDIA reviewer looks for | What loses points |
+| ID | Dimension | What a reviewer looks for | What loses points |
 |---|---|---|---|
 | D1 | Problem framing & scope discipline | problem stated in one paragraph; non-goals explicit; later ideas recorded not coded | scope creep; a feature with no metric; buzzword architecture |
 | D2 | Design & contracts | exact interfaces/data contracts; options with rejected alternatives; failure table; spec-vs-reality | hand-wavy boxes; no failure modes; "we will handle errors" |
@@ -32,16 +31,18 @@ A milestone gate requires **every dimension >= 2**, and core dimensions (C1, C3,
 | D7 | Performance measurement | baseline named; hardware/cache recorded; profile justifies optimisation; where it loses reported | timings without environment; intuition-driven optimisation; mixing machines |
 | D8 | Operations & delivery | runbook commands exercised; rollback drilled; clean start timed; SLO from measured values | rollback written but never run; aspirational SLO numbers; "works on my machine" |
 | D9 | Docs & claims honesty | README claims link to reports; Spec-vs-reality filled; limitations prominent, no `production-ready` | a number with no report; omitted known failure; docs drift from behavior |
-| D10 | Ownership & communication | small commits, PR descriptions with measured/what-broke/next; questions asked early; clean code | one giant commit; ignoring failing test; asking after burning a day |
+| D10 | Ownership & communication | small commits, PR descriptions with measured/what-broke/next; clean code | one giant commit; ignoring failing tests; unexplained shortcuts |
 
-## Current self-score (2026-12-17, docs phase, no code)
+## Current self-score (2026-12-17, M1 complete; M2-T01..T06 done)
 
 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 | D10 |
-|---|---|---|---|---|---|---|---|---|
-| 3 | 3 | 1 | 0 | 1 | 1 | 1 | 0 | 2 | 1 |
+|---|---|---|---|---|---|---|---|---|---|
+| 3 | 3 | 3 | 3 | 3 | 1 | 1 | 1 | 3 | 3 |
 
-Read this honestly: **documentation is strong; nothing else exists yet.** Scores move only with
-evidence in `reports/`.
+M1 gives evidence for guarded concurrency, idempotency, real PostgreSQL/Redis integration and
+compose smoke; M2-T03/T04/T06 give evidence for sandbox isolation, bounded output and manifest
+safety. D6 (observability) waits for M3; D7 (performance measurement) waits for the M2 benchmark
+report; D8 (operations) waits for M6. Scores move only with evidence in `reports/`.
 
 ## Gate expectations by milestone
 
@@ -54,7 +55,7 @@ evidence in `reports/`.
 | M5 | D4, D9, D10 | D1, D2, D3, D5 | average-only diff; missing run as zero-cost success; p-value from tiny N; console holds secrets; e2e flaky |
 | M6 | D8, D9, D5 | all others | rollback not exercised; "production-ready"; SLO aspirational; clean start hidden manual step; threat accepted without reason |
 
-## Recurring reviewer questions (the short list)
+## Recurring review questions (the short list)
 
 1. Where is the authoritative run state when Redis restarts?
 2. What happens when two clients submit the same idempotency key concurrently?

@@ -12,16 +12,13 @@
 | Documents | [`SLO.md`](../SLO.md), [runbook](../RUNBOOK.md), [threat model](../THREAT_MODEL.md), ADR/design updates |
 | Effort | 4-7 focused sessions; release checklist gates the tag |
 
-## 1. Why this slice, and which JD project it maps to
+## 1. Why this slice
 
-The JD describes shipping to real teams "through a weekly release cycle" and owning a project
-"from design through a production release". Production-quality contribution means tested code,
-reviewable decisions, useful documentation and a release another team can consume. M6 proves
-weekly-release readiness rather than adding another feature or claiming a local sample is
-production infrastructure.
-
-M6 does **not** claim to be an NVIDIA-scale production service. It claims to be demonstrably
-operable, reproducible and honest about its limits.
+Production-quality delivery means tested code, reviewable decisions, useful documentation and a
+release another team can consume. M6 proves weekly-release readiness rather than adding another
+feature or claiming a local sample is production infrastructure. It does **not** claim to be a
+large-scale production service; it claims to be demonstrably operable, reproducible and honest
+about its limits.
 
 ## 2. Scope
 
@@ -130,14 +127,14 @@ Quickstart + clean-start log; deployment architecture; test/verification matrix;
 rollback evidence; demo link; complete reports; a concise engineering write-up centred on
 snapshot optimisation, crash recovery and MCP policy.
 
-## 9. NVIDIA reviewer lens
+## 9. Review lens
 
 | They will check | Passing looks like | What fails review |
 |---|---|---|
 | Clean start honesty | fresh env, timed, exact commands; failures documented | "works on my machine"; hidden manual step |
 | Release discipline | tag + release notes + verification matrix; known gaps stated | v1.0.0 tag with "in progress" reports hidden |
 | Rollback actually exercised | timestamped drill with before/after state | rollback steps written but never run |
-| SLO sanity | targets derived from measured reports or labelled unmeasured | aspirational numbers copied from JD/blog |
+| SLO sanity | targets derived from measured reports or labelled unmeasured | numbers copied from blog posts or unrelated projects |
 | Threat model | every trust boundary, privilege, secret flow has status + evidence | "validated inputs" as a complete security story |
 | Limitations | README names what is not production-safe | "production-ready" anywhere without evidence |
 | CI design | fast PR gates separate from heavy nightly; no flaky absolute perf gates | everything in one slow job; public-runner p95 gate |
@@ -159,7 +156,7 @@ changed most after measurement.
 | "production-ready" language slips into README | limitations section; release notes say `not production-ready` | README uses "production-ready" |
 | Design docs drift from behaviour | Spec vs reality in every design; release review cross-check | design says X, test asserts Y |
 
-## 11. Interview prompts
+## 11. Design review questions
 
 1. What stops a clean setup on a new machine today?
 2. Which migration could prevent rollback and how will you detect it?
@@ -167,9 +164,7 @@ changed most after measurement.
 4. What remains unsuitable for real production and why?
 5. Which design decision changed most after measurement?
 
-Outlines in [`docs/INTERVIEW_PREP.md`](../INTERVIEW_PREP.md) §M6.
-
-## 12. Definition of Done for the portfolio
+## 12. Definition of Done for the release
 
 - [ ] `docker compose up` or K8s runs from a clean repo; demo runs a real agent through the platform.
 - [ ] Snapshot/restore benchmark + profile report with numbers.

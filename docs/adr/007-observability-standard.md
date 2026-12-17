@@ -9,8 +9,7 @@
 
 ## Context
 
-The JD lists metrics, tracing and logging tools as a way to stand out and the M3 milestone needs
-operators to diagnose queue wait, slow execution, retries and recovery. Logs alone cannot answer
+The M3 milestone needs operators to diagnose queue wait, slow execution, retries and recovery. Logs alone cannot answer
 "which stage of this run took how long" at 50 concurrent runs. Metrics with per-run labels would
 explode Prometheus memory. The platform needs a correlation scheme that survives the queue hop
 between API and worker (and resume jobs in M4).

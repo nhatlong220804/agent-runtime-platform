@@ -11,17 +11,11 @@
 | Reports | `reports/version_diff.md`, `reports/console_e2e.md` (not started) |
 | Effort | 6-9 focused sessions; run the two real versions on the golden set early |
 
-## 1. Why this slice, and which JD project it maps to
+## 1. Why this slice
 
-JD intern project B: *"a tool that lines up runs of two agent versions, compares outcomes,
-duration and cost-related signals, and highlights regressions, delivered as an API with a simple
-view in the web console."* JD intern project C (run status view with activity log) is the
-console's first view. JD "stand out" names **React and TypeScript** and "metrics, tracing or
-logging tools".
-
-M5 directly exceeds the suggested project. A meaningful diff lines up equivalent runs and
-compares outcomes, duration, cost-related signals and regressions; it does not subtract two
-averages and call every change an improvement.
+A meaningful diff lines up equivalent runs and compares outcomes, duration, cost-related
+signals and regressions; it does not subtract two averages and call every change an
+improvement. The console shows diff results and the run-status view with activity log.
 
 ## 2. Scope
 
@@ -131,7 +125,7 @@ explanation; console screenshot/GIF; Playwright output summary; limitation notes
 quality and statistics; the two-version definition and the expected direction stated before the
 run.
 
-## 9. NVIDIA reviewer lens
+## 9. Review lens
 
 | They will check | Passing looks like | What fails review |
 |---|---|---|
@@ -161,15 +155,13 @@ differ from failure; which regressions deserve an API warning versus a release-b
 | Bundle leaks secrets | runtime token; bundle scanned for secret patterns in test | token string in `dist/` |
 | Diff worker starvation | separate RQ queue name; bounded concurrency; queue wait reported | diffs wait behind long runs |
 
-## 11. Interview prompts
+## 11. Design review questions
 
 1. Why is a paired fixture comparison more informative than comparing two global averages?
 2. What invalidates a latency comparison between two versions?
 3. How do you handle a candidate that is cheaper because it answered fewer questions?
 4. Why must outcome unknown differ from failure?
 5. Which regressions deserve an API warning versus a release-blocking gate?
-
-Outlines in [`docs/INTERVIEW_PREP.md`](../INTERVIEW_PREP.md) §M5.
 
 ## 12. Hand-off to M6
 

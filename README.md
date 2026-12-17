@@ -1,227 +1,236 @@
 # Agent Runtime Platform
 
-A shared platform for running AI agents reliably: package an agent once, run it from an API, a
-cron schedule or a webhook, each run in its own isolated environment, with durable state, crash
-recovery, governed tool calls (MCP), budgets, observability and a version diff with a small web
-console.
+[![ci](https://github.com/nhatlong220804/agent-runtime-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/nhatlong220804/agent-runtime-platform/actions/workflows/ci.yml)
+![python](https://img.shields.io/badge/python-3.12%2B-3776AB)
+![license](https://img.shields.io/badge/license-MIT-green)
 
-Built as a portfolio project targeting the **NVIDIA Software Engineer Intern, AI Agent Platform
-(Summer 2027)** job description, and as a junior backend / AI-platform work sample.
+Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL state, Redis/RQ
+dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
+the roadmap — tool governance, observability, version diffing and a small web console.
 
-> **Status (2026-12-17): M1 complete and verified; M2 in progress (M2-T01..T06: environment,
-> sandbox contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL,
-> workspace manifest v1); blob store and M3–M6 not started.**
-> This repository currently contains the durable run foundation (M1): idempotent run creation
-> through a FastAPI control plane, PostgreSQL state, Redis/RQ dispatch and a deterministic worker
-> with an inert `EchoRunner`. Evidence: 80 unit/API tests, 12 PostgreSQL + Redis integration
-> tests, and a Docker Compose smoke run, all green in
-> [CI run 50032044745](https://github.com/nhatlong220804/agent-runtime-platform/actions/runs/50032044745)
-> — see [`reports/m1-verification.md`](reports/m1-verification.md). There is **no sandbox, no
-> real agent, no scheduler, no SSE/console yet**, and nothing here is production-ready.
-> Docker Desktop (WSL2) is installed on the dev machine: local Compose + smoke passed after the CI
-> run, and the environment is recorded in
-> [`reports/m2-environment.md`](reports/m2-environment.md). Truthful progress board:
-> [`docs/STATUS.md`](docs/STATUS.md).
+> Status: **M1 complete and verified; M2 in progress** (M2-T01..T06: environment record, sandbox
+> contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace
+> manifest v1). M3–M6 are not started. Every number below is measured and links to the report
+> that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
-## Why this project
+**Reviewer fast path:**
+[Architecture](docs/architecture.md) ·
+[Case study](docs/case_study.md) ·
+[Design docs](docs/design/001-runtime.md) ·
+[ADRs](docs/adr) ·
+[Reports index](reports/README.md) ·
+[Bug log](docs/bug_log.md) ·
+[Runbook](docs/RUNBOOK.md) ·
+[Changelog](CHANGELOG.md)
 
-Running an agent reliably is a platform problem, not a prompt problem: the same packaged agent
-must run on a schedule, on demand or from chat; every run must be isolated; state must survive a
-worker crash; tool calls must be governed; one version must be comparable with another. This is
-the problem described in the target JD ("AI agents are moving from demos to daily engineering
-work, and running them reliably and safely at scale is a hard systems problem").
+## What this demonstrates
 
-It also maps directly to the JD's intern projects:
+- **Durable run control plane, not a notebook**: FastAPI + PostgreSQL 16 + Redis 7/RQ, with a
+  state machine (`queued → running → succeeded / failed / timed_out / cancelled`, transient retry
+  back to `queued`) and guarded updates on `(status, row_version)`.
+- **Idempotency defined, not assumed**: `Idempotency-Key` scoped by `agent_name` plus a canonical
+  SHA-256 request fingerprint over agent name/version, input, timeout and attempts; 201 new, 200
+  identical replay without re-enqueue, 409 conflict; a concurrent-create test runs on real
+  PostgreSQL.
+- **A real sandbox boundary**: one Docker container per attempt as uid 10001 with `--cap-drop ALL`,
+  `no-new-privileges`, read-only rootfs, tmpfs `/work`, network `none`, pids/memory/CPU/wall
+  limits, no bind mounts and never the Docker socket — asserted from live `docker inspect`.
+- **Outcome mapping with one terminal writer**: exit 0 → `succeeded`; non-zero → failed
+  `sandbox_exit_nonzero`; timeout → `timed_out`; OOM → failed `sandbox_oom`; missing image → failed
+  `sandbox_image_missing`; daemon outage → transient retry. The worker keeps the single-terminal
+  invariant.
+- **Bounded output and timeouts**: stdout/stderr are drained and capped at `output_bytes` with
+  stored refs and truncation flags; wall-clock expiry sends SIGTERM, waits a grace period, then
+  SIGKILLs a trap-ignoring container.
+- **Spec-first evidence**: design docs, 10 ADRs with rejected alternatives, per-milestone plans,
+  a claims register that blocks unmeasured numbers, and reports that record what was worse than
+  expected and what remains unverified.
+- **Honest limitations**: the workspace blob store, snapshot benchmark, triggers, observability,
+  MCP gateway and console are designed but not built yet; nothing here is production-ready.
 
-| JD intern project | Milestone | Deliverable |
+## Results at a glance
+
+Measured on a Windows 11 host (Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2) and on
+GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.md`](reports/m1-verification.md),
+[`reports/m2-environment.md`](reports/m2-environment.md), [`reports/sandbox_security.md`](reports/sandbox_security.md).
+
+| Area | Measured | Evidence |
 |---|---|---|
-| Speed up how agents save and restore their working files (profile, benchmark on tens of thousands of files) | M2 | Content-addressed workspace snapshot/restore + measured benchmark vs copy/tar; profiling evidence |
-| Compare runs of two agent versions (outcomes, duration, cost, regressions) — API + console view | M5 | Diff job + paired fixture comparison + React/TypeScript console |
-| Run status view (blocked / failed / healthy) with activity log — API + tests | M3 + M5 | Event stream + SSE + run timeline in console |
+| M1 unit + API tests | **80 passed** (0 failed, 0 skipped); `ruff check` clean | [`reports/m1-verification.md`](reports/m1-verification.md) |
+| M1 PostgreSQL + Redis integration | **12 passed** against `postgres:16` + `redis:7` service containers | CI `integration` job; [`reports/m1-verification.md`](reports/m1-verification.md) |
+| M1 compose smoke | migrate → `/health/ready` → create 201 → replay 200 → real RQ worker completes → ordered events ending `run.succeeded` | CI `compose-smoke` + local run in [`reports/m1-verification.md`](reports/m1-verification.md) §1a |
+| M2 sandbox Docker integration | **17 passed** (fact mapping, `docker inspect` isolation controls, bounded output, SIGTERM/grace/SIGKILL) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
+| M2 workspace manifest v1 | **34 passed**, 1 skipped locally (Windows symlink permission; CI Linux runs it); canonical JSON determinism, path/symlink rules, schema rejection | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
+| Non-integration test suite | **148 collected** (147 passed, 1 skipped locally) | `pytest -m "not integration"` |
+| Snapshot/restore benchmark | not measured yet — no speedup claim | M2-T09..T12 remaining |
 
-## What M1 implements
+## Architecture
 
-| Capability | Where | Verified by |
-|---|---|---|
-| Run lifecycle state machine (`queued → running → succeeded / failed / timed_out / cancelled`, transient retry back to `queued`; `blocked` reserved for M4) with `InvalidTransition` on illegal moves and immutable terminal states | `src/agent_platform/domain/` | `tests/unit/test_domain.py` |
-| Idempotent create: `Idempotency-Key` 8–128 chars scoped by `agent_name`, canonical SHA-256 request fingerprint → 201 new / 200 identical replay (never re-enqueued) / 409 conflict | `service/runs.py`, `db/repository.py`, `api/app.py` | `tests/unit/test_service.py`, `tests/api/test_api.py`, `tests/integration/test_postgres_repository.py` |
-| PostgreSQL 16 schema via SQLAlchemy 2 + Alembic (`runs`, `run_events`, unique constraints, indexes); guarded updates on `status` + `row_version` + optional conditions; stale writes affect zero rows | `db/`, `migrations/` | `tests/integration/test_postgres_repository.py`, `tests/unit/test_memory_repository.py` |
-| FastAPI API: `POST /runs`, `GET /runs` (status/agent filters, pagination), `GET /runs/{id}`, `GET /runs/{id}/events` (ordered by `seq`), `POST /runs/{id}/cancel`, `GET /health/live`, `GET /health/ready` (503 if DB or queue down) | `src/agent_platform/api/` | `tests/api/test_api.py` |
-| Redis 7 + RQ dispatch adapter (run UUIDs only; PostgreSQL stays authoritative); queue failure after commit returns 503 `queue_unavailable` while leaving a durable `queued` run | `service/queue.py`, `worker/jobs.py` | `tests/api/test_api.py`, `tests/integration/test_redis_rq.py` |
-| Worker: claim, heartbeat, deadline/timeout, cancellation checks, deterministic backoff retry, exhaustion → terminal failure once, `EchoRunner` (inert input only) | `src/agent_platform/worker/` | `tests/unit/test_worker.py`, `tests/integration/test_redis_rq.py` |
-| Stale-running recovery primitive (requeue with backoff, fail after final attempt, honour pending cancel) — **no attempt-token fencing yet** (M3) | `service/runs.py`, `worker/__main__.py` | `tests/unit/test_service.py`, `tests/integration/test_postgres_repository.py` |
-| Packaging: Dockerfile (non-root uid 10001), Compose stack (`postgres:16-alpine`, `redis:7-alpine`, migrate job, api, worker), `scripts/smoke.py`, `task.ps1`, GitHub Actions CI (`lint-test`, `integration`, `compose-smoke`) | `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` | CI run 50032044745 |
-
-### M1 API at a glance
-
-```text
-POST /runs                      headers: Idempotency-Key: 8..128 chars
-  body: {"agent_name":"echo","agent_version":"0.1.0","input":{"message":"hello"},"timeout_seconds":30,"max_attempts":3}
-  201 new | 200 identical replay | 409 idempotency_conflict | 422 validation | 503 queue_unavailable
-GET  /runs?status=&agent_name=&limit=20&offset=0   -> {items, limit, offset, count}
-GET  /runs/{uuid}                                   -> run resource or 404 run_not_found
-GET  /runs/{uuid}/events?limit=20&offset=0          -> ordered by seq ascending
-POST /runs/{uuid}/cancel                            -> queued: cancelled | running: cancel_requested=true | terminal: 409
-GET  /health/live                                   -> {"status":"ok"}
-GET  /health/ready                                  -> dependency status; 503 when not ready
+```mermaid
+flowchart LR
+  Client[API client] --> API[FastAPI control plane]
+  API --> PG[(PostgreSQL 16<br/>runs + run_events)]
+  API --> Q[[Redis 7 + RQ<br/>run ids only]]
+  Q --> Worker[Worker<br/>claim · heartbeat · retry]
+  Worker --> PG
+  Worker --> Sandbox[Docker sandbox<br/>one container per attempt]
+  Sandbox --> Store[(Store<br/>bounded output refs · manifest v1)]
+  subgraph planned [Designed, not built yet]
+    Triggers[Triggers<br/>cron · webhook · chat]
+    Obs[Observability<br/>OTel · Prometheus · JSON logs]
+    GW[MCP tool gateway<br/>policy · approvals · budgets]
+    Console[React console<br/>run view · version diff]
+  end
+  Triggers -.-> API
+  API -.-> Obs
+  Worker -.-> GW
+  Console -.-> API
 ```
 
-`EchoRunner` input: `message` (required, ≤ 2000 chars), optional `work_seconds` (0–30) and
-`fail_times` (0–10) to exercise timeout/retry behaviour deterministically. Domain errors use
-`{"error": {"code", "message"}}`; FastAPI request-validation 422s use its default `{"detail": [...]}`.
+Solid boxes are implemented and tested today; dashed boxes are designed in
+[`docs/design/`](docs/design) and tracked in [`ROADMAP.md`](ROADMAP.md). More detail:
+[`docs/architecture.md`](docs/architecture.md).
 
-## Quick start
+Key decisions (see [ADRs](docs/adr)): PostgreSQL is the authoritative run state and Redis/RQ only
+carries run ids; every transition is a guarded update so a stale writer affects zero rows; the
+sandbox returns facts and only the worker writes terminal state; Docker socket access is a
+privileged boundary held only by the worker.
 
-Prerequisites: Python 3.12 (local tests need no database, Redis or Docker). On Windows use
-`.\task.ps1 <task>` (no `make` required); the same commands work cross-platform with the module
-invocations shown in parentheses.
+## Quickstart
+
+Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Docker.
 
 ```powershell
-# 1. Local setup + verification (in-memory adapters, no services)
+# Local setup + verification (in-memory adapters, fake clock/queue)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
-.\task.ps1 lint           # ruff check src tests scripts          (python -m ruff check ...)
-.\task.ps1 test           # 80 unit/API tests, 12 integration deselected (pytest -m "not integration")
+.\task.ps1 lint           # ruff check src tests scripts
+.\task.ps1 test           # 148 non-integration tests
 
-# 2. Full stack (requires Docker with Compose v2)
+# Full stack (Docker + Compose v2)
 docker compose up -d --build
 curl http://localhost:8000/health/ready
-python scripts/smoke.py   # POST run -> replay -> wait for worker -> assert succeeded + ordered events
+python scripts/smoke.py   # create -> replay -> wait for worker -> assert succeeded + ordered events
 
-# 3. Integration tests against real services (as CI does)
-#    DATABASE_URL=postgresql+psycopg://...  REDIS_URL=redis://...
+# Integration suites against real services
+#   DATABASE_URL=postgresql+psycopg://agent:agent@localhost:5432/agent_platform
+#   REDIS_URL=redis://localhost:6379/0
 alembic upgrade head
-pytest -m integration     # 12 tests: PostgreSQL repository/races + Redis/RQ worker flow
+pytest -m integration     # PostgreSQL/Redis + Docker sandbox tests
 ```
 
-Environment variables are documented in [`.env.example`](.env.example) (database/redis URLs, page
-sizes, default timeout/attempts, retry base/cap, stale threshold, input max bytes, worker id,
-runner). Local tests use `FakeClock`, a fake queue and an in-memory repository lock. Docker Desktop
-4.103.0 (WSL2, Engine 29.10.2, Compose v5.8.1) is installed on the author's Windows 11 machine;
-`docker compose up -d --build` + `python scripts/smoke.py` passed both in CI and locally. Compose
-publishes only port 8000 (API); PostgreSQL/Redis are internal to the compose network. Host and
-container limits: [`reports/m2-environment.md`](reports/m2-environment.md).
+Cross-platform equivalents: `python -m ruff check src tests scripts`, `pytest -m "not
+integration"`, `pytest -m integration`. Environment variables are documented in
+[`.env.example`](.env.example) (database/Redis URLs, page sizes, timeout/attempt defaults, retry
+base/cap, stale threshold, input max bytes, worker id, runner, `STORE_DIR`). Compose publishes only
+port 8000; PostgreSQL and Redis are internal to the compose network. Host and container limits:
+[`reports/m2-environment.md`](reports/m2-environment.md).
 
-## Architecture (target)
+The test sandbox needs a running Docker daemon and the `python:3.12-slim` image (pulled if
+missing). Compatibility: Python 3.12+, Linux/Windows with Docker, PostgreSQL 16, Redis 7.
 
-```text
-Client/API/Webhook/Cron/Chat
-            │
-      Control Plane — FastAPI + PostgreSQL + Redis queue
-      (runs, events, agent_versions, tools, artifacts, approvals)
-            │
-      Worker + Scheduler + Reaper
-      queued → running → blocked → failed / succeeded / cancelled
-      retry/backoff · idempotency · cancel · timeout · crash recovery (attempt-token fencing)
-            │
-      Sandbox Runner — Docker container per run
-      non-root · resource limits · read-only rootfs · temp workspace · network none · egress policy (M4)
-            │
-      Workspace Store — content-addressed
-      snapshot/restore: manifest + dedup + parallel streaming + packing (measured)
-            │
-      Agent + MCP Tool Gateway + Model Gateway
-      schema validation · allowlist · approval gate · timeout · token/cost budget · audit log
-            │
-      Observability — OpenTelemetry trace per attempt · Prometheus metrics · JSON logs · SSE
-            │
-      React/TypeScript Console — run status · activity log · version diff · regressions
-```
+## API
 
-Shipped so far: the control plane (FastAPI + PostgreSQL), Redis/RQ dispatch, the worker with the
-inert `EchoRunner`, and the recovery primitive. Everything from the Sandbox Runner down is
-designed but not built yet (M2–M6).
-
-Key decisions (see ADRs): PostgreSQL is the authoritative run state and Redis/RQ only carries run
-ids; every attempt will be fenced by an attempt token (M3); a content-addressed workspace store
-backs snapshot/restore; every tool call goes through one gateway with deterministic, deny-by-default
-policy and attempt-bound one-time approvals; the console is a static read-only client.
-
-## Milestones
-
-| Milestone | Objective | Status |
-|---|---|---|
-| [M1 Foundation](docs/milestones/M1-foundation.md) | Durable, idempotent runs through API → PostgreSQL → Redis → worker | **complete** — gate passed, [`reports/m1-verification.md`](reports/m1-verification.md) |
-| [M2 Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution + measured content-addressed snapshot/restore | **in progress** — M2-T01..T06 done: environment, `SandboxRunner` + Docker runner + worker mapping, isolation controls, bounded output, SIGTERM→grace→SIGKILL, manifest v1 ([`reports/sandbox_security.md`](reports/sandbox_security.md)); blob store and benchmark next |
-| [M3 Triggers + observability + recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics, crash recovery | not started |
-| [M4 MCP gateway + policy + budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed MCP tools, approvals, token/cost budgets, audit | not started |
-| [M5 Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired version comparison API + React/TypeScript console | not started |
-| [M6 Delivery + operations](docs/milestones/M6-production-delivery.md) | Reproducible deploy, SLO, runbook, rollback drill, release evidence | not started |
-
-## Documentation
-
-Full map: [`docs/README.md`](docs/README.md).
-
-| Start with | What it gives you |
+| Endpoint | Purpose |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | Strategy, architecture, milestones, targets |
-| [`docs/PROJECT_CHARTER.md`](docs/PROJECT_CHARTER.md) | Problem, goals, non-goals, measurable completion bar |
-| [`docs/NVIDIA_ENGINEERING_BAR.md`](docs/NVIDIA_ENGINEERING_BAR.md) + [`docs/REVIEW_RUBRIC.md`](docs/REVIEW_RUBRIC.md) | JD-to-proof matrix, intern-plus-one rule, reviewer scoring rubric |
-| [`docs/CONSTRAINTS.md`](docs/CONSTRAINTS.md) | Binding engineering defaults and local-environment reality |
-| [`docs/STATUS.md`](docs/STATUS.md) + [`docs/TASK_BOARD.md`](docs/TASK_BOARD.md) | Truthful progress + every task M1-T01 … M6-T13 |
-| [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | Session loop, commit/PR rules, definition of ready/done, when to stop and ask |
-| Designs [`001`](docs/design/001-runtime.md) … [`006`](docs/design/006-production-delivery.md) | Spec-first contracts, data models, failure modes, Spec vs reality |
-| ADRs [`docs/adr/`](docs/adr/) | Decisions with alternatives, consequences, revisit triggers |
-| [`docs/RISK_REGISTER.md`](docs/RISK_REGISTER.md), [`CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md), [`ENVIRONMENT_MATRIX.md`](docs/ENVIRONMENT_MATRIX.md) | What can go wrong; which number may be claimed; what is verified where |
-| [`docs/INTERVIEW_PREP.md`](docs/INTERVIEW_PREP.md) | Interview prompts with answer outlines per milestone |
-| [`reports/README.md`](reports/README.md) | Evidence index — `m1-verification.md` and `m2-environment.md` complete, others `not started` |
+| `POST /runs` | Create a run; requires `Idempotency-Key` (8–128 chars). 201 new / 200 identical replay / 409 `idempotency_conflict` / 422 validation / 503 `queue_unavailable` |
+| `GET /runs?status=&agent_name=&limit=&offset=` | Filtered, newest-first list `{items, limit, offset, count}` |
+| `GET /runs/{uuid}` | Run resource or 404 `run_not_found` |
+| `GET /runs/{uuid}/events?limit=&offset=` | Event history ordered by `seq` ascending |
+| `POST /runs/{uuid}/cancel` | Queued → `cancelled`; running → `cancel_requested=true`; terminal → 409 `invalid_transition` |
+| `GET /health/live` | `{"status":"ok"}` |
+| `GET /health/ready` | Database + queue status; 503 when not ready |
 
-## Repository layout
+Domain errors use `{"error": {"code", "message"}}`; FastAPI request-validation 422s use its
+default `{"detail": [...]}`. The inert `EchoRunner` takes `message` (required, ≤ 2000 chars) and
+optional `work_seconds` (0–30) / `fail_times` (0–10); sandbox runs take `image` and `command`.
+Request/response contracts, failure modes and the Spec vs reality table live in
+[`docs/design/001-runtime.md`](docs/design/001-runtime.md) and
+[`docs/design/002-sandbox-workspace.md`](docs/design/002-sandbox-workspace.md).
 
-```text
-README.md                 this file
-ROADMAP.md                strategy, architecture, milestones, targets
-CHANGELOG.md
-docs/                     charter, constraints, designs, ADRs, milestones, working docs, templates
-  design/                 000 template + 001-runtime … 006-production-delivery
-  adr/                    000 template + 001 (accepted) … 010 (proposed)
-  milestones/             M1-foundation … M6-production-delivery
-reports/                  evidence index + m1-verification.md, m2-environment.md (measured); other reports placeholders
-src/agent_platform/       M1 control plane
-  domain/                 status machine, errors, clock, retry math, fingerprint, models
-  db/                     SQLAlchemy models, PostgreSQL repository, in-memory adapter
-  service/                RunService lifecycle + RQ queue adapter
-  api/                    FastAPI app factory + schemas
-  worker/                 Worker lifecycle, EchoRunner, RQ job entrypoint + worker module
-migrations/               Alembic env + 0001_initial (runs, run_events)
-tests/                    unit/, api/, integration/ (marker: integration)
-scripts/smoke.py          compose smoke check (health, create, replay, worker completion, events)
-Dockerfile                python:3.12-slim, non-root uid 10001
-docker-compose.yml        postgres:16-alpine + redis:7-alpine + migrate + api + worker
-alembic.ini, pyproject.toml, task.ps1, .env.example
-.github/                  PR template + ci.yml (lint-test, integration, compose-smoke)
+## Verification and evidence
+
+```powershell
+.\task.ps1 lint                  # ruff
+.\task.ps1 test                  # unit + API (in-memory repository, fake clock/queue)
+.\task.ps1 test-integration      # needs DATABASE_URL, REDIS_URL, Docker daemon
+.\task.ps1 smoke                 # needs a running compose stack
 ```
 
-## How evidence works here
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 148
+non-integration tests), `integration` (`alembic upgrade head` + 29 tests against PostgreSQL 16 and
+Redis 7 service containers, including the Docker sandbox suites) and `compose-smoke` (build the
+stack, wait for readiness, run `scripts/smoke.py`). Reports follow a fixed structure — Measured /
+Worse than expected / Decision / Next — and [`reports/README.md`](reports/README.md) is the index.
+Numbers may only appear in the README after they are in a committed report
+([`docs/CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md)).
 
-- Every milestone has an acceptance gate, a test matrix, a report with measured numbers, and a
-  "NVIDIA reviewer lens" section describing what would be rejected.
-- A number may appear in README/a CV/interview only after it is in a committed report
-  ([`docs/CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md)). Until then it is `unmeasured`.
-- Design docs and ADRs carry a **Spec vs reality** section filled after implementation; history is
-  not rewritten to look tidy.
-- Status changes only with evidence ([`docs/WORKFLOW.md`](docs/WORKFLOW.md) §Definition of Done).
+## Design docs and ADRs
 
-## Known limitations (current)
+This repository is written spec-first; implementation is measured against the spec and the
+differences are recorded in each design's **Spec vs reality** section.
 
-- **`EchoRunner` is inert.** It echoes input and can simulate work/failures; it runs no LLM, no
-  untrusted code and has no sandbox (M2).
-- **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and `attempt`;
-  stale-running recovery is a requeue/fail primitive with no crash/chaos measurement yet (M3).
-- **No scheduler, webhook/chat triggers, SSE, OpenTelemetry/Prometheus, MCP gateway, budgets,
-  version diff or console** (M3–M5).
-- **No API authentication** in M1 — it assumes a single trusted caller; policy/auth arrive with
-  the gateway and M6 review.
-- **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued` run;
-  there is no automatic outbox reconciliation yet.
-- **Sandbox is mid-M2** — `DockerSandboxRunner` runs a per-attempt container with isolation
-  controls (uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs `/work`, network
-  none, pids/mem/cpu/wall limits), bounded stdout/stderr capture with truncation flags,
-  SIGTERM→grace→SIGKILL timeout, and maps exit/timeout/OOM/image-missing; workspace manifest v1
-  is implemented, but the content-addressed blob store, snapshot/restore benchmark and
-  `RUNNER=sandbox` wiring are not done yet (M2-T07..T13).
+- Designs: [001 runtime](docs/design/001-runtime.md) · [002 sandbox + workspace](docs/design/002-sandbox-workspace.md) ·
+  [003 triggers/observability/recovery](docs/design/003-scheduler-observability-recovery.md) ·
+  [004 MCP gateway/policy](docs/design/004-mcp-gateway-policy.md) ·
+  [005 version diff + console](docs/design/005-version-diff-console.md) ·
+  [006 delivery](docs/design/006-production-delivery.md).
+- ADRs: [001 foundation stack](docs/adr/001-foundation-stack.md) (accepted) and
+  [002](docs/adr/002-content-addressed-workspace.md) … [010](docs/adr/010-deployment-and-ci.md)
+  (proposed) covering workspace store, sandbox isolation, triggers, recovery fencing,
+  policy/approval, observability, diff semantics, console stack and deployment/CI.
+- Supporting docs: [architecture](docs/architecture.md) · [case study](docs/case_study.md) ·
+  [bug log](docs/bug_log.md) · [project charter](docs/PROJECT_CHARTER.md) ·
+  [engineering bar](docs/ENGINEERING_BAR.md) · [review rubric](docs/REVIEW_RUBRIC.md) ·
+  [test strategy](docs/TEST_STRATEGY.md) · [threat model](docs/THREAT_MODEL.md) ·
+  [security baseline](docs/SECURITY_BASELINE.md) · [runbook](docs/RUNBOOK.md) ·
+  [SLO](docs/SLO.md) · [glossary](docs/GLOSSARY.md) · [docs map](docs/README.md).
+
+## Repository map
+
+```text
+src/agent_platform/
+  domain/       state machine, errors, clock, retry math, fingerprint, models
+  db/           SQLAlchemy models, PostgreSQL repository, in-memory adapter
+  service/      RunService lifecycle + RQ queue adapter
+  api/          FastAPI app factory + schemas
+  worker/       Worker lifecycle, EchoRunner, SandboxTaskRunner adapter, RQ job entrypoint
+  sandbox/      contracts (Limits/SandboxSpec/SandboxResult), Docker runner, bounded output store
+  workspace/    workspace manifest schema v1 (blob store and snapshot/restore next)
+migrations/     Alembic env + 0001_initial (runs, run_events)
+tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox)
+scripts/        smoke.py (compose smoke check)
+docs/           designs, ADRs, milestones, working docs, threat model, runbook
+reports/        measured reports + evidence index (m1-verification, m2-environment, sandbox_security)
+Dockerfile      python:3.12-slim, non-root uid 10001
+docker-compose.yml  postgres:16-alpine + redis:7-alpine + migrate + api + worker
+alembic.ini, pyproject.toml, task.ps1, .env.example, SECURITY.md, CONTRIBUTING.md
+.github/        PR template + ci.yml (lint-test, integration, compose-smoke)
+```
+
+## Limitations and next steps
+
+- **M2 is in progress.** The sandbox runs containers with isolation controls and maps outcomes,
+  and manifest v1 is deterministic and validated; the content-addressed blob store (M2-T07),
+  restore path/traversal fixtures (M2-T08), snapshot/restore optimization + benchmark + profiling
+  (M2-T09..T12) and `RUNNER=sandbox` worker wiring (M2-T13) are not done. No performance claim
+  exists yet.
+- **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
+  the Docker sandbox runner.
+- **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and
+  `attempt`; stale-running recovery is a requeue/fail primitive without crash/chaos measurement
+  (M3).
+- **No triggers, SSE, OpenTelemetry/Prometheus, MCP gateway, budgets, version diff or console**
+  (M3–M5). No API authentication yet — the control plane assumes a single trusted caller.
+- **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
+  run; there is no automatic outbox reconciliation yet.
 - Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
-  performance beyond what a report measured. Remaining limitations will be tracked in
-  `reports/release_review.md`.
+  performance beyond what a committed report measured.
+
+## Contributing
+
+Local setup, test layers, commit style and review expectations are in
+[`CONTRIBUTING.md`](CONTRIBUTING.md). Security reports and the current trust model are in
+[`SECURITY.md`](SECURITY.md).
 
 ## License
 

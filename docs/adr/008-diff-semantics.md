@@ -11,9 +11,9 @@
 
 M5 compares two versions of an agent. A naive approach (subtract two global averages) hides
 per-case flips, lets a cheaper-but-worse candidate look better, treats missing runs as zero and
-overclaims significance on small samples. The NVIDIA intern project asks for a tool that lines
-up runs of two versions, compares outcomes, duration and cost signals, and highlights
-regressions, with a simple view in the console.
+overclaims significance on small samples. The diff tool lines up runs of two versions, compares
+outcomes, duration and cost signals, and highlights regressions, with a simple view in the
+console.
 
 ## Options
 

@@ -54,9 +54,9 @@ A report with no measurements yet is labeled `in progress`, not passed.
 | Version comparison | persisted diff and golden-set provenance |
 | Deployment/rollback | clean-start log, runbook, rollback drill |
 
-## Hiring proof checklist
+## Evidence checklist
 
-Before adding a project bullet to a CV:
+Before adding a claim to the README:
 
 - a reviewer can identify the exact public behavior;
 - a reviewer can run the main check with one documented command;

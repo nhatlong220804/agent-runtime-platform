@@ -7,7 +7,7 @@ affected milestone.
 
 | Area | Default | Reason / revisit trigger |
 |---|---|---|
-| Python | 3.12 locally and in CI | matches the existing portfolio; typed SQLAlchemy and FastAPI support |
+| Python | 3.12 locally and in CI | typed SQLAlchemy and FastAPI support |
 | API | FastAPI + Pydantic v2 | explicit schemas and generated API docs |
 | Persistence | PostgreSQL 16 | relational run history and transactional transitions |
 | Test database | SQLite plus explicit PostgreSQL integration tests | fast feedback without pretending dialects are identical |
@@ -54,9 +54,10 @@ affected milestone.
 
 ## Local environment reality
 
-Docker was not available on the development machine when M1 began. Local tests therefore run
-with SQLite or repository/queue test doubles. PostgreSQL, Redis, and Compose checks are kept as
-separate integration jobs and must not be described as locally verified until their logs exist.
+Docker was not available on the development machine when M1 began. Local unit/API tests
+therefore run with in-memory repository/queue doubles. PostgreSQL, Redis and Compose checks are
+kept as separate integration jobs and must not be described as locally verified until their
+logs exist.
 
 **Update 2026-12-17:** Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1, WSL2 backend) is
 now installed on the development machine. The M1 compose stack, smoke run and 201/200/409

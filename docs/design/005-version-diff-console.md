@@ -13,13 +13,12 @@
 
 M4 gives the platform real, governed agent runs. The next question a team asks before changing a
 prompt, a model or a tool list is: **did version B of the agent get better, worse, or just
-different?** A platform that can only show "latest run succeeded" cannot answer that. The
-NVIDIA JD describes two intern projects this milestone exceeds: a tool that "lines up runs of
-two agent versions, compares outcomes, duration and cost-related signals, and highlights
-regressions, delivered as an API with a simple view in the web console", and a run-status view
-with an activity log. The roadmap also requires a small React/TypeScript console because the
-JD lists it as a way to stand out and M5 is the first point where there is something real to
-show in a browser.
+different?** A platform that can only show "latest run succeeded" cannot answer that. M5
+delivers two related capabilities: a tool that lines up runs of two agent versions, compares
+outcomes, duration and cost-related signals and highlights regressions through an API with a
+simple view in the web console, plus a run-status view with an activity log. A small
+React/TypeScript console is included because M5 is the first point where there is enough real
+data to show in a browser.
 
 Two normal failure modes this design explicitly rejects:
 
@@ -57,7 +56,7 @@ Two normal failure modes this design explicitly rejects:
 | Regression thresholds | outcome change is always flagged; latency regression if `delta_ms >= max(50 ms, 20% of base)`; cost delta always reported | ADR 008 |
 | Console runtime | static build served by nginx in compose; talks only to public API | console stack ADR 009 |
 | Browser tests | Playwright chromium; headless in CI; no access to DB/queue/secrets | this design |
-| Time box | 1 milestone; e2e and contrast/a11y checks part of the gate, not a follow-up | WORKING_RULES.md |
+| Time box | 1 milestone; e2e and contrast/a11y checks part of the gate, not a follow-up | ../../CONTRIBUTING.md |
 
 ## 4. Options considered
 
@@ -68,8 +67,8 @@ Two normal failure modes this design explicitly rejects:
 | Accept arbitrary existing runs | user picks any base/candidate runs | cheap, but confounded by config/runtime drift; can hide regressions | rejected as default; a documented "compare these two runs" view can be a later read-only feature |
 | LLM-judge score as the only outcome | judge decides better/worse | non-deterministic, self-graded, prompt injectable; not a platform metric | rejected; platform uses typed outcomes and workload-provided metrics; judge scores are recorded as one extra metric with calibration note |
 | Statistical significance claim from small N | p-values on 20 cases | overstated precision; paired categorical counts are what is honest at this N | rejected; report counts + raw deltas; CI only with justified method (ADR 008) |
-| React + TypeScript + Vite SPA (chosen) | static build, typed API client, Playwright e2e | JD asks for React/TS; small enough; no server-rendering dependency | ADR 009 |
-| Server-rendered Jinja templates | no JS build chain | does not demonstrate React/TS; JD lists it | rejected |
+| React + TypeScript + Vite SPA (chosen) | static build, typed API client, Playwright e2e | small enough; no server-rendering dependency; typed client surface | ADR 009 |
+| Server-rendered Jinja templates | no JS build chain | no typed SPA client or component tests | rejected |
 | Next.js / SSR framework | richer routing/SEO | overkill for an internal read-only console; adds a server runtime to deploy | rejected in ADR 009 |
 
 ## 5. Design

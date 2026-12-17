@@ -11,13 +11,11 @@
 | Reports | `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md`, `reports/m3-observability.md` (all not started) |
 | Effort | 6-9 focused sessions; load/chaos harnesses written before measuring |
 
-## 1. Why this slice, and which JD project it maps to
+## 1. Why this slice
 
-JD intern project C: *"a run status view that shows which agent runs are blocked, failed or
-healthy, with a link to each run's detailed activity log, backed by an API and automated tests."*
-The JD also names concurrency, Linux operations, metrics/tracing/logging, and production-quality
-tests. M3 builds the data and operational truth that the M5 console will read: a persisted event
-stream, distinct states, and a recovery protocol that survives a killed worker.
+M3 builds the data and operational truth that the M5 console will read: a persisted event
+stream, distinct states, and a recovery protocol that survives a killed worker, with
+concurrency, Linux operations, metrics/tracing/logging and production-quality tests.
 
 A run status view is only valuable if an operator can tell apart queued, blocked, failed, timed
 out and stuck work and inspect the activity quickly. That is a backend-observability milestone
@@ -132,7 +130,7 @@ metric list with labels; load table with environment line; `EXPLAIN ANALYZE` pla
 query; chaos timelines (kill epoch → reaper epoch → next attempt → terminal); explicit statements
 on at-least-once execution and side-effect limitations; recovery formula (grace, TTL, backoff).
 
-## 9. NVIDIA reviewer lens
+## 9. Review lens
 
 | They will check | Passing looks like | What fails review |
 |---|---|---|
@@ -162,15 +160,13 @@ agent execution; what would you do after three recoveries of the same poison run
 | Load test environment noise | record CPU/RAM limits, worker count; fixed data sizes | p95 swings > 2× between runs |
 | Scope creep into auth/identity | webhook HMAC only; identity platform is non-goal | PR mentions OAuth/SSO |
 
-## 11. Interview prompts
+## 11. Design review questions
 
 1. Why exactly-once execution cannot be promised from PostgreSQL + Redis alone?
 2. Why does heartbeating require fencing, not merely a stale timestamp?
 3. How does SSE reconnect without skipping or duplicating authoritative events?
 4. Which metrics diagnose queue backup versus slow agent execution?
 5. What would you do after three recoveries of the same poison run?
-
-Outlines in [`docs/INTERVIEW_PREP.md`](../INTERVIEW_PREP.md) §M3.
 
 ## 12. Hand-off to M4
 

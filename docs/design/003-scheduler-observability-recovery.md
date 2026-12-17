@@ -13,10 +13,9 @@
 
 M1 has one trigger (HTTP API) and an inert runner. M2 gives it a real sandbox and a workspace
 store. Neither has an operator view, a schedule, or any evidence that the platform survives a
-worker dying mid-run. The NVIDIA JD describes a shared platform where "teams package an AI agent
-once, then run it on a schedule, on demand or from chat, each run in its own isolated
-environment" and where an intern project is a run-status view that separates blocked, failed
-and healthy runs.
+worker dying mid-run. A shared platform lets teams package an AI agent once, then run it on a
+schedule, on demand or from chat, each run in its own isolated environment, with a run-status
+view that separates blocked, failed and healthy runs.
 
 M3 makes the platform operable under three questions an operator will always ask:
 
@@ -55,7 +54,7 @@ M3 makes the platform operable under three questions an operator will always ask
 | Recovery detection target | < 60 s from kill to requeued/failed with timings | ROADMAP target |
 | Queue wait is a first-class metric | p50/p95 reported separately from run duration | OBSERVABILITY_AND_EVIDENCE.md |
 | Prometheus label rules | no `run_id`, no `attempt`, no raw input in labels | this design |
-| Time box | one milestone; load and chaos harnesses are scripts, not ad-hoc terminals | WORKING_RULES.md |
+| Time box | one milestone; load and chaos harnesses are scripts, not ad-hoc terminals | ../../CONTRIBUTING.md |
 
 ## 4. Options considered
 

@@ -17,11 +17,10 @@ What is still missing is the thing that turns a pile of scripts on one laptop in
 another engineer can run: **a reproducible deployment, a release process, an operational
 runbook, a measured SLO and a rollback path that was actually exercised.**
 
-The NVIDIA JD rewards a candidate who can "ship work to real teams through a weekly release
-cycle", owns a project "from design through a production release", and works from written
-designs. M6 is the evidence that this repository could survive a code review and a hand-off to
-another team. It does **not** claim to be a production service for NVIDIA's scale; it claims to
-be demonstrably operable and honest.
+M6 is the evidence that this repository can survive a code review and a hand-off to another
+team: weekly-release readiness through a reproducible clean start, tested deployment artifacts,
+an exercised runbook and a drilled rollback. It does **not** claim to be a large-scale
+production service; it claims to be demonstrably operable and honest.
 
 ## 2. Goals / non-goals
 
@@ -54,7 +53,7 @@ be demonstrably operable and honest.
 | Compose services | postgres, redis, api, worker (scheduler+reaper role), console; optional prometheus profile | this design |
 | kind/k3s | single-node cluster; in-cluster postgres/redis as dev-grade single replica; migration Job | this design |
 | Image posture | non-root user, read-only rootfs where supported, healthcheck, pinned digests in compose | SECURITY_BASELINE.md |
-| Release process | every release is a git tag + `reports/release_review.md` + verification matrix | WORKING_RULES.md |
+| Release process | every release is a git tag + `reports/release_review.md` + verification matrix | ../../CONTRIBUTING.md |
 | CI | GitHub Actions; heavy benchmarks nightly/dispatch, not on every PR | ADR 010 |
 | Rollback drill | executed at least once and recorded with commands and observed state | this design |
 | Demo | 60-90 s video/GIF showing one real run, one failure/recovery, one policy denial, one version diff | ROADMAP target |
@@ -64,8 +63,8 @@ be demonstrably operable and honest.
 | Option | How it works | Why rejected / chosen | Evidence |
 |---|---|---|---|
 | Scripts + manual `docker run` commands | a `deploy.sh` with running containers | not reproducible, order-of-start traps, no health semantics | rejected |
-| Docker Compose for M6 and local (chosen) | one file, healthchecks, migrations job/entrypoint, named volumes | simple, inspectable, matches local dev; JD asks for Docker | ADR 010 |
-| Helm chart | templated k8s release | overkill for one app; raw manifests are reviewable by an NVIDIA reviewer without Helm knowledge | rejected for M6; revisit if multiple environments multiply |
+| Docker Compose for M6 and local (chosen) | one file, healthchecks, migrations job/entrypoint, named volumes | simple, inspectable, matches local dev | ADR 010 |
+| Helm chart | templated k8s release | overkill for one app; raw manifests are reviewable without Helm knowledge | rejected for M6; revisit if multiple environments multiply |
 | Managed cloud (EKS, RDS, ElastiCache) | cloud services | cost and credentials out of scope; cannot be reproduced by reviewer offline | rejected; documented as "not done" |
 | GitHub Actions only on PR | one job | long integration jobs slow feedback; benchmark noise on shared runners | rejected: split fast PR gates vs nightly/dispatch heavy |
 | Benchmark regression gate with absolute public-runner thresholds | fail if p95 > 200 ms on any runner | public runners are noisy, gate would flake | rejected; ADR 010 uses same-run baseline or informational trend, gated only when stable |
@@ -208,7 +207,7 @@ the acceptance gate and is recorded with timestamps and observed state.
 | kind/k3s resource limits on dev machine | medium | cannot run M6 manifests | single-node kind, low requests, postgres/redis small; fallback: k3s or document unverified | `kind create cluster` fails |
 | Rolling all 6 milestones in limited time | high | incomplete evidence | cut optional items first (per ROADMAP), never cut tests/docs/measurements; status honestly says what is not done | a report says "in progress" at release |
 | CI minutes / flaky e2e | medium | red gates | path filters, cached deps, retries only for infra; deterministic fixture data | e2e passes on rerun without code change |
-| Claiming production readiness | medium | credibility with NVIDIA reviewer | README limitations section; `not production-ready` wording in release notes; SLO says measured only | README uses "production-ready" |
+| Claiming production readiness | medium | credibility of the release | README limitations section; `not production-ready` wording in release notes; SLO says measured only | README uses "production-ready" |
 | Chinese whispers between design docs and behaviour | medium | reviewer finds mismatch | Spec vs reality filled in every design; release review cross-checks | design says X, tests assert Y |
 
 ## 9. Open questions

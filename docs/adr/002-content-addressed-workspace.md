@@ -2,17 +2,17 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M2 start; not implemented) |
+| Status | proposed (manifest v1 implemented in M2-T06; blob store and snapshot/restore pending) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |
 
 ## Context
 
-An agent's working files must survive a worker crash and move between workers. The NVIDIA intern
-project asks for a measured speedup on save/restore of tens of thousands of files, with
-profiling evidence. Correctness comes first: restore must be byte-identical, paths must not
-escape the workspace, and a corrupt manifest or blob must fail closed.
+An agent's working files must survive a worker crash and move between workers. Workspace
+save/restore must be fast on tens of thousands of files, supported by profiling and benchmark
+evidence rather than intuition. Correctness comes first: restore must be byte-identical, paths
+must not escape the workspace, and a corrupt manifest or blob must fail closed.
 
 Baselines required by the milestone: naive filesystem copy and tar. We need a representation
 that makes deduplication, integrity checking and incremental restore natural rather than bolted

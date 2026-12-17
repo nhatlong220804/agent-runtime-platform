@@ -76,7 +76,7 @@
 
 - This is a single-host, WSL2-backed Docker Desktop environment; numbers are not comparable to a
   native Linux host or to CI runners.
-- No GPU passthrough was tested (`nvidia` runtime is listed by `docker info` but unused).
+- No GPU passthrough was tested.
 - No Kubernetes/kind cluster is installed yet (M6-T04).
 - Docker Desktop licensing/sign-in state is out of scope for this report.
 

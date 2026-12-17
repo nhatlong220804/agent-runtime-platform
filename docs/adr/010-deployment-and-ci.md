@@ -18,8 +18,8 @@ for the sandbox and PostgreSQL/Redis compose services.
 
 | Option | Pros | Cons | Why not chosen |
 |---|---|---|---|
-| Docker Compose (chosen for dev + delivery target) | simple, inspectable, JD asks for Docker, works on one machine | not HA; single host | chosen |
-| kind / k3s manifests (chosen for M6 cluster proof) | shows Kubernetes fundamentals, probes, resource limits; JD lists k8s | heavier cluster setup; dev-machine resources | chosen as M6 deliverable, not the default dev loop |
+| Docker Compose (chosen for dev + delivery target) | simple, inspectable, works on one machine | not HA; single host | chosen |
+| kind / k3s manifests (chosen for M6 cluster proof) | shows Kubernetes fundamentals, probes, resource limits | heavier cluster setup; dev-machine resources | chosen as M6 deliverable, not the default dev loop |
 | Helm chart | templating for multi-env | another tool for one app; reviewer needs Helm knowledge | rejected; raw manifests are more reviewable |
 | Managed cloud services (EKS/RDS/ElastiCache) | realistic production shape | cost, credentials, not reproducible offline | out of scope; stated as not done |
 | One giant CI job running everything on each PR | simple | slow feedback; load/chaos noise on shared runners; cost | rejected |

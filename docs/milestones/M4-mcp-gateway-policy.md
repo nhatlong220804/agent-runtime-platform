@@ -11,13 +11,11 @@
 | Reports | `reports/policy_adversarial.md`, `reports/model_cost.md`, `reports/m4-audit_sample.md` (not started) |
 | Effort | 6-9 focused sessions; adversarial matrix is written before implementation |
 
-## 1. Why this slice, and which JD project it maps to
+## 1. Why this slice
 
-JD "ways to stand out": *"Interest in building with large language models or AI agents,
-including tool calling or MCP."* The platform responsibilities sentence names *"safety rules,
-model access"*. M4 turns the existing MCP work (`mcp-sql-agent` with five read-only tools and
-two write guards; `rag-banking-assistant` with `search_policy`/`query_sql`) into tools the
-platform governs.
+M4 turns the existing MCP work (`mcp-sql-agent` with five read-only tools and two write guards;
+`rag-banking-assistant` with `search_policy`/`query_sql`) into tools the platform governs, with
+safety rules and model-access policy.
 
 The goal is not to connect `mcp-sql-agent` again. It is to prevent unauthorised, dangerous,
 unbounded or untraceable actions, and to prove the prevention with an adversarial test matrix.
@@ -137,7 +135,7 @@ One allow/deny/approval sequence diagram; tool schema example; the adversarial m
 observed outcomes; a redacted audit sample; per-run cost table incl. `tokens_unknown` rows;
 SQL/tool-injection attack examples with the rejection reason; policy-evaluation latency p50/p95.
 
-## 9. NVIDIA reviewer lens
+## 9. Review lens
 
 | They will check | Passing looks like | What fails review |
 |---|---|---|
@@ -168,15 +166,13 @@ response; which tool failures may be retried and which must fail closed.
 | Unregistered tool still callable | gateway is the only invoke path; test asserts direct call impossible | MCP client import outside gateway |
 | Stale approval reused after retry | attempt-token binding + `used_at` guard | approval approved for old attempt |
 
-## 11. Interview prompts
+## 11. Design review questions
 
 1. Why can a read-only SQL validator not be the only security control?
 2. Why is MCP output untrusted even from an approved server?
 3. How does an approval bind to an attempt, and what occurs on retry?
 4. Where are cost limits enforced when usage is only known after a model response?
 5. Which tool failures may be retried, and which must fail closed?
-
-Outlines in [`docs/INTERVIEW_PREP.md`](../INTERVIEW_PREP.md) §M4.
 
 ## 12. Hand-off to M5
 

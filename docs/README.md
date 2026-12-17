@@ -1,58 +1,58 @@
-# Documentation map
+# Documentation Map
 
-Start here if you are reviewing this repository for the first time, or if you are about to
-implement the next slice.
+Start here to understand the platform, its contracts and the evidence behind its claims.
 
-## Reading order for a reviewer
+## Reading order
 
 | # | Document | Why read it |
 |---|---|---|
-| 1 | [README.md](../README.md) | What this is, current status, 30-second overview |
-| 2 | [ROADMAP.md](../ROADMAP.md) | Strategy, architecture, milestones, targets |
-| 3 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Problem, goals, non-goals, measurable completion bar |
-| 4 | [NVIDIA_ENGINEERING_BAR.md](NVIDIA_ENGINEERING_BAR.md) | How the JD is turned into reviewable evidence |
-| 5 | [REVIEW_RUBRIC.md](REVIEW_RUBRIC.md) | How each milestone will be scored from an NVIDIA reviewer's lens |
-| 6 | [STATUS.md](STATUS.md) | Where we are right now, truthfully |
-| 7-12 | [milestones/M1](milestones/M1-foundation.md) ... [M6](milestones/M6-production-delivery.md) | Detailed plan per milestone: tasks, gates, evidence, review lens |
-| 13 | [design/001](design/001-runtime.md) ... [006](design/006-production-delivery.md) | Spec-first design per milestone: contracts, data, failure modes |
-| 14 | [adr/](adr/) | Decisions with alternatives, consequences, revisit triggers |
-| 15 | [reports/README.md](../reports/README.md) | The evidence index: what is measured, what is not yet |
+| 1 | [README.md](../README.md) | What this is, current status, measured results at a glance |
+| 2 | [architecture.md](architecture.md) | Components, lifecycle, data invariants, sandbox boundary, trust zones |
+| 3 | [case_study.md](case_study.md) | Decisions, trade-offs and bugs found while building M1–M2 |
+| 4 | [ROADMAP.md](../ROADMAP.md) | Principles, milestones, current focus, non-goals |
+| 5 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Problem, product goals, completion bar, boundaries |
+| 6 | [STATUS.md](STATUS.md) | What is true right now and what is next |
+| 7 | [milestones/M1](milestones/M1-foundation.md) ... [M6](milestones/M6-production-delivery.md) | Plans per milestone: tasks, gates, evidence, review lens |
+| 8 | [design/001](design/001-runtime.md) ... [006](design/006-production-delivery.md) | Spec-first design per milestone: contracts, data, failure modes |
+| 9 | [adr/](adr/) | Decisions with alternatives, consequences and revisit triggers |
+| 10 | [reports/README.md](../reports/README.md) | Evidence index: measured, in progress, not started |
+| 11 | [bug_log.md](bug_log.md) | Real defects and test failures found during implementation |
 
-## Working documents (used every session)
-
-| Document | Used for |
-|---|---|
-| [STATUS.md](STATUS.md) | Single source of truth for progress; updated at the end of every session |
-| [TASK_BOARD.md](TASK_BOARD.md) | Every task M1-T01 ... M6-T13 with status; pick the top unblocked task |
-| [WORKFLOW.md](WORKFLOW.md) | Session loop, branch/commit/PR rules, when to stop and ask |
-| [RISK_REGISTER.md](RISK_REGISTER.md) | Risks, mitigations, early signals, owners |
-| [CLAIMS_REGISTER.md](CLAIMS_REGISTER.md) | Every CV/README claim mapped to a report; blocks unsupported numbers |
-| [ENVIRONMENT_MATRIX.md](ENVIRONMENT_MATRIX.md) | What is verified where (local Windows, CI Linux, compose, kind) |
-| [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md) | Mandatory structure for every report |
-| [INTERVIEW_PREP.md](INTERVIEW_PREP.md) | Interview prompts per milestone with short answer outlines |
-| [GLOSSARY.md](GLOSSARY.md) | Shared vocabulary (run, attempt, lease, fence, manifest, regression...) |
-| [SLO.md](SLO.md) | Draft SLO and alert candidates, filled from measured reports in M6 |
-| [RUNBOOK.md](RUNBOOK.md) | Operational runbook (draft; commands verified in M6) |
-| [THREAT_MODEL.md](THREAT_MODEL.md) | Trust zones, threats, mitigations, status per threat |
-
-## Constraints and standards
+## Engineering standards
 
 | Document | Content |
 |---|---|
-| [CONSTRAINTS.md](CONSTRAINTS.md) | Binding engineering defaults (stack, durability rules, M1 limits, local reality) |
+| [CONSTRAINTS.md](CONSTRAINTS.md) | Stack and durability defaults, bounds, local environment reality |
+| [ENGINEERING_BAR.md](ENGINEERING_BAR.md) | Evidence expected per change and the four layers beyond the happy path |
+| [REVIEW_RUBRIC.md](REVIEW_RUBRIC.md) | Review dimensions, scale and per-milestone gate expectations |
 | [TEST_STRATEGY.md](TEST_STRATEGY.md) | Test layers and required gates |
-| [SECURITY_BASELINE.md](SECURITY_BASELINE.md) | Trust zones, secrets, sandbox baseline |
-| [OBSERVABILITY_AND_EVIDENCE.md](OBSERVABILITY_AND_EVIDENCE.md) | Event contract, metrics, required report format, proof inventory |
-| [WORKING_RULES.md](WORKING_RULES.md) | Before/during/after milestone rules; stop conditions |
-| [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Scope bar and measurable completion bar |
+| [SECURITY_BASELINE.md](SECURITY_BASELINE.md) | Trust zones, secrets and sandbox baseline |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | Threats, mitigations and status per threat |
+| [OBSERVABILITY_AND_EVIDENCE.md](OBSERVABILITY_AND_EVIDENCE.md) | Event contract, metrics and report format |
+| [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md) | Mandatory report structure (Measured / Worse / Decision / Next) |
+
+## Working documents
+
+| Document | Used for |
+|---|---|
+| [STATUS.md](STATUS.md) | Single source of truth for progress; updated with evidence |
+| [TASK_BOARD.md](TASK_BOARD.md) | Every task M1-T01 ... M6-T13 with status |
+| [CLAIMS_REGISTER.md](CLAIMS_REGISTER.md) | Every README/docs claim mapped to a report; blocks unsupported numbers |
+| [ENVIRONMENT_MATRIX.md](ENVIRONMENT_MATRIX.md) | What is verified where (local Windows, CI Linux, compose, kind) |
+| [RISK_REGISTER.md](RISK_REGISTER.md) | Risks, mitigations, early signals |
+| [GLOSSARY.md](GLOSSARY.md) | Shared vocabulary (run, attempt, lease, fence, manifest, regression...) |
+| [SLO.md](SLO.md) | Draft SLO and alert candidates, filled from measured reports in M6 |
+| [RUNBOOK.md](RUNBOOK.md) | Operational runbook (draft; commands verified in M6) |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | Local setup, change checklist, commit/PR rules |
+| [../SECURITY.md](../SECURITY.md) | Vulnerability reporting and current security model |
 
 ## Design documents (spec-first)
 
 | Document | Milestone | Status |
 |---|---|---|
-| [design/000-design-template.md](design/000-design-template.md) | template | — |
-| [design/001-runtime.md](design/001-runtime.md) | M1 | design accepted; implementation not started |
-| [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | draft (design complete) |
+| [design/000-design-template.md](design/000-design-template.md) | template | - |
+| [design/001-runtime.md](design/001-runtime.md) | M1 | implemented and verified |
+| [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | in progress (M2-T01..T06 implemented) |
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | draft (design complete) |
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | draft (design complete) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | draft (design complete) |
@@ -64,7 +64,7 @@ implement the next slice.
 |---|---|---|
 | [001-foundation-stack](adr/001-foundation-stack.md) | accepted | PostgreSQL authoritative; Redis/RQ dispatch only |
 | [002-content-addressed-workspace](adr/002-content-addressed-workspace.md) | proposed | Content-addressed blobs + versioned manifest; copy/tar as baselines |
-| [003-sandbox-isolation](adr/003-sandbox-isolation.md) | proposed | Per-run non-root Docker container; socket never exposed to agents |
+| [003-sandbox-isolation](adr/003-sandbox-isolation.md) | proposed (isolation controls implemented in M2-T03) | Per-run non-root Docker container; socket never exposed to agents |
 | [004-trigger-identity-and-schedule](adr/004-trigger-identity-and-schedule.md) | proposed | Advisory lock + deterministic trigger key; missed slots skipped |
 | [005-recovery-fencing](adr/005-recovery-fencing.md) | proposed | Per-attempt lease token guards every write |
 | [006-policy-and-approval](adr/006-policy-and-approval.md) | proposed | Deterministic policy order; attempt-bound one-time approvals; budgets |
@@ -89,8 +89,8 @@ implement the next slice.
 - Status changes only with evidence: a task is `done` when its milestone checklist line has a
   test/command/report behind it. Never from memory.
 - `STATUS.md` says what is true *today*. Update it before you stop working, even partially.
-- A number may enter README or a CV bullet only when it appears in a committed report.
+- A number may enter the README only when it appears in a committed report.
 - A design/ADR decision that changes during implementation is recorded in its `Spec vs reality`
   or superseded by a new ADR — history is not rewritten to look tidy.
-- Every session: update `STATUS.md`, tick/annotate `TASK_BOARD.md`, add a `CHANGELOG.md` line if
-  user-visible behaviour or docs changed.
+- When behaviour or docs change, update `STATUS.md`, `TASK_BOARD.md`, the relevant report and
+  `CHANGELOG.md`.
