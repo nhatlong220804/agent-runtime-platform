@@ -88,6 +88,17 @@ def main() -> int:
     if current.get("status") != "succeeded":
         print("run did not succeed:", current)
         return 1
+
+    status, events = request("GET", f"/runs/{run_id}/events?limit=100")
+    if status != 200:
+        print("events fetch failed:", status, events)
+        return 1
+    items = events.get("items", [])
+    seqs = [e["seq"] for e in items]
+    if seqs != sorted(seqs) or not any(e["type"] == "run.succeeded" for e in items):
+        print("event history check failed:", items)
+        return 1
+    print("events ok:", [e["type"] for e in items])
     print("smoke: ok")
     return 0
 
