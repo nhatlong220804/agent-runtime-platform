@@ -209,12 +209,15 @@ class SqlRepository:
 
     def create_run(self, run: Run, events: Sequence[RunEvent]) -> Run:
         with self._sf() as session:
-            row = RunRow(**{field: getattr(run, field) for field in RUN_FIELDS})
-            row.status = str(run.status)
-            session.add(row)
-            for seq, event in enumerate(events, start=1):
-                session.add(_event_row(event, seq))
             try:
+                row = RunRow(**{field: getattr(run, field) for field in RUN_FIELDS})
+                row.status = str(run.status)
+                session.add(row)
+                # Flush the run row first: without an ORM relationship SQLAlchemy does not order
+                # the insert before child rows, which would violate the run_events FK on PostgreSQL.
+                session.flush()
+                for seq, event in enumerate(events, start=1):
+                    session.add(_event_row(event, seq))
                 session.commit()
             except IntegrityError as exc:
                 session.rollback()
