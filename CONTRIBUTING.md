@@ -33,6 +33,10 @@ when the `docker` CLI is not on `PATH`.
   unverified, not as passing.
 - **Record drift.** If implementation differs from a design or ADR, update its `Spec vs reality`
   section or supersede the ADR; do not silently edit the spec.
+- **Keep design notes current.** When a lesson, failure mode, benchmark or design change affects
+  architectural patterns or production trade-offs (cold start, isolation depth, observability
+  scope), update [`docs/design_notes.md`](docs/design_notes.md) and add an update-log row with
+  evidence.
 - **Numbers need evidence.** Add measured numbers to the README only after they appear in a
   committed report under `reports/`; add the claim to `docs/CLAIMS_REGISTER.md` first.
 - **Update the board.** When behaviour or docs change, update `docs/STATUS.md`,

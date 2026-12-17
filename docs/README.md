@@ -8,9 +8,10 @@ Start here to understand the platform, its contracts and the evidence behind its
 |---|---|---|
 | 1 | [README.md](../README.md) | What this is, current status, measured results at a glance |
 | 2 | [architecture.md](architecture.md) | Components, lifecycle, data invariants, sandbox boundary, trust zones |
-| 3 | [case_study.md](case_study.md) | Decisions, trade-offs and bugs found while building M1–M2 |
-| 4 | [ROADMAP.md](../ROADMAP.md) | Principles, milestones, current focus, non-goals |
-| 5 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Problem, product goals, completion bar, boundaries |
+| 3 | [design_notes.md](design_notes.md) | Living notes: architectural patterns and production considerations (cold start, isolation depth, observability scope) with an update log |
+| 4 | [case_study.md](case_study.md) | Decisions, trade-offs and bugs found while building M1–M2 |
+| 5 | [ROADMAP.md](../ROADMAP.md) | Principles, milestones, current focus, non-goals |
+| 6 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Problem, product goals, completion bar, boundaries |
 | 6 | [STATUS.md](STATUS.md) | What is true right now and what is next |
 | 7 | [milestones/M1](milestones/M1-foundation.md) ... [M6](milestones/M6-production-delivery.md) | Plans per milestone: tasks, gates, evidence, review lens |
 | 8 | [design/001](design/001-runtime.md) ... [006](design/006-production-delivery.md) | Spec-first design per milestone: contracts, data, failure modes |

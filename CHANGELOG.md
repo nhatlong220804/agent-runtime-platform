@@ -5,6 +5,17 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — living design notes (2026-12-17)
+
+- `docs/design_notes.md` — living document covering architectural patterns (thin queue/Claim-Check,
+  fault tolerance, ephemeral one-container-per-attempt, bounded output + manifest v1, guarded
+  single terminal writer, semantic idempotency, fail-closed workspace) with current status and
+  evidence pointers, plus production considerations (cold start latency — not measured yet,
+  Docker isolation depth and hardened-runtime options, cross-tier observability scope including
+  worker/Redis/PostgreSQL/sandbox, and additional production concerns) and an update log.
+- Linked from README reviewer fast path / docs list, `docs/README.md` reading order and
+  `CONTRIBUTING.md` (update the notes and log when lessons or design changes land).
+
 ### Changed — onboarding polish (2026-12-17)
 
 - Added `Makefile` (Linux/macOS task parity with `task.ps1`) and `.dockerignore` (keeps
