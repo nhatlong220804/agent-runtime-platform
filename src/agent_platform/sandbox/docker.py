@@ -1,8 +1,9 @@
 """Docker CLI sandbox runner (M2).
 
 Runs one container per attempt and returns facts: exit code, timeout, OOM kill and infra error.
-Only the worker maps those facts onto the M1 run lifecycle. Hardening flags (isolation controls,
-bounded output, SIGTERM -> grace -> SIGKILL) are added in M2-T03..T05.
+Only the worker maps those facts onto the M1 run lifecycle. The container runs as uid 10001 with
+--cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs /work, network none and pids/cpu/memory
+limits (M2-T03). Bounded output (T04) and SIGTERM -> grace -> SIGKILL (T05) arrive next.
 """
 
 from __future__ import annotations
@@ -53,6 +54,10 @@ class DockerSandboxRunner:
         # Remove a leftover container from a crashed earlier run with the same name.
         self._cleanup(name)
 
+        workspace_opts = (
+            "rw,noexec,nosuid,nodev,"
+            f"size={spec.limits.memory_mb}m,uid=10001,gid=10001,mode=1777"
+        )
         command = [
             self.docker_bin,
             "run",
@@ -62,10 +67,33 @@ class DockerSandboxRunner:
             f"agent-platform.run_id={spec.run_id}",
             "--label",
             f"agent-platform.attempt={spec.attempt}",
+            "--network",
+            "none",
+            "--user",
+            "10001:10001",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--read-only",
+            "--pids-limit",
+            str(spec.limits.pids),
             "--memory",
             f"{spec.limits.memory_mb}m",
             "--memory-swap",
             f"{spec.limits.memory_mb}m",
+            "--cpus",
+            str(spec.limits.cpus),
+            "--workdir",
+            "/work",
+            "--tmpfs",
+            f"/work:{workspace_opts}",
+            "--env",
+            "HOME=/work",
+            "--env",
+            "TMPDIR=/work",
+            "--env",
+            "PYTHONDONTWRITEBYTECODE=1",
             spec.image,
             *spec.command,
         ]

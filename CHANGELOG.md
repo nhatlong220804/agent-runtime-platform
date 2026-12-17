@@ -5,6 +5,21 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T03 sandbox isolation controls (2026-12-17)
+
+- `DockerSandboxRunner` runs containers with: `--network none`, `--user 10001:10001`,
+  `--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only`, `--pids-limit`, memory and
+  memory-swap, `--cpus`, workdir `/work`, tmpfs `/work` (`rw,noexec,nosuid,nodev`,
+  `uid=10001,gid=10001,mode=1777`, size = memory limit), env `HOME=/work`, `TMPDIR=/work`,
+  `PYTHONDONTWRITEBYTECODE=1`; no binds/devices/ports and never the Docker socket.
+- Integration tests assert every control from live `docker inspect`, prove the agent runs as uid
+  10001 and can write only `/work` (rootfs write fails), and prove outbound network is blocked
+  (`tests/integration/test_sandbox_isolation.py`, 3 tests). 13 Docker integration tests pass
+  locally.
+- `reports/sandbox_security.md` opened (in progress) with the inspect controls table, behavioural
+  checks and runner fact → lifecycle mapping; `reports/README.md`, `STATUS.md`, `TASK_BOARD.md`,
+  `M2-sandbox-workspace.md`, `README.md` updated (M2: 3/14 tasks).
+
 ### Added — M2-T02 sandbox contract + Docker runner (2026-12-17)
 
 - `src/agent_platform/sandbox/` — `Limits` (bounded wall/memory/cpu/pids/output), `SandboxSpec`
