@@ -16,7 +16,7 @@ the roadmap — tool governance, observability, version diffing and a small web 
 
 **Reviewer fast path:**
 [Architecture](docs/architecture.md) ·
-[Design notes](docs/design_notes.md) ·
+[Design notes (Vietnamese)](docs/design_notes.md) ·
 [Case study](docs/case_study.md) ·
 [Design docs](docs/design/001-runtime.md) ·
 [ADRs](docs/adr) ·
@@ -192,7 +192,7 @@ differences are recorded in each design's **Spec vs reality** section.
   [002](docs/adr/002-content-addressed-workspace.md) … [010](docs/adr/010-deployment-and-ci.md)
   (proposed) covering workspace store, sandbox isolation, triggers, recovery fencing,
   policy/approval, observability, diff semantics, console stack and deployment/CI.
-- Supporting docs: [architecture](docs/architecture.md) · [design notes](docs/design_notes.md) · [case study](docs/case_study.md) ·
+- Supporting docs: [architecture](docs/architecture.md) · [design notes (Vietnamese, English technical terms)](docs/design_notes.md) · [case study](docs/case_study.md) ·
   [bug log](docs/bug_log.md) · [project charter](docs/PROJECT_CHARTER.md) ·
   [engineering bar](docs/ENGINEERING_BAR.md) · [review rubric](docs/REVIEW_RUBRIC.md) ·
   [test strategy](docs/TEST_STRATEGY.md) · [threat model](docs/THREAT_MODEL.md) ·

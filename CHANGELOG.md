@@ -18,7 +18,8 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ### Added — living design notes (2026-12-17)
 
-- `docs/design_notes.md` — living document covering architectural patterns (thin queue/Claim-Check,
+- `docs/design_notes.md` — living document (written in Vietnamese, English technical terms kept
+  with bilingual explanations after `:`) covering architectural patterns (thin queue/Claim-Check,
   fault tolerance, ephemeral one-container-per-attempt, bounded output + manifest v1, guarded
   single terminal writer, semantic idempotency, fail-closed workspace) with current status and
   evidence pointers, plus production considerations (cold start latency — not measured yet,

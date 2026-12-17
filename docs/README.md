@@ -8,7 +8,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 |---|---|---|
 | 1 | [README.md](../README.md) | What this is, current status, measured results at a glance |
 | 2 | [architecture.md](architecture.md) | Components, lifecycle, data invariants, sandbox boundary, trust zones |
-| 3 | [design_notes.md](design_notes.md) | Living notes: architectural patterns and production considerations (cold start, isolation depth, observability scope) with an update log |
+| 3 | [design_notes.md](design_notes.md) | Living notes (in Vietnamese, English technical terms kept with bilingual explanations): architectural patterns and production considerations (cold start, isolation depth, observability scope) with an update log |
 | 4 | [case_study.md](case_study.md) | Decisions, trade-offs and bugs found while building M1–M2 |
 | 5 | [ROADMAP.md](../ROADMAP.md) | Principles, milestones, current focus, non-goals |
 | 6 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Problem, product goals, completion bar, boundaries |

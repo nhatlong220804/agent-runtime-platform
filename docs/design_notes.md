@@ -1,180 +1,183 @@
-# Design Notes — Architectural Patterns and Production Considerations
+# Ghi chú thiết kế — Architectural Patterns và Production Considerations
 
-| Field | Value |
+| Field | Giá trị |
 |---|---|
-| Status | living document — updated as we measure, learn or change a decision |
-| Last updated | 2026-12-17 |
-| Scope | Why the platform is structured this way, what holds up under production pressure, what is still planned, and what remains unverified |
-| Related | [architecture.md](architecture.md) · [design/001](design/001-runtime.md) · [design/002](design/002-sandbox-workspace.md) · [design/003](design/003-scheduler-observability-recovery.md) · [ADRs](adr/) · [bug_log.md](bug_log.md) |
+| Trạng thái | living document — cập nhật liên tục khi có số đo, bài học hoặc thay đổi quyết định |
+| Cập nhật lần cuối | 2026-12-17 |
+| Phạm vi | Vì sao hệ thống được tổ chức như hiện tại, điểm nào chịu được áp lực production, phần nào còn planned, phần nào chưa được verified |
+| Liên quan | [architecture.md](architecture.md) · [design/001](design/001-runtime.md) · [design/002](design/002-sandbox-workspace.md) · [design/003](design/003-scheduler-observability-recovery.md) · [ADRs](adr/) · [bug_log.md](bug_log.md) |
 
-This document is intentionally kept current. When a benchmark replaces an estimate, a milestone
-changes a boundary, a real failure is found, or a design pattern is adopted/rejected, add a row
-to the [Update log](#update-log) and correct the relevant section. Keep the honesty rules:
-implemented behavior links to code/tests/reports, planned work is labelled as planned, and
-unmeasured numbers are marked **not measured**.
+Tài liệu này là **living document** (tài liệu sống): khi một benchmark thay thế estimate, một
+milestone thay đổi boundary, phát hiện failure thật, hoặc adopt/reject một design pattern, hãy
+thêm một dòng vào [Update log](#update-log) và sửa section liên quan. Giữ đúng honesty rules:
+hành vi đã implemented phải link tới code/test/report; phần planned ghi rõ planned; số chưa đo
+ghi rõ **chưa đo (not measured)**.
 
-## 1. Architectural patterns (why this structure)
+## 1. Architectural patterns (các quyết định thiết kế nổi bật)
 
-| Pattern | Where it lives | Status today | Evidence |
+| Pattern | Nơi cài đặt (where) | Trạng thái hiện tại | Bằng chứng (evidence) |
 |---|---|---|---|
-| Single source of truth + thin queue (Claim-Check) | PostgreSQL `runs`/`run_events`; Redis/RQ carries run ids only | implemented | [design/001](design/001-runtime.md), [adr/001](adr/001-foundation-stack.md), `tests/integration/test_redis_rq.py` |
-| Fault tolerance: claim, heartbeat, retry, event history | guarded transitions, backoff retry, `run_events`, stale-running recovery primitive | partial — attempt-token fencing and reaper are M3 | [adr/005](adr/005-recovery-fencing.md), `tests/unit/test_worker.py`, `tests/integration/test_postgres_repository.py` |
-| Ephemeral execution: one container per attempt | `DockerSandboxRunner` starts a fresh non-root container per attempt and removes it | implemented + inspect-tested | [adr/003](adr/003-sandbox-isolation.md), [reports/sandbox_security.md](../reports/sandbox_security.md) |
-| Resource control + versioned output | bounded stdout/stderr refs with truncation flags, `Manifest` schema v1, CAS blobs, run limits | implemented for M1/M2 scope | `tests/unit/test_output_capture.py`, `tests/unit/test_workspace_manifest.py`, `tests/unit/test_blob_store.py` |
-| Guarded concurrency + single terminal writer | `UPDATE ... WHERE row_version=? AND status=?`; runner returns facts, worker writes terminal | implemented | `tests/integration/test_postgres_repository.py`, `tests/unit/test_worker.py` |
-| Idempotent create by semantic fingerprint | `Idempotency-Key` scoped by `agent_name` + canonical SHA-256 request hash | implemented | `tests/api/test_api.py`, `tests/unit/test_service.py` |
-| Fail-closed content-addressed workspace | manifest validation, preflight blob verify, staging restore, post-write hash check | implemented for M2 scope | `tests/unit/test_workspace_fixtures.py`, `reports/sandbox_security.md` |
+| Single source of truth + thin queue (Claim-Check) | PostgreSQL `runs`/`run_events`; Redis/RQ chỉ mang `run_id` | implemented | [design/001](design/001-runtime.md), [adr/001](adr/001-foundation-stack.md), `tests/integration/test_redis_rq.py` |
+| Fault tolerance: claim, heartbeat, retry, event history | guarded transitions, backoff retry, `run_events`, stale-running recovery primitive | partial — attempt-token fencing và reaper thuộc M3 | [adr/005](adr/005-recovery-fencing.md), `tests/unit/test_worker.py`, `tests/integration/test_postgres_repository.py` |
+| Ephemeral execution: one container per attempt | `DockerSandboxRunner` tạo container non-root mới mỗi attempt và remove sau đó | implemented + inspect-tested | [adr/003](adr/003-sandbox-isolation.md), [reports/sandbox_security.md](../reports/sandbox_security.md) |
+| Resource control + versioned output | bounded stdout/stderr refs với truncation flags, `Manifest` schema v1, CAS blobs, run limits | implemented cho phạm vi M1/M2 | `tests/unit/test_output_capture.py`, `tests/unit/test_workspace_manifest.py`, `tests/unit/test_blob_store.py` |
+| Guarded concurrency + single terminal writer | `UPDATE ... WHERE row_version=? AND status=?`; runner trả facts, worker ghi terminal | implemented | `tests/integration/test_postgres_repository.py`, `tests/unit/test_worker.py` |
+| Idempotent create bằng semantic fingerprint | `Idempotency-Key` scoped theo `agent_name` + canonical SHA-256 request hash | implemented | `tests/api/test_api.py`, `tests/unit/test_service.py` |
+| Fail-closed content-addressed workspace | manifest validation, preflight blob verify, staging restore, post-write hash check | implemented cho phạm vi M2 | `tests/unit/test_workspace_fixtures.py`, `reports/sandbox_security.md` |
 
 ### 1.1 Single source of truth + thin queue (Claim-Check)
 
-PostgreSQL owns run state, transitions and event history; Redis/RQ transports only the run id
-and schedules retries. Redis can be restarted or lose a job without losing the run: state
-remains queryable in PostgreSQL and dispatch can be reconciled from durable rows. The queue stays
-small and cheap because payloads are identifiers, not run documents or logs. The cost is that
-dispatch and state commit are two steps: if enqueue fails after the database commit, the API
-returns `503 queue_unavailable` and leaves a durable `queued` row for reconciliation instead of
-pretending the run started. Automatic outbox/reconciliation scanning is planned for M3.
+PostgreSQL là **source of truth** (nguồn dữ liệu chuẩn) cho run state, transitions và event
+history; Redis/RQ chỉ vận chuyển **run id** (**thin queue** — queue mỏng) và schedule retry. Redis
+có thể restart hoặc mất job mà không mất run: state vẫn queryable trong PostgreSQL và dispatch có
+thể reconcile từ các row bền vững (durable rows). Nhờ vậy queue cực nhẹ vì payload chỉ là
+identifier, không phải run document hay log.
+
+Trade-off: commit state và enqueue là **two-step** (hai bước). Nếu enqueue fail sau khi database
+commit, API trả `503 queue_unavailable` và giữ lại row `queued` bền vững để reconcile thay vì giả
+vờ run đã start. Automatic outbox/reconciliation scan được lên kế hoạch cho M3.
 
 ### 1.2 Fault tolerance: claim · heartbeat · retry · `run_events`
 
-Each transition goes through guarded updates on `status` and `row_version`, so a stale or
-duplicate worker affects zero rows and emits no contradictory event. Transient failures retry
-with deterministic exponential backoff while attempts remain; exhaustion and permanent failures
-produce one terminal event. The ordered `run_events` table is the audit trail an operator reads
-to answer why a run is queued, retrying, blocked, failed or timed out.
+Mỗi transition đi qua **guarded update** (cập nhật có điều kiện) trên `status` và `row_version`,
+nên stale hoặc duplicate worker tác động **zero rows** và không emit event mâu thuẫn. Transient
+failure được retry bằng **deterministic exponential backoff** (backoff hàm mũ tất định) khi còn
+attempt; exhaustion và permanent failure chỉ tạo đúng một terminal event. Bảng `run_events` có thứ
+tự là **audit trail** (lịch sử kiểm tra) để operator trả lời vì sao một run đang queued,
+retrying, blocked, failed hay timed out.
 
-Current boundary to keep visible: M1/M2 complete the guarded lifecycle and a stale-running
-recovery primitive only. Attempt-token fencing, a continuous reaper loop, lease renewal while a
-container executes, and chaos measurements are M3 work (ADR 005). A killed worker cannot write a
-second terminal state because its guarded update fails after recovery, but full zombie-worker
-immunity still needs the M3 attempt token and tests.
+Boundary hiện tại cần ghi rõ: M1/M2 mới hoàn tất guarded lifecycle và **stale-running recovery
+primitive** (cơ chế recovery cơ bản). **Attempt-token fencing**, reaper chạy liên tục, lease
+renewal trong lúc container execute và chaos measurements thuộc M3 (ADR 005). Một worker bị kill
+không thể ghi second terminal state vì guarded update sẽ fail sau recovery, nhưng **zombie-worker
+immunity** đầy đủ vẫn cần attempt token + tests của M3.
 
 ### 1.3 Ephemeral execution: one container per attempt
 
-Every attempt gets a new Docker container instead of reusing a long-lived one. An agent cannot
-inherit files, environment or in-memory state from a previous attempt or another run: the
-workspace is a fresh tmpfs `/work`, the root filesystem is read-only, and the container is
-removed after the attempt. Combined with uid `10001:10001`, `--cap-drop ALL`,
-`no-new-privileges`, `network none`, pids/memory/CPU/wall limits and never mounting the Docker
-socket, this keeps state-leak and cross-run contamination risk low. The trade-off is startup
-latency and per-attempt overhead — covered in §2.1.
+Mỗi attempt được cấp một Docker container **mới** thay vì tái sử dụng container sống lâu dài. Nhờ
+đó agent không thể thừa hưởng file, environment hay in-memory state từ attempt trước hoặc từ run
+khác: workspace là tmpfs `/work` mới, root filesystem là **read-only**, và container bị remove sau
+attempt. Kết hợp với uid `10001:10001`, `--cap-drop ALL`, `no-new-privileges`, `network none`,
+pids/memory/CPU/wall limits và **không bao giờ** mount Docker socket, cách này giữ rủi ro
+**state leak** (rò rỉ trạng thái) và **cross-run contamination** (nhiễm chéo giữa các run) ở mức
+thấp. Trade-off là startup latency và overhead mỗi attempt — xem §2.1.
 
 ### 1.4 Resource control: bounded output refs + manifest v1
 
-A chatty or malicious workload must not exhaust worker memory or the host disk. Both pipes are
-drained by reader threads while only the first `output_bytes` are persisted, and overflow is
-reported through truncation flags on the run output rather than hidden. Wall-clock expiry uses
-SIGTERM, a grace period, then SIGKILL for trap-ignoring workloads; pids, memory, CPU and a
-tmpfs workspace bound the rest of the container.
+Một workload nói nhiều hoặc độc hại không được làm cạn memory của worker hay đầy disk của host.
+Cả hai pipe được **drain** (đọc xả liên tục) bởi reader threads, trong khi chỉ `output_bytes` đầu
+tiên được persist; phần overflow được báo qua **truncation flags** trên output của run thay vì bị
+giấu đi. Wall-clock expiry dùng **SIGTERM → grace period → SIGKILL** cho workload bỏ qua tín hiệu;
+pids, memory, CPU và tmpfs workspace giới hạn phần còn lại của container.
 
-Workspace state uses a deterministic manifest schema with an explicit `schema_version`; unknown
-versions, unsorted/duplicate entries, unsafe paths and escaping symlink targets fail closed.
-Versioning the manifest from day one gives a place to evolve formats with backward compatibility
-instead of silently changing semantics. File content is content-addressed under
-`blobs/sha256/<first2>/<full64>`; restores pre-verify blobs, write into a staging directory,
-verify each written file's size and hash, and swap into place only on success. Output refs are
-still plain store paths (`outputs/<run>/<attempt>/…`), not CAS blobs; unifying them is optional
-future cleanup, not a correctness requirement.
+Workspace state dùng **manifest schema** tất định với `schema_version` tường minh; version lạ,
+entry không sorted/duplicate, path không an toàn và symlink target escape đều **fail closed**.
+Version hoá manifest ngay từ đầu tạo chỗ để tiến hoá format theo hướng **backward compatibility**
+(tương thích ngược) thay vì âm thầm đổi semantics. Nội dung file được **content-addressed** dưới
+`blobs/sha256/<first2>/<full64>`; restore **pre-verify** blob, ghi vào **staging directory**,
+verify size và hash của từng file sau khi ghi, rồi mới **swap** vào đích khi thành công. Output refs
+hiện vẫn là **plain store paths** (`outputs/<run>/<attempt>/…`), chưa phải CAS blobs; thống nhất
+chúng là cleanup tuỳ chọn trong tương lai, không phải yêu cầu correctness.
 
-### 1.5 Additional patterns worth noting
+### 1.5 Các pattern bổ sung đáng chú ý
 
-- **Single terminal writer:** sandboxes return facts (`exit_code`, `timed_out`, `oom_killed`,
-  refs, `error`); the worker maps them to typed errors and is the only component that writes
-  terminal run state. Timeout, OOM, non-zero exit, missing image and daemon outage all have
-  distinct outcomes in the event history.
-- **Idempotency is semantic, not a dictionary lookup:** a replay with the same key must match the
-  canonical fingerprint of agent name/version, input, timeout and attempts; identical replays
-  return 200 without re-enqueueing, conflicting bodies return 409, and the unique constraint is
-  verified under a real PostgreSQL concurrency test.
-- **Fail closed by default:** corrupt/missing blobs, malformed manifests, escaping symlinks,
-  stale attempts and restore write failures raise errors and leave no partial destination. The
-  only exception is explicitly reported as truncation in output refs.
+- **Single terminal writer** (một nơi duy nhất ghi terminal state): sandbox trả về **facts**
+  (`exit_code`, `timed_out`, `oom_killed`, refs, `error`); worker map facts thành typed errors và
+  là thành phần duy nhất ghi terminal run state. Timeout, OOM, non-zero exit, missing image và
+  daemon outage đều có outcome riêng biệt trong event history.
+- **Idempotency là semantic** (idempotent theo nội dung), không phải tra dictionary: replay cùng
+  key phải khớp **canonical fingerprint** của agent name/version, input, timeout và attempts;
+  replay giống hệt trả `200` và không re-enqueue, body khác trả `409`, còn unique constraint được
+  kiểm chứng bằng concurrency test trên PostgreSQL thật.
+- **Fail closed by default** (mặc định đóng khi lỗi): corrupt/missing blob, malformed manifest,
+  escaping symlink, stale attempt và restore write failure đều raise lỗi và không để lại
+  destination dở dang. Ngoại lệ duy nhất được báo cáo rõ là truncation trong output refs.
 
-## 2. Production considerations and challenges
+## 2. Production considerations và thách thức khi triển khai thực tế
 
-These are the main technical questions to revisit before operating the platform for real users.
-None of the items in this section is a claim that the current repository is production-ready.
+Đây là các câu hỏi kỹ thuật chính cần xem lại trước khi vận hành hệ thống cho người dùng thật.
+Không có mục nào trong section này là claim rằng repo hiện tại đã production-ready.
 
-| Concern | Current state | What to strengthen for real deployment | Trigger / owner doc |
+| Concern | Hiện trạng | Cần tăng cường gì cho real deployment | Trigger / tài liệu liên quan |
 |---|---|---|---|
-| Cold start latency | one fresh Docker container per attempt; per-run container startup latency **not measured** in this repository yet (do not quote a number until a report exists) | benchmark startup vs execution vs workspace restore; consider a warm container pool or microVM (e.g. Firecracker) if short-run latency is dominated by startup; weigh warm-pool isolation/reset cost | M2/M3 benchmarks; [adr/003](adr/003-sandbox-isolation.md) revisit trigger |
-| Docker isolation depth | default Docker container boundary with uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs `/work`, network none, limits; Docker daemon is trusted and only the worker talks to it | Docker shares the host kernel. For truly untrusted multi-tenant code, run workloads under a hardened runtime such as gVisor or Kata Containers (or microVMs), add a container-escape review, and keep publishing the threat model | [adr/003](adr/003-sandbox-isolation.md), [THREAT_MODEL.md](THREAT_MODEL.md) |
-| Observability scope | `run_events` table + `/health/live`/`/health/ready`; no OpenTelemetry, Prometheus or structured logs yet | instrument **all tiers**, not only the API: FastAPI control plane, worker, Redis/RQ queue, PostgreSQL, Docker sandbox and workspace store; propagate `traceparent` through RQ job metadata and correlate spans/logs/metrics by `run_id` + `attempt`; distinguish queue wait, container start, restore, execution, kill, snapshot and completion; keep Prometheus labels low-cardinality; redact secrets and treat tool output as untrusted in logs | M3 ([design/003](design/003-scheduler-observability-recovery.md), [adr/007](adr/007-observability-standard.md)); the dashed observability line in [architecture.md](architecture.md) is a sketch, not the final instrumentation scope |
+| Cold start latency | một Docker container mới mỗi attempt; latency khởi tạo container mỗi run **chưa đo (not measured)** trong repo này (không quote số tới khi có report) | benchmark startup vs execution vs workspace restore; cân nhắc warm container pool hoặc microVM (ví dụ Firecracker) nếu short-run latency bị startup dominate; cân nhắc chi phí isolation/reset của warm pool | M2/M3 benchmarks; revisit trigger trong [adr/003](adr/003-sandbox-isolation.md) |
+| Docker isolation depth | default Docker container boundary với uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs `/work`, network none, limits; Docker daemon là trusted và chỉ worker nói chuyện với daemon | Docker chia sẻ host kernel. Với code hoàn toàn untrusted hoặc multi-tenant, chạy workload dưới hardened runtime như gVisor hoặc Kata Containers (hoặc microVM), thêm container-escape review và công bố threat model | [adr/003](adr/003-sandbox-isolation.md), [THREAT_MODEL.md](THREAT_MODEL.md) |
+| Observability scope | bảng `run_events` + `/health/live`/`/health/ready`; chưa có OpenTelemetry, Prometheus hay structured logs | instrument **tất cả các tier**, không chỉ API: FastAPI control plane, worker, Redis/RQ queue, PostgreSQL, Docker sandbox và workspace store; propagate `traceparent` qua RQ job metadata và correlate spans/logs/metrics theo `run_id` + `attempt`; phân biệt queue wait, container start, restore, execution, kill, snapshot và completion; Prometheus labels phải low-cardinality; redact secrets và coi tool output là untrusted khi ghi log | M3 ([design/003](design/003-scheduler-observability-recovery.md), [adr/007](adr/007-observability-standard.md)); đường dashed observability trong [architecture.md](architecture.md) chỉ là sketch, không phải final instrumentation scope |
 
 ### 2.1 Cold start latency
 
-Creating a container per attempt buys isolation and a clean workspace at the cost of container
-startup time on every run. Container startup can add meaningful latency (from hundreds of
-milliseconds to seconds depending on image availability, storage driver and host), but this
-repository has **not measured its own cold-start distribution yet** — the M2 benchmark and M3
-load/chaos harnesses must record it before any number is quoted.
+Tạo một container mới mỗi attempt mua được **isolation** và workspace sạch, nhưng phải trả giá
+bằng **container startup time** ở mỗi run. Container startup có thể cộng thêm latency đáng kể (từ
+vài trăm mili-giây tới vài giây tuỳ image availability, storage driver và host), nhưng repo này
+**chưa đo (not measured)** phân phối cold-start của chính nó — benchmark M2 và load/chaos harness
+M3 phải ghi lại trước khi quote bất kỳ con số nào.
 
-If measured startup dominates short runs, the options are: keep pinned images warm on workers,
-use a small base image, reduce workspace restore time, or add a warm pool / microVM sandbox
-(Firecracker). A warm pool trades isolation cleanliness for latency: containers must be reset or
-recreated safely between attempts so no data crosses runs. The revisit trigger in ADR 003 is
-"measured container startup dominates run latency on short runs".
+Nếu startup đo được cho thấy nó dominate các short run, các lựa chọn là: giữ pinned image ấm trên
+worker, dùng base image nhỏ, giảm thời gian workspace restore, hoặc thêm **warm pool** / microVM
+sandbox (Firecracker). Warm pool đánh đổi độ sạch của isolation lấy latency: container phải được
+**reset hoặc recreate an toàn** giữa các attempt để không có dữ liệu đi xuyên giữa các run. Revisit
+trigger trong ADR 003 là "measured container startup dominates run latency on short runs" (startup
+đo được chiếm ưu thế trong latency các run ngắn).
 
-### 2.2 Docker isolation depth
+### 2.2 Docker isolation depth (mức độ cô lập của Docker)
 
-Docker namespaces, cgroups and the controls above provide a practical boundary for many
-workloads, but containers share the host kernel. The daemon is a privileged single-host
-dependency; the worker is its only client and agent containers never receive the Docker socket.
-For multi-tenant or fully untrusted code, treat Docker as the baseline and evaluate gVisor
-(user-space kernel), Kata Containers (lightweight VM) or Firecracker microVMs for stronger
-isolation, then re-test throughput and startup cost. The current repo does not claim escape-proof
-isolation and has no container-escape audit.
+Docker namespaces, cgroups và các control ở trên tạo ra một boundary thực tế cho nhiều workload,
+nhưng container vẫn **chia sẻ host kernel**. Daemon là một privileged single-host dependency;
+worker là client duy nhất của nó và agent container không bao giờ nhận Docker socket. Với
+multi-tenant hoặc code hoàn toàn untrusted, hãy coi Docker là baseline và cân nhắc **gVisor**
+(user-space kernel), **Kata Containers** (lightweight VM) hoặc **Firecracker** microVM để có
+isolation mạnh hơn, rồi test lại throughput và startup cost. Repo hiện tại không claim isolation
+chống được container escape và chưa có container-escape audit.
 
-### 2.3 Observability scope (end-to-end trace of a `run_id`)
+### 2.3 Observability scope — trace end-to-end cho một `run_id`
 
-The architecture sketch shows observability near the API for readability; real operation needs
-telemetry from every tier. A run must be traceable from HTTP request → PostgreSQL commit →
-RQ enqueue → worker claim → container start/exec/kill → workspace restore/snapshot → terminal
-event. That means:
+Architecture sketch vẽ observability gần API cho dễ đọc, nhưng vận hành thật cần telemetry từ mọi
+tier. Một run phải trace được xuyên suốt: HTTP request → PostgreSQL commit → RQ enqueue → worker
+claim → container start/exec/kill → workspace restore/snapshot → terminal event. Cụ thể:
 
-- **Tracing:** one trace per attempt linked across API, queue and worker via `traceparent` in RQ
-  job metadata; spans for queue wait, claim, sandbox start, execute/terminate, workspace
-  operations and completion; attributes include `run_id`, `attempt` and terminal outcome.
-- **Metrics:** low-cardinality counters/histograms for run states, retry reasons, queue wait,
-  sandbox startup/execution latency, OOM/timeout counts, workspace restore/snapshot latency and
-  store size — never per-run ids as Prometheus labels.
-- **Logs:** structured JSON logs from API, worker, scheduler/reaper and sandbox wrapper carrying
-  `run_id`/`attempt`, with secrets and untrusted output redacted.
-- **Health/readiness:** database and queue probes exist today; sandbox/workspace store readiness
-  and degradation behavior need explicit reporting.
+- **Tracing:** một trace cho mỗi attempt, nối xuyên API, queue và worker bằng `traceparent` trong
+  RQ job metadata; spans cho queue wait, claim, sandbox start, execute/terminate, workspace
+  operations và completion; attributes gồm `run_id`, `attempt` và terminal outcome.
+- **Metrics:** counters/histograms **low-cardinality** cho run states, retry reasons, queue wait,
+  sandbox startup/execution latency, OOM/timeout counts, workspace restore/snapshot latency và
+  store size — **không** dùng per-run id làm Prometheus labels.
+- **Logs:** structured JSON logs từ API, worker, scheduler/reaper và sandbox wrapper mang
+  `run_id`/`attempt`, với secrets và untrusted output được redact.
+- **Health/readiness:** probes cho database và queue đã có; readiness của sandbox/workspace store
+  và hành vi degradation cần được báo cáo tường minh.
 
-M3 is where this is implemented and measured; until then the event table is the only durable
-audit trail and there are no OTel/Prometheus/JSON-log claims.
+M3 là nơi phần này được implement và measure; tới lúc đó event table là durable audit trail duy
+nhất và chưa có claim nào về OTel/Prometheus/JSON-log.
 
-### 2.4 Other production concerns to keep on the list
+### 2.4 Các production concern khác cần giữ trong checklist
 
-- **Post-commit dispatch window:** a failed enqueue returns 503 and leaves a durable `queued`
-  row; an automatic reconciliation/outbox scan is needed after Redis restarts (M3).
-- **At-least-once delivery:** duplicate RQ jobs are expected; the claim guard prevents double
-  ownership, but non-idempotent external side effects need their own idempotency/compensation
-  policy once real tools exist (M2/M4).
-- **Secrets and egress:** no secret injection or egress allowlist exists yet (egress is `none`
-  only); API authentication is absent (single trusted caller assumption). Do not expose the
-  compose stack publicly.
-- **Workspace authorization:** a content hash proves integrity, not permission; cross-run access
-  control is a policy question for the tool/model gateway (M4).
-- **Platform limits:** Windows long paths (`MAX_PATH`) limit some workspace fixture filenames;
-  Docker daemon outage is mapped to a transient sandbox error; there is no high availability or
-  multi-host scheduler yet.
-- **Backup/rollback/migrations:** PostgreSQL migrations exist (`alembic upgrade head`); backup,
-  restore drills, rollback verification and SLOs are M6 deliverables before any release tag.
+- **Post-commit dispatch window:** enqueue fail trả `503` và để lại row `queued` bền vững; cần
+  automatic reconciliation/outbox scan sau khi Redis restart (M3).
+- **At-least-once delivery:** duplicate RQ jobs là bình thường; claim guard ngăn double ownership,
+  nhưng non-idempotent external side effects cần policy idempotency/compensation riêng khi có tool
+  thật (M2/M4).
+- **Secrets và egress:** chưa có secret injection hay egress allowlist (egress chỉ `none`); API
+  chưa có authentication (giả định single trusted caller). Không expose compose stack ra public.
+- **Workspace authorization:** content hash chứng minh integrity, không phải permission;
+  cross-run access control là câu hỏi policy cho tool/model gateway (M4).
+- **Platform limits:** Windows long paths (`MAX_PATH`) giới hạn một số tên file trong fixture;
+  Docker daemon outage được map thành transient sandbox error; chưa có high availability hay
+  multi-host scheduler.
+- **Backup/rollback/migrations:** PostgreSQL migrations đã có (`alembic upgrade head`); backup,
+  restore drill, rollback verification và SLO là deliverable M6 trước khi có release tag.
 
 ## 3. Update log
 
-| Date | Change | Why / evidence |
+| Ngày | Thay đổi | Lý do / bằng chứng |
 |---|---|---|
-| 2026-12-17 | Initial design notes: architectural patterns (thin queue/Claim-Check, fault tolerance, ephemeral one-container-per-attempt, bounded output + manifest v1, single terminal writer, idempotency, fail-closed workspace), three production challenges (cold start, Docker isolation depth, cross-tier observability) and additional production concerns | Created from M1/M2 architecture review; links to `docs/architecture.md`, ADRs, `design/002` Spec vs reality and `reports/sandbox_security.md` |
+| 2026-12-17 | Khởi tạo design notes: architectural patterns (thin queue/Claim-Check, fault tolerance, ephemeral one-container-per-attempt, bounded output + manifest v1, single terminal writer, idempotency, fail-closed workspace), ba production challenges (cold start, Docker isolation depth, cross-tier observability) và các production concern khác | Tạo từ M1/M2 architecture review; liên kết tới `docs/architecture.md`, ADRs, `design/002` Spec vs reality và `reports/sandbox_security.md` |
+| 2026-12-17 | Viết lại toàn bộ file bằng tiếng Việt, giữ nguyên technical terms tiếng Anh và giải thích xen kẽ sau dấu `:` | Theo yêu cầu owner; nội dung kỹ thuật, bằng chứng và link không đổi |
 
-### How to update this file
+### Cách cập nhật file này
 
-1. Update the affected section's **Status** / table row so it matches the code and reports.
-2. Add a row to the [Update log](#update-log) with date, change and evidence link (test, report,
-   ADR, or bug id).
-3. Replace estimates with measured numbers only after the report exists; if not measured, write
-   **not measured**.
-4. If a design decision changes, record it in the ADR first and link it here.
+1. Cập nhật **Status** / hàng trong bảng của section bị ảnh hưởng để khớp với code và reports.
+2. Thêm một dòng vào [Update log](#update-log) gồm ngày, thay đổi và link bằng chứng (test,
+   report, ADR hoặc bug id).
+3. Chỉ thay estimate bằng số đã đo sau khi report tồn tại; nếu chưa đo, ghi rõ **chưa đo (not
+   measured)**.
+4. Nếu một design decision thay đổi, ghi vào ADR trước rồi link lại ở đây.
