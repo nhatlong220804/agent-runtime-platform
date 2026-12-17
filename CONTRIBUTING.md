@@ -37,6 +37,11 @@ when the `docker` CLI is not on `PATH`.
   architectural patterns or production trade-offs (cold start, isolation depth, observability
   scope), update [`docs/design_notes.md`](docs/design_notes.md) and add an update-log row with
   evidence.
+- **Log the work session.** When a work session ends, append an entry to the current milestone's
+  work log (`docs/sessions/M1.md` … `docs/sessions/M6.md`), separated from the previous entry by a
+  horizontal rule (`---`). Record what happened, what was delivered and its evidence, problems and
+  fixes, progress and the predicted next step. Do not number sessions; append rather than rewrite
+  earlier entries.
 - **Numbers need evidence.** Add measured numbers to the README only after they appear in a
   committed report under `reports/`; add the claim to `docs/CLAIMS_REGISTER.md` first.
 - **Update the board.** When behaviour or docs change, update `docs/STATUS.md`,

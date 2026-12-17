@@ -18,6 +18,21 @@ Start here to understand the platform, its contracts and the evidence behind its
 | 9 | [adr/](adr/) | Decisions with alternatives, consequences and revisit triggers |
 | 10 | [reports/README.md](../reports/README.md) | Evidence index: measured, in progress, not started |
 | 11 | [bug_log.md](bug_log.md) | Real defects and test failures found during implementation |
+| [sessions/M1.md](sessions/M1.md) … [sessions/M6.md](sessions/M6.md) | Per-milestone work logs: one chronological entry per work session (separated by `---`) with results, problems/fixes, progress and predicted next |
+
+## Work logs (per milestone)
+
+| Milestone | Work log | Status |
+|---|---|---|
+| M1 Durable run foundation | [sessions/M1.md](sessions/M1.md) | complete (gate passed) |
+| M2 Sandbox + workspace | [sessions/M2.md](sessions/M2.md) | in progress (8/14 tasks) |
+| M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | not started |
+| M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | not started |
+| M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | not started |
+| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | not started |
+
+Each file appends one entry per work session separated by a horizontal rule (`---`); entries are
+not renumbered or rewritten when later sessions change the picture.
 
 ## Engineering standards
 

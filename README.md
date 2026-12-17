@@ -198,6 +198,9 @@ differences are recorded in each design's **Spec vs reality** section.
   [test strategy](docs/TEST_STRATEGY.md) · [threat model](docs/THREAT_MODEL.md) ·
   [security baseline](docs/SECURITY_BASELINE.md) · [runbook](docs/RUNBOOK.md) ·
   [SLO](docs/SLO.md) · [glossary](docs/GLOSSARY.md) · [docs map](docs/README.md).
+- Per-milestone work logs: [M1](docs/sessions/M1.md) · [M2](docs/sessions/M2.md) ·
+  [M3](docs/sessions/M3.md) · [M4](docs/sessions/M4.md) · [M5](docs/sessions/M5.md) ·
+  [M6](docs/sessions/M6.md).
 
 ## Repository map
 

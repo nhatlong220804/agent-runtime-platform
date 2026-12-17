@@ -5,6 +5,17 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — per-milestone work logs (2026-12-17)
+
+- `docs/sessions/M1.md` … `docs/sessions/M6.md` — one chronological work-log file per milestone.
+  Each session entry records what happened/done, results/evidence, problems and fixes, progress
+  and the predicted next step; entries are separated by a horizontal rule (`---`) and appended
+  rather than rewritten. M1 contains 3 entries (design/docs foundation, implementation, CI
+  verification/gate); M2 contains 7 entries (Docker/T01, T02–T05, T06 + repo cleanup, T07, T08 +
+  onboarding audit, design notes, work-log creation); M3–M6 are stubs marked not started.
+- Linked from `docs/README.md` (work logs table + reading order), `CONTRIBUTING.md` (append a
+  session entry when a work session ends) and `README.md` supporting docs.
+
 ### Added — living design notes (2026-12-17)
 
 - `docs/design_notes.md` — living document covering architectural patterns (thin queue/Claim-Check,
