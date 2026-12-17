@@ -5,6 +5,24 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T07 content-addressed blob store + fail-closed restore (2026-12-17)
+
+- `src/agent_platform/workspace/blobs.py` — `BlobStore` with layout
+  `blobs/sha256/<first2>/<full64>`, `put_bytes`/`put_file` via temp file + `os.replace`, per-digest
+  in-process locks and verify-winner fallback for Windows replace races, `get_bytes`/`verify` with
+  size + SHA-256 checks that raise `BlobMissingError`/`BlobCorruptError` naming the blob; manifests
+  stored under `manifests/<run_id>/<attempt>.json` with a no-overwrite-different-bytes guard.
+- `src/agent_platform/workspace/snapshot.py` — `snapshot_workspace` (stores unique blobs + manifest;
+  refuses if a file changes during snapshot) and `restore_workspace` (re-validates manifest,
+  preflights every blob, writes to a staging directory, verifies each restored file's size/hash,
+  swaps into place only on success, leaves no partial destination on failure).
+- Tests: 13 blob store cases + 8 snapshot/restore cases (21 new; 1 symlink skip locally). Whole
+  non-integration suite: 169 collected (167 passed, 2 skipped on Windows symlink permission; CI
+  Linux runs them). `reports/sandbox_security.md`, `reports/README.md`, `STATUS.md`,
+  `TASK_BOARD.md`, `M2-sandbox-workspace.md`, `README.md`, `ROADMAP.md`, `docs/architecture.md`,
+  `docs/case_study.md`, `docs/bug_log.md` (BUG-009), `docs/design/002` Spec vs reality and
+  `docs/adr/002` updated.
+
 ### Changed — repository presentation cleanup (2026-12-17)
 
 - Reworked `README.md` into a public-project front page with CI/Python/license badges, a status

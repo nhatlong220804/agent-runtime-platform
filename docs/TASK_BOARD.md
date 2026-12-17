@@ -46,7 +46,7 @@ or a report line.
 | M2-T04 | S1 Isolation | Bounded stdout/stderr to store refs | T02 | done |
 | M2-T05 | S1 Isolation | SIGTERM → grace → SIGKILL path + trap fixture | T02 | done |
 | M2-T06 | S2 Format | Manifest v1 schema + determinism + version rejection | T02 | done |
-| M2-T07 | S2 Format | Content-addressed blob store (temp+replace, verify) | T06 | todo |
+| M2-T07 | S2 Format | Content-addressed blob store (temp+replace, verify) | T06 | done |
 | M2-T08 | S2 Correctness | Property/fixture tests: dupes, Unicode, symlink, traversal | T06,T07 | todo |
 | M2-T09 | S3 Optim | Dedup → parallel → (packing if profiled) → incremental | T08 | todo |
 | M2-T10 | S4 Bench | Dataset generator + harness (20k/50k, dupes 0/30/70%) | — | todo |
@@ -140,9 +140,9 @@ or a report line.
 | Milestone | Tasks | Done |
 |---|---|---|
 | M1 | 21 | 21 |
-| M2 | 14 | 6 |
+| M2 | 14 | 7 |
 | M3 | 17 | 0 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **27** |
+| **Total** | **95** | **28** |

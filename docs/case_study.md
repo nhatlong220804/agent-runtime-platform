@@ -51,9 +51,9 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
 - M1: 80 unit/API tests, 12 integration tests on real PostgreSQL 16 + Redis 7, and a compose
   smoke run where an API-created run completes through a real RQ worker with ordered events.
 - M2 (in progress): 17 Docker integration tests (exit/timeout/OOM/image-missing mapping, live
-  `docker inspect` isolation controls, bounded output + truncation, SIGTERM/grace/SIGKILL) and
-  34 passed + 1 skipped manifest tests (deterministic canonical bytes, schema rejection, path and
-  symlink containment rules).
+  `docker inspect` isolation controls, bounded output + truncation, SIGTERM/grace/SIGKILL), 34
+  passed + 1 skipped manifest tests, and 21 blob store/snapshot/restore tests (content addressing,
+  atomic writes, fail-closed corrupt/missing blobs, byte-equivalent roundtrip).
 
 ## Trade-offs and open limitations
 
@@ -61,13 +61,14 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
   container-escape audit, gVisor or microVM boundary is claimed.
 - There is no attempt-token fencing yet: completion guards `status`, `row_version` and `attempt`,
   and stale recovery is a primitive without chaos measurement (M3).
-- Output refs are plain store paths; content-addressed workspace blobs, restore equivalence and
-  the 20k–50k file benchmark are the next M2 tasks. No speedup is claimed.
+- The blob store and fail-closed restore are implemented and unit-tested; the full property/path
+  fixture suite, optimization candidates, snapshot/restore benchmark and 20k–50k file profiling
+  are the next M2 tasks. No speedup is claimed yet.
 - The platform is not production-ready: no auth, triggers, observability, tool governance,
   console or high availability yet.
 
 ## Next
 
-Build the content-addressed blob store and snapshot/restore with integrity and path-safety
-tests, profile and benchmark candidates against copy and tar baselines on the recorded hardware,
-then wire the sandbox runner into the worker behind `RUNNER=sandbox`.
+Complete the property/path-safety fixture suite for restore, implement snapshot/restore
+candidates one at a time with profiling, benchmark them against copy and tar baselines on the
+recorded hardware, then wire the sandbox runner into the worker behind `RUNNER=sandbox`.

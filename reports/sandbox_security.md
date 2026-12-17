@@ -4,7 +4,7 @@
 |---|---|
 | Report | `sandbox_security` |
 | Milestone | M2 — Sandbox isolation + integrity |
-| Status | in progress (isolation controls, fact mapping, bounded output, SIGTERM→grace→SIGKILL and manifest v1 determinism/validation measured; blob store integrity + restore path tests pending T07-T08) |
+| Status | in progress (isolation controls, fact mapping, bounded output, SIGTERM→grace→SIGKILL, manifest v1 and blob store/fail-closed restore measured; full restore property/traversal fixtures pending T08) |
 | Date | 2026-12-17 |
 | Commit | M2-T03 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host, Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2, overlayfs — full details in `reports/m2-environment.md`; image `python:3.12-slim`; `python:3.12.10` venv for pytest |
@@ -94,6 +94,39 @@ test skipped on this Windows user because symlink creation is not permitted; CI 
 | File entry validation | `test_invalid_file_entries_rejected` | negative/non-int size, bad sha256, bad mode, unknown type rejected | yes |
 | Builder symlink roundtrip + escape rejection | `test_symlink_entry_roundtrip_and_escape_rejected` | skipped locally (Windows symlink permission); expected to run in CI Linux | n/a locally |
 
+### Content-addressed blob store + fail-closed restore (M2-T07)
+
+Modules: `src/agent_platform/workspace/blobs.py` (`BlobStore`, `BlobStoreError`,
+`BlobMissingError`, `BlobCorruptError`) and `workspace/snapshot.py` (`snapshot_workspace`,
+`restore_workspace`). Unit tests: `tests/unit/test_blob_store.py` (13 cases) and
+`tests/unit/test_workspace_snapshot.py` (8 cases) — local run: **21 passed, 1 skipped** in
+snapshot file (symlink restore skipped on this Windows user; CI Linux runs it). Whole
+non-integration suite: **169 collected, 167 passed, 2 skipped locally**.
+
+Layout: blobs at `blobs/sha256/<first2>/<full64>`; manifests at
+`manifests/<run_id>/<attempt>.json`. Blob writes use a temp file in the same directory and
+`os.replace`; in-process writes for the same digest are serialized and verify the winning blob
+on an `os.replace` conflict.
+
+| Property | Test | Observed | Pass? |
+|---|---|---|---|
+| Content addressing | `test_put_bytes_writes_content_addressed_blob`, `test_put_file_streams_from_source` | digest = SHA-256(content), blob at `blobs/sha256/<first2>/<full64>`, content roundtrips | yes |
+| Idempotent / no temp residue | `test_put_bytes_same_content_is_idempotent_and_leaves_no_temp_files` | same digest, blob dir contains only the blob | yes |
+| Missing blob fails closed | `test_missing_blob_fails_closed` | `BlobMissingError` includes the digest; `verify` fails too | yes |
+| Corrupt blob fails closed | `test_corrupt_blob_fails_closed_and_names_the_blob` | tampered bytes raise `BlobCorruptError` naming the digest | yes |
+| Size verification | `test_verify_checks_expected_size` | wrong expected size raises `BlobCorruptError` | yes |
+| Invalid digest rejected | `test_invalid_digest_rejected` (5 cases) | empty/short/uppercase/non-hex/traversal digests raise `ValueError` | yes |
+| Replace failure leaves no blob/temp | `test_atomic_write_cleans_temp_file_when_replace_fails` | simulated `os.replace` error leaves zero files | yes |
+| Concurrent identical put is safe | `test_concurrent_put_same_blob_is_safe` | 8 concurrent puts yield one valid blob, no temp residue | yes |
+| Snapshot stores unique blobs + manifest | `test_snapshot_stores_blobs_and_manifest_atomically` | duplicate content stored once (2 blob files for 4 files); manifest bytes equal `Manifest.to_bytes()` | yes |
+| Restore is byte-equivalent | `test_restore_roundtrip_is_byte_equivalent` | full tree equality including empty dir | yes |
+| Symlink restore | `test_restore_symlink_when_supported` | skipped locally (Windows symlink permission); CI Linux | n/a locally |
+| Corrupt blob fails closed with no partial dest | `test_corrupt_blob_fails_closed_and_leaves_no_partial_destination` | preflight raises `BlobCorruptError` naming hash; destination absent; no staging leftovers | yes |
+| Missing blob fails closed with no partial dest | `test_missing_blob_fails_closed_and_leaves_no_partial_destination` | `BlobMissingError`; destination absent | yes |
+| Non-empty destination rejected | `test_restore_rejects_non_empty_destination` | `ManifestError`; existing file untouched | yes |
+| Directly constructed unsafe manifest rejected | `test_restore_rejects_directly_constructed_unsafe_manifest` | `ManifestError` before any write; no file escaped | yes |
+| Manifest overwrite guard | `test_snapshot_refuses_to_overwrite_manifest_with_different_bytes` | saving different bytes for same run/attempt raises `ManifestError`; same bytes idempotent | yes |
+
 ### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags + bounded output)
 
 Test files: `tests/integration/test_sandbox_runner.py` (12 tests: 5 direct `DockerSandboxRunner`
@@ -131,8 +164,13 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 - The `docker inspect` isolation test first raced the container start (`State.Running` briefly
   false between create and start) when the runner moved from `subprocess.run` to `Popen`; the
   helper now waits for `State.Running is True` before asserting.
-- Output refs are currently plain store paths under `STORE_DIR` (`outputs/<run>/<attempt>/…`), not
-  yet content-addressed blobs; the CAS workspace store arrives in M2-T07.
+- Output refs are plain store paths under `STORE_DIR` (`outputs/<run>/<attempt>/…`); workspace
+  files are content-addressed blobs under `STORE_DIR/blobs/sha256/…`. Unifying output refs into the
+  CAS store is optional follow-up, not a correctness requirement.
+- On Windows two threads can race `os.replace` on the same blob (sharing violation); the blob
+  store serializes in-process writes per digest and verifies the winner's blob on conflict
+  (`BUG-009`). Cross-process identical writes still rely on atomic replace + hash verification on
+  read.
 - The first version of the runner killed containers immediately with the default `docker kill`
   signal (SIGKILL); timeout tests now prove the two-stage SIGTERM → grace → SIGKILL sequence and
   that a well-behaved agent exits with code 143 before the grace deadline.
@@ -155,19 +193,18 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
 
 ## 4. Next
 
-1. M2-T07 — content-addressed blob store: temp + `os.replace`, hash verify on read, integrity on
-   restore, corrupt/missing blob fails closed.
-2. M2-T08 — property/fixture tests: duplicates, empty files/dirs, Unicode/long names, large file,
+1. M2-T08 — property/fixture tests: duplicates, empty files/dirs, Unicode/long names, large file,
    symlink escape, `..`, absolute paths, stale manifest; then complete this report.
-3. M2-T13 / M2-T09..T12 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle; snapshot/restore
-   optimization, dataset generator, benchmark harness and profiling report.
+2. M2-T09..T12 — snapshot/restore optimization candidates one at a time, dataset generator,
+   benchmark harness and profiling report.
+3. M2-T13 — wire `RUNNER=sandbox` into the M1 worker/API lifecycle with workspace restore/snapshot.
 
 ## 5. Limitations
 
-- This report is **in progress**: blob store integrity/restore, filesystem-level path/symlink
-  fixtures (`..`, absolute, symlink escape on restore), concurrent snapshot/restore and M1
-  integration under `RUNNER=sandbox` are not measured yet. Manifest schema v1 and bounded output
-  are measured above.
+- This report is **in progress**: broader filesystem-level path/symlink fixtures (`..`, absolute,
+  symlink escape on restore), concurrent snapshot/restore, benchmark/path performance and M1
+  integration under `RUNNER=sandbox` are not measured yet. Manifest v1, blob store, fail-closed
+  restore and bounded output are measured above.
 - Isolation is Docker container isolation on a single host; the Docker daemon is trusted. No
   container-escape audit, no gVisor/microVM, no seccomp profile tuning beyond Docker default.
 - CPU/pids exhaustion behaviour is asserted from inspect limits, not measured under stress.

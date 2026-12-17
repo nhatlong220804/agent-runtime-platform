@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M2-T01..T06 implemented; blob store, snapshot/restore and benchmark pending) |
+| Status | in progress (M2-T01..T07 implemented; optimization, path-safety fixtures, benchmark and worker wiring pending) |
 | Milestone | [M2](../milestones/M2-sandbox-workspace.md) |
 | Related ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Measured results | partial: isolation, output capture, signal path and manifest v1 in `reports/sandbox_security.md`; benchmark in `reports/snapshot_benchmark.md` (not started yet) |
+| Measured results | partial: isolation, output capture, signal path, manifest v1, blob store and fail-closed restore in `reports/sandbox_security.md`; benchmark in `reports/snapshot_benchmark.md` (not started yet) |
 
 ## 1. Problem and why now
 
@@ -267,6 +267,7 @@ benchmark land (M2-T14).
 |---|---|---|---|
 | Manifest entries list files, dirs and symlinks; sample shows an empty dir | Builder lists every directory (including parents of files) in sorted byte order | Tests assert directory entries and `stats.dirs` matches | 002 |
 | Symlink target must be relative and stay inside root | `..` that resolves to the workspace root itself is also rejected as ambiguous | Reject targets resolving to `.` or `..` | 002 |
-| Output refs are store keys | Output keys are plain store paths under `STORE_DIR/outputs/<run>/<attempt>/` until the CAS blob store lands | Bounded capture and truncation flags implemented; CAS refs in M2-T07 | 002 |
+| Output refs are store keys | Output keys remain plain store paths under `STORE_DIR/outputs/<run>/<attempt>/`; the CAS blob store keys workspace file content under `STORE_DIR/blobs/sha256/<first2>/<full64>` | Bounded capture and truncation flags implemented; workspace blobs implemented in M2-T07 | 002 |
+| Concurrent identical blob writes are safe via temp file + replace | On Windows two threads can race `os.replace` with a sharing violation; the store serializes writes per digest in-process and verifies the winner's blob on conflict | Per-digest lock plus verify-existing fallback; manifest save refuses to overwrite different bytes | 002 |
 | Wall-clock kill uses SIGTERM, grace, SIGKILL | `grace_seconds` defaults to 5.0 s on the runner; cooperative agents exit on SIGTERM before the grace expires | Signal tests cover handler exit (143) and trap-ignoring fixture (137 after grace) | 003 |
 | Local Docker verified before M2 | Docker Desktop 4.103.0 (WSL2, cgroup v2, overlayfs) installed and recorded; real-symlink unit test skips on a Windows user without symlink permission and runs in CI Linux | `reports/m2-environment.md`, CI | 003 |

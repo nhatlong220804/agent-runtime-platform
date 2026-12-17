@@ -29,7 +29,7 @@ flowchart TB
     WK[SandboxTaskRunner<br/>facts -> lifecycle errors]
     SB[DockerSandboxRunner<br/>one container per attempt]
     OUT[OutputStore<br/>bounded stdout/stderr refs]
-    WS[Workspace manifest v1<br/>blob store next]
+    WS[Workspace store<br/>manifest v1 · CAS blobs · verified restore]
     W --> WK --> SB
     SB --> OUT
     SB -.-> WS
@@ -102,7 +102,13 @@ immutable. Illegal transitions raise `InvalidTransition`; they never return succ
 - Timeout: `SIGTERM`, poll container state up to `grace_seconds` (default 5 s), then `SIGKILL`.
 - Workspace manifest v1: deterministic canonical JSON, sorted relative entries
   (`file`/`dir`/`symlink`), sha256/size/mode, stats with dedup ratio, path-normalisation and
-  symlink-containment validation. Content-addressed blob storage and restore arrive next.
+  symlink-containment validation.
+- Workspace store: content-addressed blobs at `blobs/sha256/<first2>/<full64>` written via temp
+  file + `os.replace`; snapshots store blobs + manifest under `manifests/<run_id>/<attempt>.json`;
+  restore pre-validates the manifest and every blob, writes to a staging directory, verifies each
+  restored file's size and SHA-256, and swaps into place only on success. Corrupt or missing
+  blobs fail closed with the blob hash named and no partial destination. Optimization and the
+  20k–50k file benchmark are pending (M2-T08..T12).
 
 ## Trust zones and boundaries
 
