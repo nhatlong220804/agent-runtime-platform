@@ -8,11 +8,11 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete and verified; M2 in progress** (M2-T01..T09: environment record, sandbox
+> Status: **M1 complete and verified; M2 in progress** (M2-T01..T10: environment record, sandbox
 > contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace
 > manifest v1, content-addressed blob store + fail-closed restore, restore fixture/property
-> suite, optimisation candidates + T09 pilot comparison). Full 20k–50k benchmark/profile and
-> M3–M6 are not started. Every number below is measured and links to the report
+> suite, optimisation candidates + T09 pilot, benchmark generator/harness + full-matrix
+> commands). Full 20k–50k matrix/profile and M3–M6 are not started. Every number below is measured and links to the report
 > that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
@@ -218,7 +218,7 @@ src/agent_platform/
   workspace/    manifest v1, content-addressed blob store, snapshot + fail-closed restore
 migrations/     Alembic env + 0001_initial (runs, run_events)
 tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox)
-scripts/        smoke.py, gen_workspace.py (deterministic dataset), bench_workspace.py (harness)
+scripts/        smoke.py, gen_workspace.py, bench_workspace.py, run_bench_matrix.py
 docs/           designs, ADRs, milestones, working docs, threat model, runbook
 reports/        measured reports + evidence index (m1-verification, m2-environment, sandbox_security)
 Dockerfile      python:3.12-slim, non-root uid 10001
@@ -233,9 +233,10 @@ CONTRIBUTING.md
 - **M2 is in progress.** The sandbox runs containers with isolation controls and maps outcomes;
   the workspace has a deterministic manifest v1, content-addressed blob store and fail-closed
   restore, plus the restore fixture/property suite and optimisation candidates in a 1,500-file
-  pilot. Full 20k–50k benchmark + profiling (M2-T10..T12) and `RUNNER=sandbox` worker wiring
-  (M2-T13) are not done. Pilot shows cold CAS dedup/restore are slower than copy/tar on this
-  Windows host, while incremental warm snapshot beats copy but not tar; no speedup is claimed yet.
+  pilot; harness + full-matrix commands are ready (M2-T10). Full 20k–50k matrix + profiling
+  (M2-T11..T12) and `RUNNER=sandbox` worker wiring (M2-T13) are not done. Pilot shows cold CAS
+  dedup/restore are slower than copy/tar on this Windows host, while incremental warm snapshot
+  beats copy but not tar; no speedup is claimed yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

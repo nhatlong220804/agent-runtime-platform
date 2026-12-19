@@ -278,6 +278,14 @@ def run_benchmark(args) -> dict:
     if not source.is_dir():
         raise FileNotFoundError(f"dataset source does not exist: {source}")
 
+    if args.repetitions < 1:
+        raise ValueError("repetitions must be >= 1")
+    warmup_rounds = getattr(args, "warmup", 1)
+    if warmup_rounds < 0:
+        raise ValueError("warmup must be >= 0")
+    verify_cadence = getattr(args, "verify", "every")
+    if verify_cadence not in ("every", "first"):
+        raise ValueError("verify must be 'every' or 'first'")
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
     unknown = [m for m in methods if m not in ALL_METHODS]
     if unknown:
@@ -324,8 +332,12 @@ def run_benchmark(args) -> dict:
         m: {"snapshot_ms": [], "restore_ms": [], "stored_bytes": [], "verified_reps": 0}
         for m in methods
     }
+    phases = [f"warmup-{i}" for i in range(warmup_rounds)] + [
+        f"rep{r}" for r in range(args.repetitions)
+    ]
     verified = True
-    for phase in ["warmup"] + [f"rep{r}" for r in range(args.repetitions)]:
+    verified_reps_count = 0
+    for phase in phases:
         order = methods[:]
         rng.shuffle(order)
         for method in order:
@@ -335,14 +347,24 @@ def run_benchmark(args) -> dict:
                 runner = Runner(source, work_root, jobs=args.jobs, tar_bin=tar_bin)
                 runner.cleanup_work()
             record = runner.run_method(method, phase)
-            if tree_fingerprint(record["dest"]) != src_fp:
-                verified = False
-                raise RuntimeError(f"restore verification failed for method={method} phase={phase}")
-            if phase != "warmup":
+            should_verify = (
+                verify_cadence == "every"
+                or phase.startswith("warmup")
+                or phase == "rep0"
+            )
+            if should_verify:
+                if tree_fingerprint(record["dest"]) != src_fp:
+                    verified = False
+                    raise RuntimeError(
+                        f"restore verification failed for method={method} phase={phase}"
+                    )
+                verified_reps_count += 1
+            if not phase.startswith("warmup"):
                 results[method]["snapshot_ms"].append(record["snapshot_ms"])
                 results[method]["restore_ms"].append(record["restore_ms"])
                 results[method]["stored_bytes"].append(record["stored_bytes"])
-                results[method]["verified_reps"] += 1
+                if should_verify:
+                    results[method]["verified_reps"] += 1
             # Clean per-rep work unless it is the warm store or warm store itself.
             if method == "incremental_warm":
                 if record["dest"].exists():
@@ -376,12 +398,18 @@ def run_benchmark(args) -> dict:
             "dupes": args.dupes,
             "seed": args.seed,
             "repetitions": args.repetitions,
-            "warmup": 1,
+            "warmup": warmup_rounds,
             "jobs": args.jobs,
             "methods": methods,
             "order_seed": args.order_seed,
             "tar_bin": tar_bin,
+            "verify": verify_cadence,
         },
+        "protocol_warning": (
+            None
+            if args.repetitions >= 5 and warmup_rounds >= 1 and verify_cadence == "every"
+            else "not the full M2 protocol (requires >=5 reps, warm-up>=1, verify=every)"
+        ),
         "environment": environment(),
         "dataset": dataset_stats,
         "cache_state": {
@@ -397,6 +425,11 @@ def run_benchmark(args) -> dict:
         "percentile_definition": "linear interpolation; p50=median; p95=0.95 rank",
         "verification": {
             "all_restores_byte_equivalent": verified,
+            "verify_cadence": verify_cadence,
+            "verified_restores": verified_reps_count,
+            "verified_timed_reps_per_method": {
+                m: results[m]["verified_reps"] for m in methods
+            },
             "source_fingerprint_entries": len(src_fp),
         },
         "methods": summary,
@@ -421,6 +454,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset-dir", default=None)
     parser.add_argument("--overwrite-dataset", action="store_true")
     parser.add_argument("--repetitions", type=int, default=5)
+    parser.add_argument("--warmup", type=int, default=1)
+    parser.add_argument("--verify", choices=["every", "first"], default="every")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--methods", default=",".join(ALL_METHODS))
     parser.add_argument("--out", default="reports/local/bench_workspace.json")

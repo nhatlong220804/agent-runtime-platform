@@ -4,7 +4,7 @@
 |---|---|
 | Report | `snapshot_benchmark` |
 | Milestone | M2 — snapshot/restore candidate comparison + benchmark |
-| Status | in progress — pilot comparison measured (M2-T09); full 20k–50k matrix, profiling and final report pending (M2-T10..T12) |
+| Status | in progress — pilot comparison measured (M2-T09); generator/harness + full-matrix commands ready (M2-T10); full 20k–50k matrix run, profiling and final report pending (M2-T11..T12) |
 | Date | 2026-12-17 |
 | Commit | M2-T09 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host (`SUBIN`), Python 3.12.10, 16 logical CPUs visible, NTFS NVMe; Docker Desktop environment record in `reports/m2-environment.md` (benchmark ran host-side, not inside a container) |
@@ -58,6 +58,41 @@
   deferred to M2-T11 profile evidence (ADR 002 / design 002 open question). It is recorded under
   `failed_or_excluded` in the raw JSON.
 
+## Benchmark commands (M2-T10)
+
+The generator is deterministic by seed (unit tests assert identical manifests for the same
+seed) and supports any size/duplicate ratio; the harness defaults to 5 timed repetitions after
+1 warm-up round and records the protocol warning if run with fewer repetitions or without
+`--verify every`. Full matrix (20k/50k × dupes 0/30/70%, seed 42, >=5 reps) — **not run yet**
+at M2-T10; raw JSON and report numbers will be added in M2-T12:
+
+```bash
+# Host-side (Windows/Linux) — 6 combinations, raw JSON under reports/local/bench-matrix/
+python scripts/run_bench_matrix.py --sizes 20000,50000 --dupes 0,0.3,0.7 \
+  --seed 42 --repetitions 5 --warmup 1 --jobs 4 --verify every \
+  --out-dir reports/local/bench-matrix --dataset-root reports/local/datasets
+
+# Single dataset / candidate comparison
+python scripts/gen_workspace.py --out reports/local/datasets/ds-20000-dupes-30 \
+  --files 20000 --dupes 0.3 --seed 42
+python scripts/bench_workspace.py --source reports/local/datasets/ds-20000-dupes-30 \
+  --repetitions 5 --warmup 1 --jobs 4 --verify every \
+  --out reports/local/bench-20000-dupes-30.json
+
+# Container-side full matrix (Linux overlayfs inside Docker Desktop WSL2; keeps dataset/work
+# inside the container filesystem so host NTFS overhead is not measured; raw JSON written
+# through the /repo bind mount). Tested smoke: `--files 300/1500 --repetitions 1`.
+docker run --rm -v "$PWD:/repo" -e PYTHONPATH=/repo/src -w /repo python:3.12-slim \
+  python /repo/scripts/run_bench_matrix.py --sizes 20000,50000 --dupes 0,0.3,0.7 \
+  --seed 42 --repetitions 5 --warmup 1 --jobs 4 --verify first \
+  --dataset-root /tmp/bench-datasets --out-dir /repo/reports/local/bench-matrix
+```
+
+Container environment (recorded for the full-matrix run): Linux `6.18.58.1-microsoft-standard-WSL2`
+x86_64, Python 3.12.16, 16 logical CPUs, overlayfs inside the Docker Desktop 4.103.0 / Engine
+29.10.2 WSL2 VM (16 CPUs / 15.54 GiB RAM visible to the VM), `python:3.12-slim` image; full
+host/Docker details in `reports/m2-environment.md`.
+
 ## 2. Worse than expected
 
 - Cold content-addressed snapshot/restore is **much slower** than `copy`/`tar` at 1,500 files on
@@ -100,13 +135,13 @@
 
 ## 4. Next
 
-1. M2-T10 — document dataset/harness commands and run the full 20k/50k × dupes 0/30/70 matrix
-   (>= 5 repetitions, warm-up, cache labels, raw JSON retained), after deciding harness
-   verification cadence so runs finish in reasonable time.
-2. M2-T11 — profile the selected path with cProfile and py-spy on the selected dataset; record
+1. M2-T11 — profile the selected path with cProfile and py-spy on the selected dataset; record
    hot functions and share; decide packing based on that profile.
-3. M2-T12 — complete this report with baseline/candidate tables, p50/p95, bytes stored/read,
-   cold/warm labels, workloads where the method loses, hardware line and raw-data paths.
+2. M2-T12 — run the full 20k/50k × dupes 0/30/70% matrix with the documented commands (>=5 reps,
+   warm-up, raw JSON retained; use `--verify first` only if disclosed and still verify each method
+   at warm-up/first timed rep) and complete this report with baseline/candidate tables, p50/p95,
+   bytes stored/read, cold/warm labels, losses, hardware line and raw paths.
+3. M2-T13 — wire `RUNNER=sandbox` into the worker/API lifecycle.
 
 ## 5. Limitations
 

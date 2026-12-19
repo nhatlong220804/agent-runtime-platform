@@ -1,26 +1,26 @@
 # Project Status
 
 > Single source of truth for progress. Updated at the end of every session. Status changes only
-> with evidence. Last updated: **2026-12-17** (M2-T01..T09 complete: sandbox, workspace store, fixtures, optimisation candidates + pilot benchmark).
+> with evidence. Last updated: **2026-12-19** (M2-T01..T10 complete: optimisation pilot + generator/harness full-matrix commands ready).
 
 ## Snapshot
 
 | Item | Value |
 |---|---|
-| Phase | M1 **complete** (gate passed); M2 **in progress** - M2-T01..T09 done (9/14 tasks; S3 optimisation candidates + pilot comparison) |
+| Phase | M1 **complete** (gate passed); M2 **in progress** - M2-T01..T10 done (10/14 tasks; S3 optimisation + S4 harness/matrix commands) |
 | Repository | Public GitHub repo `nhatlong220804/agent-runtime-platform`, branch `main`, CI green |
-| Code written | M1 run foundation + M2 `sandbox/` contract, `DockerSandboxRunner` (isolation controls, bounded stdout/stderr capture to `STORE_DIR`, SIGTERM→grace→SIGKILL timeout, OOM/image facts), `SandboxTaskRunner` worker adapter, `workspace/manifest.py` (schema v1), `workspace/blobs.py` (content-addressed blob store + stale-attempt guard) and `workspace/snapshot.py` (snapshot + fail-closed restore with single-pass ingest, parallel jobs, incremental/warm snapshot, direct staging restore writes + final-swap retry), plus `scripts/gen_workspace.py` / `scripts/bench_workspace.py` |
+| Code written | M1 run foundation + M2 `sandbox/` contract, `DockerSandboxRunner` (isolation controls, bounded stdout/stderr capture to `STORE_DIR`, SIGTERM→grace→SIGKILL timeout, OOM/image facts), `SandboxTaskRunner` worker adapter, `workspace/manifest.py` (schema v1), `workspace/blobs.py` (content-addressed blob store + stale-attempt guard) and `workspace/snapshot.py` (snapshot + fail-closed restore with single-pass ingest, parallel jobs, incremental/warm snapshot, direct staging restore writes + final-swap retry), plus `scripts/gen_workspace.py`, `scripts/bench_workspace.py` (warm-up/verify cadence options), `scripts/run_bench_matrix.py` |
 | Tests | 206 non-integration tests (201 passed, 5 skipped locally - Windows symlink/POSIX-mode skips; CI Linux runs them), 17 Docker sandbox integration tests (local; CI), 12 PostgreSQL/Redis integration tests (CI), compose smoke (CI + local) |
 | Reports complete | 2 of 15 planned (`reports/m1-verification.md`, `reports/m2-environment.md`); `reports/sandbox_security.md` in progress; `reports/snapshot_benchmark.md` in progress (T09 pilot) |
 | Milestone gates passed | 1 of 6 (M1) |
-| Next action | M2-T10: document dataset/harness commands and run the full 20k–50k × dupes 0/30/70% matrix (>=5 reps, warm-up, cache labels, raw JSON); decide verification cadence so runs finish in reasonable time |
+| Next action | M2-T11: profile selected snapshot/restore path with cProfile + py-spy (record top functions and share; decide packing from evidence), then M2-T12 full 20k/50k × dupes 0/30/70% matrix + final report |
 
 ## Milestones
 
 | Milestone | Design | Tasks done | Gate | Report | Notes |
 |---|---|---|---|---|---|
 | M1 Foundation | implemented and verified | 21 / 21 | 8 / 8 passed | complete — `reports/m1-verification.md` | CI run 50032044745: `lint-test`, `integration`, `compose-smoke` all green |
-| M2 Sandbox + workspace | draft (design complete) | 9 / 14 | 0 / 9 | in progress — S1+S2+S3 optimisation candidates/pilot done; `sandbox_security.md` in progress; `snapshot_benchmark.md` pilot in progress | Windows host benchmark pilot (1,500 files, 30% dupes, 3 reps): cold dedup/restore slower than copy/tar; incremental warm snapshot faster than copy but slower than tar; no speedup claim yet; 17 Docker integration + 206 non-integration tests |
+| M2 Sandbox + workspace | draft (design complete) | 10 / 14 | 0 / 9 | in progress — S3 optimisation pilot + S4 generator/harness/full-matrix commands done; `sandbox_security.md` in progress; `snapshot_benchmark.md` pilot in progress | Windows host pilot (1,500 files, 30% dupes, 3 reps): cold dedup/restore slower than copy/tar; incremental warm snapshot faster than copy but slower than tar; full 20k–50k matrix run pending T12; 17 Docker integration + 206 non-integration tests |
 | M3 Triggers + observability + recovery | draft (design complete) | 0 / 17 | 0 / 8 | not started | blocked by M2 |
 | M4 MCP gateway + policy + budgets | draft (design complete) | 0 / 17 | 0 / 7 | not started | blocked by M3 |
 | M5 Version diff + console | draft (design complete) | 0 / 13 | 0 / 8 | not started | blocked by M4 |
@@ -30,20 +30,20 @@
 
 | Field | Value |
 |---|---|
-| Task | M2-T09 complete; next is M2-T10 |
+| Task | M2-T10 complete; next is M2-T11 |
 | Blocked by | none for M2 on this host (Docker Desktop WSL2 verified; see `reports/m2-environment.md`) |
 | Decisions open | none blocking M2 design; ADRs 002–010 remain proposed |
 | Environment | Windows 11 Pro, Python 3.12.10, Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2, cgroup v2, overlayfs), 16 vCPU / 15.54 GiB Docker VM on i5-13400F / 31.8 GiB host, NTFS NVMe; GitHub Actions `ubuntu-latest` for CI |
 
 ## Next three actions
 
-1. M2-T10 — document generator/harness commands and run the full 20k/50k × dupes 0/30/70%
-   matrix (>= 5 repetitions after warm-up, cache labels, raw JSON retained); tune verification
-   cadence/disk cleanup so full runs finish in reasonable time.
-2. M2-T11 — profile selected path with cProfile + py-spy; record hot functions/share; decide
-   packing from profile evidence.
-3. M2-T12..T13 — complete `reports/snapshot_benchmark.md` (p50/p95, losses, hardware, raw
-   paths), then wire `RUNNER=sandbox` into the worker/API lifecycle.
+1. M2-T11 — profile the selected snapshot/restore path with cProfile + py-spy on the selected
+   dataset; record top functions and share; decide packing from profile evidence.
+2. M2-T12 — run the full 20k/50k × dupes 0/30/70% matrix using `scripts/run_bench_matrix.py`
+   (container-side to avoid host NTFS overhead, or host-side with recorded env; >=5 reps,
+   warm-up, cache labels, raw JSON kept) and complete `reports/snapshot_benchmark.md`.
+3. M2-T13..T14 — wire `RUNNER=sandbox` into the worker/API lifecycle, accept ADR 002/003 and
+   close the M2 gate.
 
 ## Evidence counters (proof inventory)
 
@@ -83,3 +83,4 @@
 | 2026-12-17 | Added living `docs/design_notes.md`: architectural patterns with evidence/status, production considerations (cold start latency not yet measured, Docker isolation depth + gVisor/Kata/Firecracker, cross-tier observability for end-to-end run tracing, other production concerns), update log; linked from README, docs map and CONTRIBUTING. | `docs/design_notes.md` | M2-T09 |
 | 2026-12-17 | Added per-milestone work logs `docs/sessions/M1.md` … `M6.md` (entries separated by `---`, no session numbers), reconstructed M1 (3 entries) and M2 (7 entries) from git log/reports/status, M3–M6 stubs; linked docs map, CONTRIBUTING and README. | `docs/sessions/` | M2-T09 |
 | 2026-12-17 | M2-T09 implemented: single-pass `BlobStore.ingest_file`, `has_blob`, `scan_tree`/`assemble_manifest` refactor, `snapshot_workspace(jobs, incremental)`, parallel restore + direct staging writes + final-swap retry (BUG-011); dataset generator + benchmark harness; pilot 1,500 files / 30% dupes / 3 reps raw JSON `reports/local/t09-candidates-1500-30.json`. 206 non-integration tests (201 passed, 5 skipped local). | `src/agent_platform/workspace/`, `scripts/gen_workspace.py`, `scripts/bench_workspace.py`, `reports/snapshot_benchmark.md` | M2-T10 |
+| 2026-12-19 | M2-T10 implemented: `--warmup`, `--verify {every,first}` + protocol warning/verification metadata in `scripts/bench_workspace.py`; `scripts/run_bench_matrix.py` drives 20k/50k × dupes 0/0.3/0.7 matrix with raw JSON per combo; commands documented in `reports/snapshot_benchmark.md` (host + container-side); smoke-tested matrix driver (60 files × dupes 0/30%, copy/tar, verified) and container smoke (300/1,500 files 1 rep). Full matrix still pending T12; no speedup claim. Tests 206 (201 passed, 5 skipped local) unchanged. | `scripts/bench_workspace.py`, `scripts/run_bench_matrix.py`, `reports/snapshot_benchmark.md` | M2-T11 |

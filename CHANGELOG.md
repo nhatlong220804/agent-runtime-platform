@@ -5,6 +5,22 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T10 full-matrix benchmark harness and commands (2026-12-19)
+
+- `scripts/bench_workspace.py`: configurable `--warmup` (default 1), `--verify {every,first}`
+  cadence (default `every`), raw JSON records warm-up, verification cadence, verified restores
+  and a `protocol_warning` when below the full protocol (>=5 reps, warm-up >=1, verify=every).
+- `scripts/run_bench_matrix.py`: drives the full 20k/50k × dupes 0/30/70% matrix (seed 42,
+  5 reps after warm-up, all methods) writing one raw JSON per combination; smoke-tested on
+  60-file dataset with `copy,tar` (verified).
+- `reports/snapshot_benchmark.md`: added documented host-side and container-side full-matrix
+  commands + container environment facts (Linux 6.18.58.1 WSL2, Python 3.12.16, overlayfs,
+  16 CPUs); full 20k–50k matrix still pending M2-T12, no speedup claim. Container smoke
+(300/1,500 files, 1 rep) is exploratory only; host pilot numbers remain separate.
+- `STATUS.md`/`TASK_BOARD.md` (M2 10/14, total 31/95), M2 milestone, design 002 status,
+  `ROADMAP.md`, `README.md`, M2 session log entry updated; tests unchanged (206 collected,
+  201 passed, 5 skipped locally).
+
 ### Added — M2-T09 snapshot/restore optimisation candidates + benchmark harness pilot (2026-12-17)
 
 - Workspace refactor/candidates: `scan_tree`/`assemble_manifest`/`hash_file` split in

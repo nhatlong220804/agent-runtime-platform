@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M2-T01..T09 implemented; full benchmark/profile/worker wiring pending) |
+| Status | in progress (M2-T01..T10 implemented; full benchmark run/profile/worker wiring pending) |
 | Milestone | [M2](../milestones/M2-sandbox-workspace.md) |
 | Related ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
 | Measured results | partial: isolation, output capture, signal path, manifest v1, blob store, fail-closed restore and fixtures in `reports/sandbox_security.md`; T09 pilot comparison in `reports/snapshot_benchmark.md` (in progress; full 20k–50k matrix pending) |
