@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..domain.models import Run, RunEvent
+from ..domain.models import Run, RunEvent, Schedule
 
 
 class EchoInput(BaseModel):
@@ -94,6 +94,48 @@ class RunEventListOut(BaseModel):
     count: int
 
 
+class ScheduleCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_name: str = Field(min_length=1, max_length=100)
+    agent_version: str = Field(min_length=1, max_length=64)
+    cron_expr: str = Field(min_length=1, max_length=64)
+    timezone: str = Field(min_length=1, max_length=64)
+    input: EchoInput | SandboxInput
+    timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
+    max_attempts: int | None = Field(default=None, ge=1, le=10)
+    enabled: bool = True
+
+
+class SchedulePatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    cron_expr: str | None = Field(default=None, min_length=1, max_length=64)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class ScheduleOut(BaseModel):
+    id: str
+    agent_name: str
+    agent_version: str
+    cron_expr: str
+    timezone: str
+    input: dict[str, Any]
+    timeout_seconds: int
+    max_attempts: int
+    enabled: bool
+    next_run_at: datetime
+    last_slot_utc: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ScheduleListOut(BaseModel):
+    items: list[ScheduleOut]
+    count: int
+
+
 def to_run_out(run: Run) -> RunOut:
     return RunOut(
         id=run.id,
@@ -119,6 +161,24 @@ def to_run_out(run: Run) -> RunOut:
         error_message=run.error_message,
         created_at=run.created_at,
         updated_at=run.updated_at,
+    )
+
+
+def to_schedule_out(schedule: Schedule) -> ScheduleOut:
+    return ScheduleOut(
+        id=schedule.id,
+        agent_name=schedule.agent_name,
+        agent_version=schedule.agent_version,
+        cron_expr=schedule.cron_expr,
+        timezone=schedule.timezone,
+        input=schedule.input,
+        timeout_seconds=schedule.timeout_seconds,
+        max_attempts=schedule.max_attempts,
+        enabled=schedule.enabled,
+        next_run_at=schedule.next_run_at,
+        last_slot_utc=schedule.last_slot_utc,
+        created_at=schedule.created_at,
+        updated_at=schedule.updated_at,
     )
 
 

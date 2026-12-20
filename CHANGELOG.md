@@ -5,6 +5,27 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T05 schedule CRUD API and chat trigger variant (2026-12-20)
+
+- `api/schedules.py` + `service/schedules.py`: `POST /schedules` (201, validates cron,
+  timezone, input, timeout/attempts and computes `next_run_at`), `GET /schedules?enabled=`
+  (`{items, count}` ordered by `next_run_at, id`), `PATCH /schedules/{id}` (partial
+  `{enabled?, cron_expr?, timezone?}`, recomputes `next_run_at` on expression/timezone change
+  or re-enable, no-op idempotent, 404 `schedule_not_found`, 422 `invalid_request`);
+  `ScheduleCreateRequest`/`SchedulePatchRequest`/`ScheduleOut`/`ScheduleListOut` schemas;
+  repositories add `list_schedules`/`update_schedule`; design 003 §5.2/§5.3 contract updated.
+- `POST /runs?trigger_type=chat` creates a chat run with agent-scoped hashed
+  `chat_trigger_key = sha256("chat|" + agent_name + "|" + idempotency_key)` so the raw
+  `Idempotency-Key` is not exposed and per-agent API idempotency scope is preserved;
+  unsupported `trigger_type` values on `POST /runs` return 422 `invalid_request`.
+- Tests: service schedule defaults/timezone/validation/patch/filter/chat key units; API
+  contract tests for schedules 201/422/list filter/patch/404 and chat 201/replay/conflict/
+  agent scope/unsupported trigger; PostgreSQL schedule list/filter/update integration test.
+  Local PG 16/Redis 7 + Docker sandbox: 49 integration passed; 289 non-integration (284 passed,
+  5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 5/17, total 40/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + schedules/chat pattern row, M3 session log, README/ROADMAP.
+
 ### Added — M3-T04 signed webhook trigger with HMAC skew window and delivery-id dedupe (2026-12-20)
 
 - `api/webhooks.py`: `POST /webhooks/{source}` verifies

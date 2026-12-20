@@ -261,6 +261,37 @@ class SqlRepository:
             session.refresh(row)
             return row_to_schedule(row)
 
+    def list_schedules(self, *, enabled: bool | None = None) -> list[Schedule]:
+        conditions = []
+        if enabled is not None:
+            conditions.append(ScheduleRow.enabled == enabled)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(ScheduleRow)
+                    .where(*conditions)
+                    .order_by(ScheduleRow.next_run_at.asc(), ScheduleRow.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_schedule(r) for r in rows]
+
+    def update_schedule(self, schedule: Schedule) -> Schedule | None:
+        try:
+            uuid.UUID(str(schedule.id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(ScheduleRow, schedule.id)
+            if row is None:
+                return None
+            for field in SCHEDULE_FIELDS[1:]:
+                setattr(row, field, getattr(schedule, field))
+            session.commit()
+            session.refresh(row)
+            return row_to_schedule(row)
+
     def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._sf() as session:
             rows = (

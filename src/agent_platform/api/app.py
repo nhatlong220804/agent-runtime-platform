@@ -19,8 +19,11 @@ from ..config import Settings
 from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
+from ..domain.models import chat_trigger_key
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
+from ..service.schedules import ScheduleService
+from .schedules import build_schedule_router
 from .schemas import (
     RunCreateRequest,
     RunEventListOut,
@@ -59,6 +62,7 @@ def create_app(
         queue = RQQueue(settings.redis_url)
 
     service = RunService(repository, clock, settings)
+    schedule_service = ScheduleService(repository, clock, settings)
 
     app = FastAPI(
         title="Agent Runtime Platform",
@@ -73,6 +77,7 @@ def create_app(
     app.state.queue = queue
     app.state.clock = clock
     app.state.service = service
+    app.state.schedule_service = schedule_service
     app.state.engine = engine
 
     @app.exception_handler(DomainError)
@@ -101,9 +106,17 @@ def create_app(
         payload: RunCreateRequest,
         response: Response,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+        trigger_type: str = Query(default="api"),
     ) -> RunOut:
         if idempotency_key is None:
             raise InvalidRequest("Idempotency-Key header is required")
+        if trigger_type not in {"api", "chat"}:
+            raise InvalidRequest("trigger_type must be 'api' or 'chat' on POST /runs")
+        trigger_key = (
+            chat_trigger_key(payload.agent_name, idempotency_key)
+            if trigger_type == "chat"
+            else None
+        )
         result = service.create_run(
             agent_name=payload.agent_name,
             agent_version=payload.agent_version,
@@ -111,6 +124,8 @@ def create_app(
             idempotency_key=idempotency_key,
             timeout_seconds=payload.timeout_seconds,
             max_attempts=payload.max_attempts,
+            trigger_type=trigger_type,
+            trigger_key=trigger_key,
         )
         if result.created:
             try:
@@ -166,6 +181,7 @@ def create_app(
     def cancel_run(run_id: str) -> RunOut:
         return to_run_out(service.cancel_run(_require_uuid(run_id)))
 
+    app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(
         build_webhook_router(service=service, queue=queue, clock=clock, settings=settings)
     )

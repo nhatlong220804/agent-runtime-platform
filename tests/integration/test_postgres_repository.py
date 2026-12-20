@@ -343,6 +343,62 @@ def test_schedule_repository_roundtrip_on_postgres(repo):
     assert repo.get_schedule("missing") is None
 
 
+def test_schedule_repository_list_filter_and_update_on_postgres(repo):
+    from dataclasses import replace
+
+    from agent_platform.domain.models import Schedule
+
+    now = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+    first = Schedule(
+        id=str(uuid.uuid4()),
+        agent_name="echo",
+        agent_version="0.1.0",
+        cron_expr="*/5 * * * *",
+        timezone="UTC",
+        input={"message": "first"},
+        timeout_seconds=30,
+        max_attempts=3,
+        enabled=True,
+        next_run_at=now.replace(minute=5),
+        last_slot_utc=None,
+        created_at=now,
+        updated_at=now,
+    )
+    second = replace(
+        first,
+        id=str(uuid.uuid4()),
+        cron_expr="0 9 * * *",
+        input={"message": "second"},
+        enabled=False,
+        next_run_at=now.replace(day=2),
+    )
+    repo.create_schedule(second)
+    repo.create_schedule(first)
+
+    all_items = repo.list_schedules()
+    assert [s.id for s in all_items] == [first.id, second.id]
+    assert [s.id for s in repo.list_schedules(enabled=True)] == [first.id]
+    assert [s.id for s in repo.list_schedules(enabled=False)] == [second.id]
+
+    updated_at = now.replace(minute=2)
+    updated = repo.update_schedule(
+        replace(
+            first,
+            enabled=False,
+            cron_expr="*/10 * * * *",
+            next_run_at=now.replace(minute=10),
+            updated_at=updated_at,
+        )
+    )
+    assert updated is not None
+    assert updated.enabled is False and updated.cron_expr == "*/10 * * * *"
+    assert updated.next_run_at == now.replace(minute=10)
+    assert updated.updated_at == updated_at
+    assert repo.get_schedule(first.id) == updated
+    assert repo.update_schedule(replace(first, id=str(uuid.uuid4()))) is None
+    assert repo.update_schedule(replace(first, id="not-a-uuid")) is None
+
+
 def test_schedules_table_roundtrip_and_run_link(engine, repo):
     clock = FakeClock()
     now = clock.now()

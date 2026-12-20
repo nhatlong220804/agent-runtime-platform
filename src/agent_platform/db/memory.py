@@ -93,6 +93,21 @@ class InMemoryRepository:
             self._schedules[schedule.id] = copy.deepcopy(schedule)
             return copy.deepcopy(schedule)
 
+    def list_schedules(self, *, enabled: bool | None = None) -> list[Schedule]:
+        with self._lock:
+            items = list(self._schedules.values())
+            if enabled is not None:
+                items = [s for s in items if s.enabled == enabled]
+            items.sort(key=lambda s: (s.next_run_at, s.id))
+            return [copy.deepcopy(s) for s in items]
+
+    def update_schedule(self, schedule: Schedule) -> Schedule | None:
+        with self._lock:
+            if schedule.id not in self._schedules:
+                return None
+            self._schedules[schedule.id] = copy.deepcopy(schedule)
+            return copy.deepcopy(schedule)
+
     def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._lock:
             stale = [

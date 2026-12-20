@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -43,25 +44,17 @@ def _bounded_str(value: Any, name: str, lo: int, hi: int) -> str:
     return value
 
 
-def validate_create_request(
+def validate_run_spec(
     *,
     agent_name: str,
     agent_version: str,
     input: dict[str, Any],
     timeout_seconds: int,
     max_attempts: int,
-    idempotency_key: str,
     max_input_bytes: int,
 ) -> None:
     _bounded_str(agent_name, "agent_name", AGENT_NAME_MIN, AGENT_NAME_MAX)
     _bounded_str(agent_version, "agent_version", AGENT_VERSION_MIN, AGENT_VERSION_MAX)
-    if not isinstance(idempotency_key, str) or not (
-        IDEMPOTENCY_KEY_MIN <= len(idempotency_key) <= IDEMPOTENCY_KEY_MAX
-    ):
-        raise InvalidRequest(
-            f"Idempotency-Key must be a string of {IDEMPOTENCY_KEY_MIN}.."
-            f"{IDEMPOTENCY_KEY_MAX} characters"
-        )
     if not isinstance(input, dict):
         raise InvalidRequest("input must be a JSON object")
     if input_size_bytes(input) > max_input_bytes:
@@ -77,6 +70,33 @@ def validate_create_request(
     if not (MAX_ATTEMPTS_MIN <= max_attempts <= MAX_ATTEMPTS_MAX):
         raise InvalidRequest(
             f"max_attempts must be between {MAX_ATTEMPTS_MIN} and {MAX_ATTEMPTS_MAX}"
+        )
+
+
+def validate_create_request(
+    *,
+    agent_name: str,
+    agent_version: str,
+    input: dict[str, Any],
+    timeout_seconds: int,
+    max_attempts: int,
+    idempotency_key: str,
+    max_input_bytes: int,
+) -> None:
+    validate_run_spec(
+        agent_name=agent_name,
+        agent_version=agent_version,
+        input=input,
+        timeout_seconds=timeout_seconds,
+        max_attempts=max_attempts,
+        max_input_bytes=max_input_bytes,
+    )
+    if not isinstance(idempotency_key, str) or not (
+        IDEMPOTENCY_KEY_MIN <= len(idempotency_key) <= IDEMPOTENCY_KEY_MAX
+    ):
+        raise InvalidRequest(
+            f"Idempotency-Key must be a string of {IDEMPOTENCY_KEY_MIN}.."
+            f"{IDEMPOTENCY_KEY_MAX} characters"
         )
 
 
@@ -139,6 +159,12 @@ class RunEvent:
     message: str | None
     details: dict[str, Any] = field(default_factory=dict)
     created_at: datetime | None = None
+
+
+def chat_trigger_key(agent_name: str, idempotency_key: str) -> str:
+    """Deterministic chat trigger key scoped per agent, without exposing the raw key."""
+    material = f"chat|{agent_name}|{idempotency_key}".encode()
+    return hashlib.sha256(material).hexdigest()
 
 
 def validate_trigger_identity(

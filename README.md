@@ -8,7 +8,7 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T04
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T05
 > complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
@@ -20,9 +20,10 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > overdue no-burst, worker role flag); M3-T03 makes cron slot math DST-aware (fall-back repeated
 > hour = two runs, spring-forward skipped hour = zero runs + warning) and logs missed-slot
 > warnings; M3-T04 adds the signed webhook trigger (`POST /webhooks/{source}`, HMAC-SHA256,
-> ±300 s skew, constant-time compare, delivery-id/body-hash dedupe, 201/200/401/404/409).
-> Chat trigger, schedules CRUD, events/SSE, fencing/reaper, observability, load/chaos reports and
-> M4–M6 are not done yet.
+> ±300 s skew, constant-time compare, delivery-id/body-hash dedupe, 201/200/401/404/409);
+> M3-T05 adds `/schedules` CRUD (cron/timezone/input validation, next_run_at recompute) and
+> `POST /runs?trigger_type=chat` with an agent-scoped hashed trigger key. Events/SSE,
+> fencing/reaper, observability, load/chaos reports and M4–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -243,7 +244,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01..T04 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is in progress (M3-T01..T05 complete).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -254,9 +255,10 @@ CONTRIBUTING.md
   catch-up burst; M3-T03 adds DST-aware slot math (fall-back repeated hour = two runs,
   spring-forward skipped hour = zero runs + warning) and missed-slot warning logs; M3-T04 adds
   the signed webhook trigger (`POST /webhooks/{source}`, HMAC-SHA256 over `timestamp.raw_body`,
-  ±300 s skew, constant-time compare, delivery-id/body-hash dedupe, 201/200/401/404/409). Chat
-  trigger, schedules CRUD, events/SSE, fencing/reaper, observability, load/chaos reports and
-  M4–M6 are not done yet.
+  ±300 s skew, constant-time compare, delivery-id/body-hash dedupe, 201/200/401/404/409);
+  M3-T05 adds `/schedules` CRUD (cron/timezone/input validation, `next_run_at` recompute,
+  enable/disable) and `POST /runs?trigger_type=chat` with an agent-scoped hashed trigger key.
+  Events/SSE, fencing/reaper, observability, load/chaos reports and M4–M6 are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

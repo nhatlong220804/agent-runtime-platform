@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T04 implemented — trigger identity migration, advisory-lock scheduler loop, DST/timezone cron slots + warnings, signed webhook trigger with delivery-id dedupe; 4/17 tasks) |
+| Status | in progress (M3-T01..T05 implemented — trigger identity migration, advisory-lock scheduler loop, DST/timezone cron slots + warnings, signed webhook trigger, schedules CRUD + chat trigger variant; 5/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
 | Measured results | not measured yet; target `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` |
@@ -105,7 +105,8 @@ M3 makes the platform operable under three questions an operator will always ask
 ### 5.2 Interfaces
 
 ```text
-POST /runs                              (M1 contract, unchanged; trigger_type in {api, chat})
+POST /runs?trigger_type=api|chat         (M1 contract; default api; chat is a thin variant;
+                                          cron/webhook rejected 422)
 POST /webhooks/{source}
   Headers: X-Signature: sha256=<hex(HMAC_SHA256(secret, timestamp + "." + raw_body))>
            X-Timestamp: unix seconds (|now - ts| <= 300)
@@ -119,9 +120,12 @@ POST /webhooks/{source}
   Responses: 201 new | 200 replay of identical delivery | 409 idempotency_conflict
 
 POST /schedules                         create cron schedule (agent_name, agent_version, cron_expr,
-                                        timezone, input, timeout_seconds, max_attempts, enabled)
-GET  /schedules?enabled=true            list with next_run_at
-PATCH /schedules/{id}                   enable/disable, change expression → recompute next_run_at
+                                        timezone, input, timeout_seconds?, max_attempts?, enabled) → 201
+                                        schedule with computed next_run_at; validation 422
+GET  /schedules?enabled=true            {items, count} ordered by next_run_at, id (with next_run_at)
+PATCH /schedules/{id}                   partial {enabled?, cron_expr?, timezone?} → recompute
+                                        next_run_at on expression/timezone change or enable;
+                                        404 schedule_not_found; no-op patch is idempotent
 GET  /runs/{id}/events?after_seq=&limit=  paginated, ascending seq; after_seq exclusive
 GET  /runs/{id}/events/stream           text/event-stream; replay from Last-Event-ID (seq);
                                         heartbeats every 15s as `: ping`; ends after terminal event
@@ -159,7 +163,9 @@ Unique index: `CREATE UNIQUE INDEX ux_runs_trigger_key ON runs(trigger_key) WHER
   warning log.
 - webhook: `X-Delivery-Id` if supplied, else `sha256("webhook|" + source + "|" + raw_body)`.
   Raw body hash is stable because the body is stored as delivered.
-- chat: caller-supplied `Idempotency-Key` (same rule as API).
+- chat: derived from the caller-supplied `Idempotency-Key` scoped per agent:
+  `sha256("chat|" + agent_name + "|" + idempotency_key)`; same per-agent replay/conflict rule
+  as API, and the raw key is never exposed through `trigger_key`.
 
 **Recovery policy (explicit):**
 

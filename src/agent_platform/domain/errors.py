@@ -19,6 +19,11 @@ class RunNotFound(DomainError):
     http_status = 404
 
 
+class ScheduleNotFound(DomainError):
+    code = "schedule_not_found"
+    http_status = 404
+
+
 class InvalidTransition(DomainError):
     code = "invalid_transition"
     http_status = 409
