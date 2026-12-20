@@ -236,6 +236,34 @@ def test_ping(repo):
     assert repo.ping() is False
 
 
+def test_schedule_create_get_roundtrip(repo):
+    import uuid
+    from datetime import UTC, datetime
+
+    from agent_platform.domain.models import Schedule
+
+    now = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+    schedule = Schedule(
+        id=str(uuid.uuid4()),
+        agent_name="echo",
+        agent_version="0.1.0",
+        cron_expr="*/5 * * * *",
+        timezone="UTC",
+        input={"message": "hi"},
+        timeout_seconds=30,
+        max_attempts=3,
+        enabled=True,
+        next_run_at=now,
+        last_slot_utc=None,
+        created_at=now,
+        updated_at=now,
+    )
+    stored = repo.create_schedule(schedule)
+    assert stored == schedule
+    assert repo.get_schedule(schedule.id) == schedule
+    assert repo.get_schedule("missing") is None
+
+
 def test_trigger_key_is_unique_among_non_null_values(repo):
     from datetime import UTC, datetime
 

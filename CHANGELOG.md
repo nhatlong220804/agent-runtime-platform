@@ -5,6 +5,28 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T02 PostgreSQL advisory-lock scheduler loop and slot trigger key (2026-12-20)
+
+- `scheduler/cron.py`: 5-field POSIX cron parser, IANA-timezone `next_cron_occurrence`, and
+  deterministic `cron_trigger_key` (`sha256("cron|<schedule_id>|<slot_utc_iso>|<agent_version>")`).
+- `scheduler/loop.py`: `Scheduler.tick` takes `pg_try_advisory_lock(SCHEDULER_LOCK_ID)` on a
+  dedicated autocommit connection, selects due enabled schedules with
+  `FOR UPDATE SKIP LOCKED LIMIT 20`, creates one cron run/events per due slot (`trigger_type`
+  `cron`, `schedule_id`, `idempotency_key = trigger_key`), advances `next_run_at` strictly after
+  now (overdue fires the due slot once, no catch-up burst), absorbs an existing trigger key
+  without a duplicate, commits, enqueues created run ids and unlocks. `run_forever` /
+  `start_scheduler_thread`; worker starts the scheduler thread when `SCHEDULER_ENABLED=true`
+  (default off, compose on). `Settings.scheduler_enabled` / `scheduler_tick_seconds`; `Schedule`
+  domain model + `create_schedule`/`get_schedule`; explicit `tzdata` dependency.
+- Tests: cron parse/slot math/trigger key/`run_forever` units, config env parsing, in-memory
+  schedule roundtrip, and 6 real-PostgreSQL scheduler tests (two instances → one run per slot,
+  advisory lock idle, disabled/future skip, existing-key absorption, overdue no burst, batch
+  limit). Local PG 16/Redis 7 + Docker sandbox: 43 integration passed; 239 non-integration
+  (234 passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 2/17, total 37/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + scheduler pattern row, M3 session log, README/ROADMAP, CONSTRAINTS scheduler
+  defaults.
+
 ### Added — M3-T01 trigger identity migration and schedules table (2026-12-20)
 
 - Alembic `0002_m3_triggers`: `runs.trigger_key` varchar(128) null with unique partial index

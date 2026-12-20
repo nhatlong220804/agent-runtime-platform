@@ -12,6 +12,8 @@ x-app-env: &app-env
   RUN_STALE_AFTER_SECONDS: "60"
   RUN_INPUT_MAX_BYTES: "16384"
   WORKER_ID: worker-compose-1
+  SCHEDULER_ENABLED: "true"
+  SCHEDULER_TICK_SECONDS: "1"
 
 services:
   postgres:

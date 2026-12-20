@@ -36,6 +36,16 @@ def main() -> None:
     except Exception as exc:  # recovery is best effort at startup
         logger.warning("stale recovery skipped: %s", exc)
 
+    logger.info(
+        "scheduler enabled=%s tick_seconds=%s",
+        settings.scheduler_enabled,
+        settings.scheduler_tick_seconds,
+    )
+    if settings.scheduler_enabled:
+        from ..scheduler.loop import Scheduler, start_scheduler_thread
+
+        start_scheduler_thread(Scheduler(engine, queue, clock, settings=settings))
+
     from rq import Worker as RQWorker
 
     worker = RQWorker([queue.queue], connection=queue.connection)

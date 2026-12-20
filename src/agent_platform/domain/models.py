@@ -110,6 +110,23 @@ class Run:
 
 
 @dataclass(frozen=True)
+class Schedule:
+    id: str
+    agent_name: str
+    agent_version: str
+    cron_expr: str
+    timezone: str
+    input: dict[str, Any]
+    timeout_seconds: int
+    max_attempts: int
+    enabled: bool
+    next_run_at: datetime
+    last_slot_utc: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class RunEvent:
     id: str
     run_id: str

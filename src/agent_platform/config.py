@@ -23,6 +23,18 @@ def _float(name: str, default: float) -> float:
     return default if raw is None or raw == "" else float(raw)
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean (got {raw!r})")
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = DEFAULT_DATABASE_URL
@@ -42,6 +54,9 @@ class Settings:
     runner: str = "echo"
     store_dir: str = "store"
 
+    scheduler_enabled: bool = False
+    scheduler_tick_seconds: float = 1.0
+
     @classmethod
     def from_env(cls) -> Settings:
         return cls(
@@ -58,4 +73,6 @@ class Settings:
             worker_id=os.environ.get("WORKER_ID") or "worker-local",
             runner=os.environ.get("RUNNER") or "echo",
             store_dir=os.environ.get("STORE_DIR") or "store",
+            scheduler_enabled=_bool("SCHEDULER_ENABLED", False),
+            scheduler_tick_seconds=_float("SCHEDULER_TICK_SECONDS", 1.0),
         )

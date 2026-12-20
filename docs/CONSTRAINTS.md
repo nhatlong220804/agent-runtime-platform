@@ -43,6 +43,13 @@ affected milestone.
 | `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
 | Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
 
+## M3 scheduler defaults
+
+| Setting | Default | Notes |
+|---|---:|---|
+| `SCHEDULER_ENABLED` | `false` | worker starts the scheduler thread; compose sets `true` |
+| `SCHEDULER_TICK_SECONDS` | `1` | scheduler tick interval; lock id is a code constant |
+
 ## Security
 
 - `.env` and service credentials are ignored; `.env.example` documents names only.

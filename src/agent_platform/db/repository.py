@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -11,9 +12,9 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..domain.errors import IdempotencyKeyExists, TriggerKeyExists
-from ..domain.models import Run, RunEvent
+from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
-from .models import RunEventRow, RunRow
+from .models import RunEventRow, RunRow, ScheduleRow
 
 
 def make_engine(database_url: str):
@@ -70,6 +71,24 @@ def row_to_event(row: RunEventRow) -> RunEvent:
     )
 
 
+def row_to_schedule(row: ScheduleRow) -> Schedule:
+    return Schedule(
+        id=row.id,
+        agent_name=row.agent_name,
+        agent_version=row.agent_version,
+        cron_expr=row.cron_expr,
+        timezone=row.timezone,
+        input=row.input or {},
+        timeout_seconds=row.timeout_seconds,
+        max_attempts=row.max_attempts,
+        enabled=row.enabled,
+        next_run_at=row.next_run_at,
+        last_slot_utc=row.last_slot_utc,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
 RUN_FIELDS = (
     "id",
     "agent_name",
@@ -99,7 +118,13 @@ RUN_FIELDS = (
 )
 
 
-def _event_row(event: RunEvent, seq: int) -> RunEventRow:
+def run_row_from_domain(run: Run) -> RunRow:
+    row = RunRow(**{field: getattr(run, field) for field in RUN_FIELDS})
+    row.status = str(run.status)
+    return row
+
+
+def event_row_from_domain(event: RunEvent, seq: int) -> RunEventRow:
     return RunEventRow(
         id=event.id,
         run_id=event.run_id,
@@ -113,6 +138,23 @@ def _event_row(event: RunEvent, seq: int) -> RunEventRow:
         details=event.details or {},
         created_at=event.created_at,
     )
+
+
+SCHEDULE_FIELDS = (
+    "id",
+    "agent_name",
+    "agent_version",
+    "cron_expr",
+    "timezone",
+    "input",
+    "timeout_seconds",
+    "max_attempts",
+    "enabled",
+    "next_run_at",
+    "last_slot_utc",
+    "created_at",
+    "updated_at",
+)
 
 
 class SqlRepository:
@@ -202,6 +244,23 @@ class SqlRepository:
             )
             return [row_to_event(r) for r in rows], int(total)
 
+    def get_schedule(self, schedule_id: str) -> Schedule | None:
+        try:
+            uuid.UUID(str(schedule_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(ScheduleRow, schedule_id)
+            return row_to_schedule(row) if row is not None else None
+
+    def create_schedule(self, schedule: Schedule) -> Schedule:
+        with self._sf() as session:
+            row = ScheduleRow(**{field: getattr(schedule, field) for field in SCHEDULE_FIELDS})
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return row_to_schedule(row)
+
     def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._sf() as session:
             rows = (
@@ -221,14 +280,13 @@ class SqlRepository:
     def create_run(self, run: Run, events: Sequence[RunEvent]) -> Run:
         with self._sf() as session:
             try:
-                row = RunRow(**{field: getattr(run, field) for field in RUN_FIELDS})
-                row.status = str(run.status)
+                row = run_row_from_domain(run)
                 session.add(row)
                 # Flush the run row first: without an ORM relationship SQLAlchemy does not order
                 # the insert before child rows, which would violate the run_events FK on PostgreSQL.
                 session.flush()
                 for seq, event in enumerate(events, start=1):
-                    session.add(_event_row(event, seq))
+                    session.add(event_row_from_domain(event, seq))
                 session.commit()
             except IntegrityError as exc:
                 session.rollback()
@@ -290,7 +348,7 @@ class SqlRepository:
                 )
             ).scalar_one()
             for offset, event in enumerate(events, start=1):
-                session.add(_event_row(event, int(max_seq) + offset))
+                session.add(event_row_from_domain(event, int(max_seq) + offset))
             session.commit()
             row = session.get(RunRow, run_id)
             return row_to_run(row) if row is not None else None

@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from ..domain.errors import IdempotencyKeyExists, TriggerKeyExists
-from ..domain.models import Run, RunEvent
+from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
 
 
@@ -28,6 +28,7 @@ class InMemoryRepository:
         self._lock = threading.RLock()
         self._runs: dict[str, Run] = {}
         self._events: dict[str, list[RunEvent]] = {}
+        self._schedules: dict[str, Schedule] = {}
         self.healthy = True
 
     def ping(self) -> bool:
@@ -79,6 +80,18 @@ class InMemoryRepository:
             total = len(events)
             page = events[offset : offset + limit]
             return [copy.deepcopy(e) for e in page], total
+
+    def get_schedule(self, schedule_id: str) -> Schedule | None:
+        with self._lock:
+            schedule = self._schedules.get(schedule_id)
+            return copy.deepcopy(schedule) if schedule is not None else None
+
+    def create_schedule(self, schedule: Schedule) -> Schedule:
+        with self._lock:
+            if schedule.id in self._schedules:
+                raise ValueError("schedule id already exists")
+            self._schedules[schedule.id] = copy.deepcopy(schedule)
+            return copy.deepcopy(schedule)
 
     def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._lock:

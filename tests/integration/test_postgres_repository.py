@@ -43,7 +43,9 @@ def engine(database_url):
 @pytest.fixture
 def repo(engine):
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE TABLE run_events, runs RESTART IDENTITY CASCADE"))
+        conn.execute(
+            text("TRUNCATE TABLE run_events, runs, schedules RESTART IDENTITY CASCADE")
+        )
     return SqlRepository(sessionmaker(bind=engine, expire_on_commit=False, future=True))
 
 
@@ -311,6 +313,34 @@ def test_trigger_key_unique_partial_index_on_postgres(repo):
     )
     assert other.id != first.id
     assert repo.find_by_trigger_key(other.trigger_key).id == other.id
+
+
+def test_schedule_repository_roundtrip_on_postgres(repo):
+    from agent_platform.domain.models import Schedule
+
+    now = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+    schedule = Schedule(
+        id=str(uuid.uuid4()),
+        agent_name="echo",
+        agent_version="0.1.0",
+        cron_expr="0 9 * * 1-5",
+        timezone="Asia/Ho_Chi_Minh",
+        input={"message": "morning"},
+        timeout_seconds=45,
+        max_attempts=2,
+        enabled=True,
+        next_run_at=now,
+        last_slot_utc=None,
+        created_at=now,
+        updated_at=now,
+    )
+    created = repo.create_schedule(schedule)
+    assert created == schedule
+    fetched = repo.get_schedule(schedule.id)
+    assert fetched == schedule
+    assert fetched.timezone == "Asia/Ho_Chi_Minh"
+    assert fetched.input == {"message": "morning"}
+    assert repo.get_schedule("missing") is None
 
 
 def test_schedules_table_roundtrip_and_run_link(engine, repo):
