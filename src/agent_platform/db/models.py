@@ -40,6 +40,11 @@ class RunRow(Base):
         ForeignKey("schedules.id", name="fk_runs_schedule_id_schedules"),
         nullable=True,
     )
+    attempt_token: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     input: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -70,6 +75,7 @@ class RunRow(Base):
         ),
         Index("ix_runs_created_at_id", "created_at", "id"),
         Index("ix_runs_status", "status"),
+        Index("ix_runs_status_lease_expires", "status", "lease_expires_at"),
         Index("ix_runs_agent_created", "agent_name", "created_at", "id"),
     )
 

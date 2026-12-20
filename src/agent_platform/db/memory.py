@@ -184,10 +184,23 @@ class InMemoryRepository:
                 existing_events.append(replace(copy.deepcopy(event), seq=next_seq + offset))
             return _clone_run(updated)
 
-    def heartbeat(self, run_id: str, attempt: int, now: datetime) -> bool:
+    def heartbeat(
+        self,
+        run_id: str,
+        attempt_token: str,
+        *,
+        now: datetime,
+        lease_expires_at: datetime,
+    ) -> bool:
         with self._lock:
             current = self._runs.get(run_id)
-            if current is None or current.status != RunStatus.RUNNING or current.attempt != attempt:
+            if (
+                current is None
+                or current.status != RunStatus.RUNNING
+                or current.attempt_token != attempt_token
+            ):
                 return False
-            self._runs[run_id] = replace(current, heartbeat_at=now)
+            self._runs[run_id] = replace(
+                current, heartbeat_at=now, lease_expires_at=lease_expires_at
+            )
             return True

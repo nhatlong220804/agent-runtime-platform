@@ -47,3 +47,17 @@ def test_settings_sse_defaults_and_env_parsing(monkeypatch):
     overridden = Settings.from_env()
     assert overridden.sse_poll_ms == 50
     assert overridden.sse_heartbeat_seconds == 1.5
+
+
+def test_settings_heartbeat_and_lease_defaults_and_env_parsing(monkeypatch):
+    monkeypatch.delenv("HEARTBEAT_SECONDS", raising=False)
+    monkeypatch.delenv("LEASE_TTL_SECONDS", raising=False)
+    defaults = Settings.from_env()
+    assert defaults.heartbeat_seconds == 5.0
+    assert defaults.lease_ttl_seconds == 30.0
+
+    monkeypatch.setenv("HEARTBEAT_SECONDS", "2.5")
+    monkeypatch.setenv("LEASE_TTL_SECONDS", "15")
+    overridden = Settings.from_env()
+    assert overridden.heartbeat_seconds == 2.5
+    assert overridden.lease_ttl_seconds == 15.0

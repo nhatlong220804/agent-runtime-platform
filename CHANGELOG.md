@@ -5,6 +5,26 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T07 lease columns, token-minting claim and token-guarded writes (2026-12-20)
+
+- Alembic `0003_m3_leases`: nullable `runs.attempt_token` uuid, `lease_owner`, `lease_expires_at`
+  and index `ix_runs_status_lease_expires (status, lease_expires_at)`; downgrade removes them.
+- `RunService.claim` mints `attempt_token`, records `lease_owner` and `lease_expires_at = now +
+  LEASE_TTL_SECONDS` (30 s); heartbeat (5 s default from `HEARTBEAT_SECONDS`) extends both
+  `heartbeat_at` and lease expiry only under the token guard; success/failure/timeout/retry/
+  cancel transitions guard `attempt_token` on top of status/row_version and clear lease fields
+  on terminal/requeue; stale attempts affect 0 rows even with matching row_version. M1 stale
+  recovery clears lease fields; worker heartbeat interval comes from settings.
+- `Settings.heartbeat_seconds` / `lease_ttl_seconds`; `.env.example` documents the env names.
+- Tests: schema migration upgrade/downgrade, PG token fencing (same row_version, stale token →
+  0 rows), heartbeat lease extension, stale success/failure/timeout/retry/cancel rejection,
+  requeue+reclaim stale attempt, lease clearing on retry/terminal, memory/repo heartbeat token
+  guard, worker 5 s heartbeat + custom heartbeat_seconds. Local PG 16/Redis 7 + Docker sandbox:
+  51 integration passed; 311 non-integration (306 passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 7/17, total 42/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + fencing pattern/boundary update, M3 session log (incl. injectable-clock
+  ruling), README/ROADMAP, CONSTRAINTS heartbeat/lease defaults.
+
 ### Added — M3-T06 cursor event pagination and SSE replay/poll/heartbeat/close (2026-12-20)
 
 - `GET /runs/{id}/events?after_seq=&limit=` supports an exclusive `seq` cursor (ascending),

@@ -181,28 +181,38 @@ def test_guarded_update_appends_events_with_continuing_seq(repo):
     assert [e.type for e in stored[-2:]] == ["a", "b"]
 
 
-def test_heartbeat_only_updates_running_attempt(repo):
+def test_heartbeat_only_updates_running_attempt_token(repo):
     from datetime import UTC, datetime, timedelta
 
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     run, events = _new(now=t0)
     repo.create_run(run, events)
-    assert repo.heartbeat(run.id, 1, t0) is False  # queued, not running
+    later = t0 + timedelta(seconds=5)
+    assert repo.heartbeat(run.id, "tok-1", now=t0, lease_expires_at=later) is False
 
+    token = "11111111-1111-4111-8111-111111111111"
     running = repo.guarded_update(
         run.id,
         expected_row_version=run.row_version,
         expected_status=RunStatus.QUEUED,
-        changes={"status": RunStatus.RUNNING, "attempt": 1, "heartbeat_at": t0,
-                 "deadline_at": t0 + timedelta(seconds=30), "started_at": t0},
+        changes={
+            "status": RunStatus.RUNNING,
+            "attempt": 1,
+            "attempt_token": token,
+            "lease_owner": "w1",
+            "lease_expires_at": t0 + timedelta(seconds=30),
+            "heartbeat_at": t0,
+            "deadline_at": t0 + timedelta(seconds=30),
+            "started_at": t0,
+        },
         events=[],
         now=t0,
     )
-    later = t0 + timedelta(seconds=5)
-    assert repo.heartbeat(run.id, 2, later) is False  # wrong attempt
-    assert repo.heartbeat(run.id, 1, later) is True
+    assert repo.heartbeat(run.id, "wrong-token", now=later, lease_expires_at=later) is False
+    assert repo.heartbeat(run.id, token, now=later, lease_expires_at=later) is True
     refreshed = repo.get_run(run.id)
     assert refreshed.heartbeat_at == later
+    assert refreshed.lease_expires_at == later
     assert refreshed.row_version == running.row_version  # heartbeat does not bump version
 
 

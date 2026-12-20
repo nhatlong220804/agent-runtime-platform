@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T06 complete (6/17 tasks); triggers (cron/webhook/chat/API), schedules CRUD, cursor event history `after_seq` + SSE replay/poll/heartbeat/close |
+| Status | in progress — M3-T01..T07 complete (7/17 tasks); triggers + schedules + cursor/SSE; lease columns, token-minting claim, token-guarded heartbeat/completion (5 s / 30 s TTL) |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

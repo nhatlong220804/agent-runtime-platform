@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T06 implemented — triggers + schedules CRUD + chat, DST-aware scheduler loop, signed webhook, cursor event history + SSE stream; 6/17 tasks) |
+| Status | in progress (M3-T01..T07 implemented — triggers + schedules + cursor/SSE; lease columns, token-minting claim, token-guarded heartbeat/completion; 7/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
 | Measured results | not measured yet; target `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` |

@@ -127,6 +127,9 @@ class Run:
     updated_at: datetime
     trigger_key: str | None = None
     schedule_id: str | None = None
+    attempt_token: str | None = None
+    lease_owner: str | None = None
+    lease_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True)

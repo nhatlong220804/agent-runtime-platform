@@ -52,6 +52,9 @@ def row_to_run(row: RunRow) -> Run:
         updated_at=row.updated_at,
         trigger_key=row.trigger_key,
         schedule_id=row.schedule_id,
+        attempt_token=row.attempt_token,
+        lease_owner=row.lease_owner,
+        lease_expires_at=row.lease_expires_at,
     )
 
 
@@ -96,6 +99,9 @@ RUN_FIELDS = (
     "trigger_type",
     "trigger_key",
     "schedule_id",
+    "attempt_token",
+    "lease_owner",
+    "lease_expires_at",
     "input",
     "request_hash",
     "idempotency_key",
@@ -391,16 +397,23 @@ class SqlRepository:
             row = session.get(RunRow, run_id)
             return row_to_run(row) if row is not None else None
 
-    def heartbeat(self, run_id: str, attempt: int, now: datetime) -> bool:
+    def heartbeat(
+        self,
+        run_id: str,
+        attempt_token: str,
+        *,
+        now: datetime,
+        lease_expires_at: datetime,
+    ) -> bool:
         with self._sf() as session:
             result = session.execute(
                 update(RunRow)
                 .where(
                     RunRow.id == run_id,
                     RunRow.status == RunStatus.RUNNING,
-                    RunRow.attempt == attempt,
+                    RunRow.attempt_token == attempt_token,
                 )
-                .values(heartbeat_at=now)
+                .values(heartbeat_at=now, lease_expires_at=lease_expires_at)
                 .execution_options(synchronize_session=False)
             )
             session.commit()

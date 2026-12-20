@@ -204,7 +204,9 @@ def test_cancel_running_sets_flag_idempotently_then_worker_finishes(env):
     assert final.finished_at is not None
 
 
-def test_claim_moves_queued_to_running_with_deadline(env):
+def test_claim_moves_queued_to_running_with_deadline_and_lease_token(env):
+    import uuid
+
     svc = make_service(env)
     run = svc.create_run(**BASE).run
     now = env.clock.now()
@@ -215,10 +217,18 @@ def test_claim_moves_queued_to_running_with_deadline(env):
     assert claimed.started_at == now
     assert claimed.heartbeat_at == now
     assert claimed.deadline_at == now + timedelta(seconds=run.timeout_seconds)
+    uuid.UUID(claimed.attempt_token)
+    assert claimed.lease_owner == env.settings.worker_id
+    assert claimed.lease_expires_at == now + timedelta(
+        seconds=env.settings.lease_ttl_seconds
+    )
     assert claimed.row_version == run.row_version + 1
     events, _ = env.repo.list_events(run.id)
     assert events[-1].type == "run.started"
     assert events[-1].attempt == 1
+
+    other = svc.claim(run.id)  # already running
+    assert other is None
 
 
 def test_second_claim_returns_none(env):
@@ -242,9 +252,83 @@ def test_terminal_state_is_immutable(env):
     final = env.repo.get_run(run.id)
     assert final.status == RunStatus.SUCCEEDED
     assert final.output == {"echo": True}
+    assert final.attempt_token is None
+    assert final.lease_owner is None and final.lease_expires_at is None
     events, total = env.repo.list_events(run.id)
     assert total == 4
     assert [e.type for e in events][-1] == "run.succeeded"
+
+
+def test_stale_attempt_heartbeat_and_complete_affect_zero_rows(env):
+    import uuid
+
+    svc = make_service(env)
+    run = svc.create_run(**BASE).run
+    claimed = svc.claim(run.id)
+    assert claimed is not None
+    new_token = str(uuid.uuid4())
+    # Simulate a takeover that keeps the same row_version: only the token distinguishes writers.
+    takeover = env.repo.guarded_update(
+        run.id,
+        expected_row_version=claimed.row_version,
+        expected_status=RunStatus.RUNNING,
+        changes={"attempt_token": new_token},
+        events=[],
+        now=env.clock.now(),
+        bump_version=False,
+    )
+    assert takeover is not None and takeover.attempt_token == new_token
+    assert takeover.row_version == claimed.row_version
+
+    env.clock.advance(3)
+    assert svc.heartbeat(claimed) is False
+    assert svc.complete_success(claimed, {"stale": True}) is False
+    assert svc.complete_failure(claimed, "stale", "stale") is False
+    assert svc.complete_timeout(claimed) is False
+    assert svc.schedule_retry(
+        claimed, available_at=env.clock.now() + timedelta(seconds=5)
+    ) is False
+    assert svc.finish_cancelled(claimed) is False
+
+    final = env.repo.get_run(run.id)
+    assert final.status == RunStatus.RUNNING
+    assert final.attempt_token == new_token
+    assert final.heartbeat_at == claimed.heartbeat_at
+    events, total = env.repo.list_events(run.id)
+    assert total == 3  # created, queued, started — stale writes emitted nothing
+    assert [e.type for e in events] == ["run.created", "run.queued", "run.started"]
+
+    # The writer holding the current token can still finish the attempt.
+    assert svc.complete_success(takeover, {"ok": True}) is True
+    assert env.repo.get_run(run.id).status == RunStatus.SUCCEEDED
+
+
+def test_stale_attempt_after_reclaim_cannot_heartbeat_or_complete(env):
+    svc = make_service(env)
+    run = svc.create_run(**BASE).run
+    first = svc.claim(run.id)
+    assert first is not None
+    env.clock.advance(61)  # stale heartbeat cutoff (M1 primitive; reaper in M3-T08)
+    assert svc.recover_stale_runs() == [run.id]
+    requeued = env.repo.get_run(run.id)
+    assert requeued.status == RunStatus.QUEUED
+    assert requeued.attempt_token is None
+    assert requeued.lease_owner is None and requeued.lease_expires_at is None
+
+    second = svc.claim(run.id)
+    assert second is not None and second.attempt == 2
+    assert second.attempt_token != first.attempt_token
+    assert second.lease_owner == env.settings.worker_id
+
+    assert svc.heartbeat(first) is False
+    assert svc.complete_success(first, {"late": True}) is False
+    assert svc.complete_failure(first, "late", "late") is False
+    final = env.repo.get_run(run.id)
+    assert final.status == RunStatus.RUNNING
+    assert final.attempt == 2 and final.attempt_token == second.attempt_token
+    events, _ = env.repo.list_events(run.id)
+    assert [e.type for e in events].count("run.succeeded") == 0
+    assert svc.complete_success(second, {"ok": True}) is True
 
 
 def test_failure_and_timeout_paths(env):
@@ -276,6 +360,8 @@ def test_schedule_retry_then_claim_after_backoff(env):
     assert after.status == RunStatus.QUEUED
     assert after.attempt == 1
     assert after.heartbeat_at is None and after.deadline_at is None
+    assert after.attempt_token is None and after.lease_owner is None
+    assert after.lease_expires_at is None
     events, _ = env.repo.list_events(run.id)
     assert events[-1].type == "run.retry_scheduled"
     assert events[-1].to_status == RunStatus.QUEUED
@@ -289,14 +375,40 @@ def test_schedule_retry_then_claim_after_backoff(env):
     assert second.status == RunStatus.RUNNING
 
 
-def test_heartbeat_service_updates_timestamp(env):
+def test_heartbeat_service_updates_timestamp_and_extends_lease(env):
     svc = make_service(env)
     run = svc.create_run(**BASE).run
     claimed = svc.claim(run.id)
+    assert claimed is not None
+    started_lease = claimed.lease_expires_at
+    assert started_lease == env.clock.now() + timedelta(
+        seconds=env.settings.lease_ttl_seconds
+    )
     env.clock.advance(5)
     assert svc.heartbeat(claimed) is True
     refreshed = env.repo.get_run(run.id)
     assert refreshed.heartbeat_at == env.clock.now()
+    assert refreshed.lease_expires_at == env.clock.now() + timedelta(
+        seconds=env.settings.lease_ttl_seconds
+    )
+    assert refreshed.lease_expires_at == started_lease + timedelta(seconds=5)
+    assert refreshed.row_version == claimed.row_version
+
+    # A heartbeat with a stale token affects zero rows.
+    env.clock.advance(5)
+    env.repo.guarded_update(
+        run.id,
+        expected_row_version=refreshed.row_version,
+        expected_status=RunStatus.RUNNING,
+        changes={"attempt_token": "99999999-9999-4999-8999-999999999999"},
+        events=[],
+        now=env.clock.now(),
+        bump_version=False,
+    )
+    assert svc.heartbeat(claimed) is False
+    unchanged = env.repo.get_run(run.id)
+    assert unchanged.heartbeat_at == refreshed.heartbeat_at
+    assert unchanged.lease_expires_at == refreshed.lease_expires_at
 
 
 def test_recover_stale_requeues_when_attempts_remain(env):

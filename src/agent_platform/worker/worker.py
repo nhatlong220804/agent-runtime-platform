@@ -26,8 +26,6 @@ from .runner import (
     RunnerTransientError,
 )
 
-HEARTBEAT_INTERVAL_SECONDS = 1.0
-
 
 @dataclass(frozen=True)
 class WorkerOutcome:
@@ -65,7 +63,7 @@ class Worker:
         self.service = RunService(self.repo, self.clock, self.settings)
 
     def process_run(self, run_id: str) -> WorkerOutcome:
-        run = self.service.claim(run_id)
+        run = self.service.claim(run_id, worker_id=self.worker_id)
         if run is None:
             return WorkerOutcome("skipped", run_id)
 
@@ -83,8 +81,8 @@ class Worker:
             now = self.clock.now()
             if run.deadline_at is not None and now > run.deadline_at:
                 raise RunnerTimeout()
-            if (now - last_heartbeat).total_seconds() >= HEARTBEAT_INTERVAL_SECONDS:
-                self.repo.heartbeat(run_id, run.attempt, now)
+            if (now - last_heartbeat).total_seconds() >= self.settings.heartbeat_seconds:
+                self.service.heartbeat(run)
                 last_heartbeat = now
 
         ctx = RunContext(run=run, clock=self.clock, check_continue=check_continue)

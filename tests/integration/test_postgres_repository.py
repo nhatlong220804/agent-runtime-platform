@@ -10,7 +10,7 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -259,11 +259,57 @@ def test_cancel_and_heartbeat_on_postgres(repo):
 
     clock.advance(3)
     assert service.heartbeat(claimed) is True
-    assert repo.get_run(running_run.id).heartbeat_at == clock.now()
+    refreshed = repo.get_run(running_run.id)
+    assert refreshed.heartbeat_at == clock.now()
+    assert refreshed.lease_expires_at == clock.now() + timedelta(seconds=30)
     assert service.finish_cancelled(claimed) is True
-    assert repo.get_run(running_run.id).status == RunStatus.CANCELLED
+    final_cancelled = repo.get_run(running_run.id)
+    assert final_cancelled.status == RunStatus.CANCELLED
+    assert final_cancelled.attempt_token is None
+    assert final_cancelled.lease_owner is None and final_cancelled.lease_expires_at is None
     with pytest.raises(InvalidTransition):
         service.cancel_run(running_run.id)
+
+
+def test_stale_attempt_heartbeat_and_complete_affect_zero_rows_on_postgres(repo):
+    clock = FakeClock()
+    service = svc_for(repo, clock)
+    run = create(repo, clock).run
+    claimed = service.claim(run.id)
+    assert claimed is not None and claimed.attempt_token is not None
+    assert claimed.lease_owner == "worker-local"
+    assert claimed.lease_expires_at == clock.now() + timedelta(seconds=30)
+
+    new_token = str(uuid.uuid4())
+    takeover = repo.guarded_update(
+        run.id,
+        expected_row_version=claimed.row_version,
+        expected_status=RunStatus.RUNNING,
+        changes={"attempt_token": new_token},
+        events=[],
+        now=clock.now(),
+        bump_version=False,
+    )
+    assert takeover is not None and takeover.attempt_token == new_token
+
+    clock.advance(5)
+    assert service.heartbeat(claimed) is False
+    assert service.complete_success(claimed, {"stale": True}) is False
+    assert service.complete_failure(claimed, "stale", "stale") is False
+    assert service.complete_timeout(claimed) is False
+    assert service.finish_cancelled(claimed) is False
+
+    after = repo.get_run(run.id)
+    assert after.status == RunStatus.RUNNING
+    assert after.attempt_token == new_token
+    assert after.heartbeat_at == claimed.heartbeat_at
+    events, total = repo.list_events(run.id)
+    assert total == 3 and [e.type for e in events] == [
+        "run.created",
+        "run.queued",
+        "run.started",
+    ]
+    assert service.complete_success(takeover, {"ok": True}) is True
 
 
 def test_recover_stale_runs_on_postgres(repo):

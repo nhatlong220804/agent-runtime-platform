@@ -43,7 +43,7 @@ affected milestone.
 | `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
 | Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
 
-## M3 trigger and stream defaults
+## M3 trigger, stream and lease defaults
 
 | Setting | Default | Notes |
 |---|---:|---|
@@ -53,6 +53,8 @@ affected milestone.
 | Webhook timestamp skew | ±300 s | fixed code constant (`WEBHOOK_TIMESTAMP_SKEW_SECONDS`) |
 | `SSE_POLL_MS` | `300` | SSE DB poll interval |
 | `SSE_HEARTBEAT_SECONDS` | `15` | `: ping` comment heartbeat interval |
+| `HEARTBEAT_SECONDS` | `5` | worker heartbeat interval extending the lease |
+| `LEASE_TTL_SECONDS` | `30` | per-attempt lease expiry (lease timestamps use the injectable clock; DB-clock skew item open for M3 close) |
 
 ## Security
 

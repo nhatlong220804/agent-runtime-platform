@@ -55,6 +55,8 @@ def test_m3_migration_upgrade_downgrade_is_clean_on_postgres():
         assert run_columns["trigger_type"]["nullable"] is False
         assert run_columns["trigger_key"]["nullable"] is True
         assert run_columns["schedule_id"]["nullable"] is True
+        for column in ("attempt_token", "lease_owner", "lease_expires_at"):
+            assert run_columns[column]["nullable"] is True
 
         schedule_columns = {c["name"] for c in insp.get_columns("schedules")}
         assert schedule_columns == {
@@ -77,6 +79,7 @@ def test_m3_migration_upgrade_downgrade_is_clean_on_postgres():
 
         run_indexes = {ix["name"]: ix for ix in insp.get_indexes("runs")}
         assert run_indexes["ux_runs_trigger_key"]["unique"] is True
+        assert "ix_runs_status_lease_expires" in run_indexes
 
         with engine.connect() as conn:
             indexdef = conn.execute(
@@ -156,8 +159,12 @@ def test_m3_migration_upgrade_downgrade_is_clean_on_postgres():
         downgraded_columns = {c["name"] for c in insp.get_columns("runs")}
         assert "trigger_key" not in downgraded_columns
         assert "schedule_id" not in downgraded_columns
+        for column in ("attempt_token", "lease_owner", "lease_expires_at"):
+            assert column not in downgraded_columns
         assert "schedules" not in insp.get_table_names()
-        assert "ux_runs_trigger_key" not in {ix["name"] for ix in insp.get_indexes("runs")}
+        downgraded_indexes = {ix["name"] for ix in insp.get_indexes("runs")}
+        assert "ux_runs_trigger_key" not in downgraded_indexes
+        assert "ix_runs_status_lease_expires" not in downgraded_indexes
         assert "fk_runs_schedule_id_schedules" not in {
             fk["name"] for fk in insp.get_foreign_keys("runs")
         }

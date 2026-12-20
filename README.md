@@ -8,7 +8,7 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T06
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T07
 > complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
@@ -24,8 +24,9 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > M3-T05 adds `/schedules` CRUD (cron/timezone/input validation, next_run_at recompute) and
 > `POST /runs?trigger_type=chat` with an agent-scoped hashed trigger key; M3-T06 adds cursor
 > event history (`after_seq`) and the SSE stream (replay from `Last-Event-ID`, 300 ms poll,
-> `: ping` heartbeat, closes on terminal). Fencing/reaper, observability, load/chaos reports and
-> M4–M6 are not done yet.
+> `: ping` heartbeat, closes on terminal); M3-T07 adds lease columns, token-minting claim and
+> token-guarded heartbeat/completion (5 s heartbeat / 30 s TTL). Reaper, observability,
+> load/chaos reports and M4–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -246,7 +247,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01..T06 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is in progress (M3-T01..T07 complete).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -261,8 +262,10 @@ CONTRIBUTING.md
   M3-T05 adds `/schedules` CRUD (cron/timezone/input validation, `next_run_at` recompute,
   enable/disable) and `POST /runs?trigger_type=chat` with an agent-scoped hashed trigger key;
   M3-T06 adds cursor event history (`after_seq`) and SSE replay/poll/heartbeat/close with
-  reconnect no-skip/no-duplicate tests. Fencing/reaper, observability, load/chaos reports and
-  M4–M6 are not done yet.
+  reconnect no-skip/no-duplicate tests; M3-T07 adds lease columns (`attempt_token`, `lease_owner`,
+  `lease_expires_at`), token-minting claim, token-guarded heartbeat (5 s) and terminal/retry/
+  cancel writes (30 s TTL, stale attempts affect 0 rows). Reaper, observability, load/chaos
+  reports and M4–M6 are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

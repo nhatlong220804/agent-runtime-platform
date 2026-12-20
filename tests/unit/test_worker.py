@@ -205,8 +205,22 @@ def test_second_worker_skips_finished_run(env):
 
 
 def test_heartbeat_advances_during_long_echo_run(env):
-    run = create(env, input={"message": "hi", "work_seconds": 2.5}, timeout_seconds=30)
+    # Default HEARTBEAT_SECONDS is 5; a 6.5 s virtual run must heartbeat at least once.
+    run = create(env, input={"message": "hi", "work_seconds": 6.5}, timeout_seconds=30)
     outcome = worker_for(env).process_run(run.id)
+    assert outcome.outcome == "succeeded"
+    final = env.repo.get_run(run.id)
+    assert final.heartbeat_at is not None and final.started_at is not None
+    assert final.heartbeat_at > final.started_at
+    assert final.attempt_token is None
+    assert final.lease_owner is None and final.lease_expires_at is None
+
+
+def test_heartbeat_interval_comes_from_settings(env):
+    run = create(env, input={"message": "hi", "work_seconds": 1.5}, timeout_seconds=30)
+    settings = replace(env.settings, heartbeat_seconds=0.5)
+    worker = Worker(env.repo, env.clock, settings)
+    outcome = worker.process_run(run.id)
     assert outcome.outcome == "succeeded"
     final = env.repo.get_run(run.id)
     assert final.heartbeat_at is not None and final.started_at is not None

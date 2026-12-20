@@ -10,6 +10,7 @@ a guard miss means another writer moved the row and the update affects zero rows
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -329,7 +330,7 @@ class RunService:
 
     # -- worker transitions (all guarded) ----------------------------------
 
-    def claim(self, run_id: str) -> Run | None:
+    def claim(self, run_id: str, *, worker_id: str | None = None) -> Run | None:
         run = self.repo.get_run(run_id)
         if run is None or run.status != RunStatus.QUEUED:
             return None
@@ -339,6 +340,8 @@ class RunService:
         attempt = run.attempt + 1
         if attempt > run.max_attempts:
             return None
+        lease_owner = (worker_id or self.settings.worker_id)[:128]
+        lease_expires_at = now + timedelta(seconds=self.settings.lease_ttl_seconds)
         return self.repo.guarded_update(
             run.id,
             expected_row_version=run.row_version,
@@ -346,6 +349,9 @@ class RunService:
             changes={
                 "status": RunStatus.RUNNING,
                 "attempt": attempt,
+                "attempt_token": str(uuid.uuid4()),
+                "lease_owner": lease_owner,
+                "lease_expires_at": lease_expires_at,
                 "started_at": now,
                 "heartbeat_at": now,
                 "deadline_at": deadline_for(now, run.timeout_seconds),
@@ -367,7 +373,26 @@ class RunService:
         )
 
     def heartbeat(self, run: Run) -> bool:
-        return bool(self.repo.heartbeat(run.id, run.attempt, self.clock.now()))
+        if run.attempt_token is None:
+            return False
+        now = self.clock.now()
+        lease_expires_at = now + timedelta(seconds=self.settings.lease_ttl_seconds)
+        return bool(
+            self.repo.heartbeat(
+                run.id,
+                run.attempt_token,
+                now=now,
+                lease_expires_at=lease_expires_at,
+            )
+        )
+
+    @staticmethod
+    def _attempt_conditions(run: Run) -> dict[str, Any]:
+        return {"attempt_token": run.attempt_token}
+
+    @staticmethod
+    def _clear_lease_changes() -> dict[str, Any]:
+        return {"attempt_token": None, "lease_owner": None, "lease_expires_at": None}
 
     def complete_success(self, run: Run, output: dict[str, Any]) -> bool:
         now = self.clock.now()
@@ -381,6 +406,7 @@ class RunService:
                 "finished_at": now,
                 "error_code": None,
                 "error_message": None,
+                **self._clear_lease_changes(),
             },
             events=[
                 new_event(
@@ -393,6 +419,7 @@ class RunService:
                 )
             ],
             now=now,
+            extra_conditions=self._attempt_conditions(run),
         )
         return updated is not None
 
@@ -407,6 +434,7 @@ class RunService:
                 "finished_at": now,
                 "error_code": code[:64],
                 "error_message": clamp_message(message),
+                **self._clear_lease_changes(),
             },
             events=[
                 new_event(
@@ -421,6 +449,7 @@ class RunService:
                 )
             ],
             now=now,
+            extra_conditions=self._attempt_conditions(run),
         )
         return updated is not None
 
@@ -437,6 +466,7 @@ class RunService:
                 "finished_at": now,
                 "error_code": code,
                 "error_message": message,
+                **self._clear_lease_changes(),
             },
             events=[
                 new_event(
@@ -451,6 +481,7 @@ class RunService:
                 )
             ],
             now=now,
+            extra_conditions=self._attempt_conditions(run),
         )
         return updated is not None
 
@@ -474,6 +505,7 @@ class RunService:
                 "deadline_at": None,
                 "error_code": code[:64],
                 "error_message": clamp_message(message),
+                **self._clear_lease_changes(),
             },
             events=[
                 new_event(
@@ -492,6 +524,7 @@ class RunService:
                 )
             ],
             now=now,
+            extra_conditions=self._attempt_conditions(run),
         )
         return updated is not None
 
@@ -504,6 +537,7 @@ class RunService:
             changes={
                 "status": RunStatus.CANCELLED,
                 "finished_at": now,
+                **self._clear_lease_changes(),
             },
             events=[
                 new_event(
@@ -517,6 +551,7 @@ class RunService:
                 )
             ],
             now=now,
+            extra_conditions=self._attempt_conditions(run),
         )
         return updated is not None
 
@@ -549,7 +584,11 @@ class RunService:
                     run.id,
                     expected_row_version=run.row_version,
                     expected_status=RunStatus.RUNNING,
-                    changes={"status": RunStatus.CANCELLED, "finished_at": now},
+                    changes={
+                        "status": RunStatus.CANCELLED,
+                        "finished_at": now,
+                        **self._clear_lease_changes(),
+                    },
                     events=[
                         new_event(
                             run_id=run.id,
@@ -584,6 +623,7 @@ class RunService:
                         "finished_at": now,
                         "error_code": "stale_run_failed",
                         "error_message": "worker heartbeat stale after final attempt",
+                        **self._clear_lease_changes(),
                     },
                     events=[
                         new_event(
@@ -618,6 +658,7 @@ class RunService:
                     "available_at": now,
                     "heartbeat_at": None,
                     "deadline_at": None,
+                    **self._clear_lease_changes(),
                 },
                 events=[
                     new_event(
