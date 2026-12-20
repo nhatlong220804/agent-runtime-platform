@@ -30,6 +30,7 @@ from ..domain.errors import (
     WebhookTimestampSkew,
 )
 from ..domain.models import TRIGGER_KEY_MAX
+from ..observability.tracing import Tracing
 from ..service.queue import Queue
 from ..service.runs import CreateRunResult, RunService
 from .schemas import RunCreateRequest, RunOut, to_run_out
@@ -116,6 +117,7 @@ def _process_webhook(
     queue: Queue,
     clock: Clock,
     settings: Settings,
+    tracing: Tracing,
 ) -> CreateRunResult:
     secret = settings.webhook_secrets.get(source)
     if secret is None:
@@ -129,23 +131,34 @@ def _process_webhook(
     )
     payload = parse_webhook_payload(raw_body)
     trigger_key = webhook_trigger_key(source, raw_body, delivery_id)
-    result = service.create_run(
-        agent_name=payload.agent_name,
-        agent_version=payload.agent_version,
-        input=payload.input.model_dump(),
-        idempotency_key=_run_idempotency_key(trigger_key),
-        timeout_seconds=payload.timeout_seconds,
-        max_attempts=payload.max_attempts,
-        trigger_type="webhook",
-        trigger_key=trigger_key,
-    )
-    if result.created:
-        try:
-            queue.enqueue(result.run.id)
-        except QueueUnavailable as exc:
-            raise QueueUnavailable(
-                f"run stored as queued but queue dispatch failed: {exc}"
-            ) from exc
+    with tracing.span(
+        "run.create",
+        attributes={
+            "agent_name": payload.agent_name,
+            "agent_version": payload.agent_version,
+            "trigger_type": "webhook",
+        },
+    ) as span:
+        result = service.create_run(
+            agent_name=payload.agent_name,
+            agent_version=payload.agent_version,
+            input=payload.input.model_dump(),
+            idempotency_key=_run_idempotency_key(trigger_key),
+            timeout_seconds=payload.timeout_seconds,
+            max_attempts=payload.max_attempts,
+            trigger_type="webhook",
+            trigger_key=trigger_key,
+            trace_id=tracing.current_trace_id(),
+        )
+        span.set_attribute("run_id", result.run.id)
+        if result.created:
+            with tracing.span("queue.enqueue", attributes={"run_id": result.run.id}):
+                try:
+                    queue.enqueue(result.run.id)
+                except QueueUnavailable as exc:
+                    raise QueueUnavailable(
+                        f"run stored as queued but queue dispatch failed: {exc}"
+                    ) from exc
     return result
 
 
@@ -155,6 +168,7 @@ def build_webhook_router(
     queue: Queue,
     clock: Clock,
     settings: Settings,
+    tracing: Tracing,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -179,6 +193,7 @@ def build_webhook_router(
                 queue=queue,
                 clock=clock,
                 settings=settings,
+                tracing=tracing,
             )
         )
         response.status_code = 201 if result.created else 200

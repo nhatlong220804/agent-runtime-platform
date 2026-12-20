@@ -102,6 +102,22 @@ def test_create_run_validates_trigger_identity(env):
         svc.create_run(**BASE, trigger_type="cron", trigger_key="k" * 129)
 
 
+def test_create_run_accepts_and_validates_trace_id(env):
+    svc = make_service(env)
+    trace = "a" * 32
+    created = svc.create_run(**BASE, trace_id=trace)
+    assert created.run.trace_id == trace
+    for bad in ("", "x" * 33, 123):
+        with pytest.raises(InvalidRequest):
+            svc.create_run(**{**BASE, "idempotency_key": f"key-bad-{uuid_uuid()}"}, trace_id=bad)
+
+
+def uuid_uuid():
+    import uuid
+
+    return uuid.uuid4().hex[:8]
+
+
 def test_get_unknown_run_raises(env):
     svc = make_service(env)
     with pytest.raises(RunNotFound):

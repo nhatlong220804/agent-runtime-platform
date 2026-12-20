@@ -130,6 +130,7 @@ class Run:
     attempt_token: str | None = None
     lease_owner: str | None = None
     lease_expires_at: datetime | None = None
+    trace_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,11 +198,16 @@ def new_run(
     trigger_type: str = "api",
     trigger_key: str | None = None,
     schedule_id: str | None = None,
+    trace_id: str | None = None,
 ) -> tuple[Run, list[RunEvent]]:
     """Build a brand-new queued run and its two initial events (created, queued)."""
     validate_trigger_identity(
         trigger_type=trigger_type, trigger_key=trigger_key, schedule_id=schedule_id
     )
+    if trace_id is not None and (
+        not isinstance(trace_id, str) or not (1 <= len(trace_id) <= 32)
+    ):
+        raise InvalidRequest("trace_id must be a string of 1..32 characters")
     run_id = str(uuid.uuid4())
     fingerprint = request_fingerprint(
         agent_name=agent_name,
@@ -236,6 +242,7 @@ def new_run(
         updated_at=now,
         trigger_key=trigger_key,
         schedule_id=schedule_id,
+        trace_id=trace_id,
     )
     events = [
         new_event(

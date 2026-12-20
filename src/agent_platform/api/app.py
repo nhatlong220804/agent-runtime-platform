@@ -20,6 +20,7 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
+from ..observability.tracing import Tracing, tracing_from_settings
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
@@ -51,9 +52,11 @@ def create_app(
     repository: Any = None,
     queue: Queue | None = None,
     clock: Clock | None = None,
+    tracing: Tracing | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     clock = clock or SystemClock()
+    tracing = tracing or tracing_from_settings(settings)
 
     engine = None
     if repository is None:
@@ -79,6 +82,7 @@ def create_app(
     app.state.clock = clock
     app.state.service = service
     app.state.schedule_service = schedule_service
+    app.state.tracing = tracing
     app.state.engine = engine
 
     @app.exception_handler(DomainError)
@@ -118,26 +122,39 @@ def create_app(
             if trigger_type == "chat"
             else None
         )
-        result = service.create_run(
-            agent_name=payload.agent_name,
-            agent_version=payload.agent_version,
-            input=payload.input.model_dump(),
-            idempotency_key=idempotency_key,
-            timeout_seconds=payload.timeout_seconds,
-            max_attempts=payload.max_attempts,
-            trigger_type=trigger_type,
-            trigger_key=trigger_key,
-        )
-        if result.created:
-            try:
-                queue.enqueue(result.run.id)
-            except QueueUnavailable as exc:
-                raise QueueUnavailable(
-                    f"run stored as queued but queue dispatch failed: {exc}"
-                ) from exc
-            response.status_code = 201
-        else:
-            response.status_code = 200
+        with tracing.span(
+            "run.create",
+            attributes={
+                "agent_name": payload.agent_name,
+                "agent_version": payload.agent_version,
+                "trigger_type": trigger_type,
+            },
+        ) as span:
+            result = service.create_run(
+                agent_name=payload.agent_name,
+                agent_version=payload.agent_version,
+                input=payload.input.model_dump(),
+                idempotency_key=idempotency_key,
+                timeout_seconds=payload.timeout_seconds,
+                max_attempts=payload.max_attempts,
+                trigger_type=trigger_type,
+                trigger_key=trigger_key,
+                trace_id=tracing.current_trace_id(),
+            )
+            span.set_attribute("run_id", result.run.id)
+            if result.created:
+                with tracing.span(
+                    "queue.enqueue", attributes={"run_id": result.run.id}
+                ):
+                    try:
+                        queue.enqueue(result.run.id)
+                    except QueueUnavailable as exc:
+                        raise QueueUnavailable(
+                            f"run stored as queued but queue dispatch failed: {exc}"
+                        ) from exc
+                response.status_code = 201
+            else:
+                response.status_code = 200
         return to_run_out(result.run)
 
     @app.get("/runs", response_model=RunListOut)
@@ -187,7 +204,13 @@ def create_app(
     app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(
-        build_webhook_router(service=service, queue=queue, clock=clock, settings=settings)
+        build_webhook_router(
+            service=service,
+            queue=queue,
+            clock=clock,
+            settings=settings,
+            tracing=tracing,
+        )
     )
 
     # -- health ------------------------------------------------------------

@@ -72,6 +72,7 @@ class RunService:
         trigger_type: str = "api",
         trigger_key: str | None = None,
         schedule_id: str | None = None,
+        trace_id: str | None = None,
     ) -> CreateRunResult:
         timeout = (
             timeout_seconds
@@ -93,6 +94,10 @@ class RunService:
         validate_trigger_identity(
             trigger_type=trigger_type, trigger_key=trigger_key, schedule_id=schedule_id
         )
+        if trace_id is not None and (
+            not isinstance(trace_id, str) or not (1 <= len(trace_id) <= 32)
+        ):
+            raise InvalidRequest("trace_id must be a string of 1..32 characters")
 
         if trigger_key is not None:
             existing = self.repo.find_by_trigger_key(trigger_key)
@@ -132,6 +137,7 @@ class RunService:
             trigger_type=trigger_type,
             trigger_key=trigger_key,
             schedule_id=schedule_id,
+            trace_id=trace_id,
         )
         try:
             created = self.repo.create_run(run, events)

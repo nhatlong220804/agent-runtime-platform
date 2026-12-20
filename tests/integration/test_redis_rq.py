@@ -160,6 +160,38 @@ def test_transient_failure_schedules_a_delayed_retry_job(ctx, monkeypatch):
     assert len(scheduled) >= 1
 
 
+def test_rq_job_metadata_carries_traceparent(ctx):
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from agent_platform.observability.tracing import create_tracing
+
+    exporter = InMemorySpanExporter()
+    tracing = create_tracing(exporter=exporter)
+    try:
+        run = create_run(ctx)
+        with tracing.span("queue.enqueue", attributes={"run_id": run.id}) as span:
+            ctx["queue"].enqueue(run.id)
+        sc = span.get_span_context()
+        flags = int(sc.trace_flags) & 0xFF
+        expected = f"00-{sc.trace_id:032x}-{sc.span_id:016x}-{flags:02x}"
+        job_id = ctx["queue"].queue.job_ids[0]
+        job = ctx["queue"].queue.fetch_job(job_id)
+        assert job is not None
+        assert job.meta.get("traceparent") == expected
+
+        with tracing.span("queue.enqueue", attributes={"run_id": run.id}) as span2:
+            ctx["queue"].enqueue(run.id, delay_seconds=30)
+        sc2 = span2.get_span_context()
+        flags2 = int(sc2.trace_flags) & 0xFF
+        expected2 = f"00-{sc2.trace_id:032x}-{sc2.span_id:016x}-{flags2:02x}"
+        scheduled_id = ctx["queue"].queue.scheduled_job_registry.get_job_ids()[0]
+        scheduled = ctx["queue"].queue.fetch_job(scheduled_id)
+        assert scheduled is not None
+        assert scheduled.meta.get("traceparent") == expected2
+    finally:
+        tracing.shutdown()
+
+
 def test_ping_reports_redis_health(ctx):
     assert ctx["queue"].ping() is True
     bad = RQQueue("redis://127.0.0.1:1/0")

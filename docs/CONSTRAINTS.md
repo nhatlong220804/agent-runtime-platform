@@ -43,7 +43,7 @@ affected milestone.
 | `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
 | Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
 
-## M3 trigger, stream, lease and reaper defaults
+## M3 trigger, stream, lease, reaper and tracing defaults
 
 | Setting | Default | Notes |
 |---|---:|---|
@@ -58,6 +58,7 @@ affected milestone.
 | `REAPER_ENABLED` | `false` | worker starts the reaper thread; compose sets `true` |
 | `REAPER_TICK_SECONDS` | `1` | reaper tick interval |
 | `REAPER_GRACE_SECONDS` | `10` | grace beyond lease expiry before recovery |
+| `OTEL_ENABLED` | `false` | enables the OTel SDK tracer provider; compose sets `true`; without an OTLP endpoint spans are local/dropped |
 
 ## Security
 

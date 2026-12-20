@@ -12,10 +12,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from opentelemetry.context import Context
+from opentelemetry.trace import Span, set_span_in_context
+
 from ..config import Settings
 from ..domain.clock import Clock
 from ..domain.models import Run
 from ..domain.retry import compute_backoff
+from ..observability.tracing import Tracing, extract_traceparent, noop_tracing
 from ..service.runs import RunService
 from .runner import (
     EchoRunner,
@@ -37,6 +41,17 @@ class WorkerOutcome:
     retry_delay: float | None = None
 
 
+@dataclass(frozen=True)
+class _ExecutionResult:
+    kind: str
+    output: dict[str, Any] | None = None
+    error: Exception | None = None
+
+
+def trace_context(span: Span) -> Context:
+    return set_span_in_context(span)
+
+
 class Worker:
     def __init__(
         self,
@@ -45,10 +60,12 @@ class Worker:
         settings: Settings | None = None,
         runner: Runner | None = None,
         worker_id: str | None = None,
+        tracing: Tracing | None = None,
     ) -> None:
         self.repo = repository
         self.clock = clock
         self.settings = settings or Settings()
+        self.tracing = tracing or noop_tracing()
         if runner is not None:
             self.runner = runner
         elif self.settings.runner == "sandbox":
@@ -65,11 +82,30 @@ class Worker:
         self.worker_id = worker_id or self.settings.worker_id
         self.service = RunService(self.repo, self.clock, self.settings)
 
-    def process_run(self, run_id: str) -> WorkerOutcome:
-        run = self.service.claim(run_id, worker_id=self.worker_id)
-        if run is None:
-            return WorkerOutcome("skipped", run_id)
+    def process_run(self, run_id: str, *, traceparent: str | None = None) -> WorkerOutcome:
+        parent_context = extract_traceparent(traceparent) or Context()
+        with self.tracing.span(
+            "worker.claim",
+            attributes={"run_id": run_id},
+            context=parent_context,
+        ) as claim_span:
+            run = self.service.claim(run_id, worker_id=self.worker_id)
+            if run is None:
+                claim_span.set_attribute("skipped", True)
+                return WorkerOutcome("skipped", run_id)
+            claim_span.set_attribute("attempt", run.attempt)
+            claim_span.set_attribute("agent_name", run.agent_name)
+            claim_span.set_attribute("agent_version", run.agent_version)
+            claim_span.set_attribute("trigger_type", run.trigger_type)
 
+        attrs = {
+            "run_id": run.id,
+            "attempt": run.attempt,
+            "agent_name": run.agent_name,
+            "agent_version": run.agent_version,
+            "trigger_type": run.trigger_type,
+        }
+        claim_context = trace_context(claim_span)
         last_heartbeat = self.clock.now()
         heartbeat_lost_logged = False
 
@@ -97,31 +133,84 @@ class Worker:
                 last_heartbeat = now
 
         ctx = RunContext(run=run, clock=self.clock, check_continue=check_continue)
+        with self.tracing.span(
+            "sandbox.execute", attributes=attrs, context=claim_context
+        ) as execute_span:
+            execution = self._execute(ctx, should_cancel)
+            if execution.kind != "success":
+                execute_span.set_attribute("error_code", self._execution_error_code(execution))
 
+        with self.tracing.span(
+            "worker.complete",
+            attributes=attrs,
+            context=trace_context(execute_span),
+        ) as complete_span:
+            outcome = self._finalize(run, execution)
+            complete_span.set_attribute("outcome", outcome.outcome)
+            return outcome
+
+    def _execute(self, ctx: RunContext, should_cancel: Any) -> _ExecutionResult:
+        run = ctx.run
         try:
             if should_cancel():
                 raise RunnerCancelled()
             output = self.runner.run(ctx)
         except RunnerCancelled:
-            return self._finish_cancel(run)
+            return _ExecutionResult("cancelled")
         except RunnerTimeout:
-            return self._finish_timeout(run)
+            return _ExecutionResult("timeout")
         except RunnerTransientError as exc:
-            return self._handle_transient(run, exc)
+            return _ExecutionResult("transient", error=exc)
         except RunnerPermanentError as exc:
-            return self._finish_failure(run, exc.code or "runner_permanent", str(exc))
+            return _ExecutionResult("permanent", error=exc)
         except Exception as exc:  # unexpected runner bug: permanent, visible error class
-            return self._finish_failure(run, "runner_error", f"{type(exc).__name__}: {exc}")
+            return _ExecutionResult("unexpected", error=exc)
 
         # Success path: a cancellation requested before we commit wins over the result.
         if should_cancel():
-            return self._finish_cancel(run)
+            return _ExecutionResult("cancelled")
         if run.deadline_at is not None and self.clock.now() > run.deadline_at:
-            return self._finish_timeout(run)
+            return _ExecutionResult("timeout")
+        return _ExecutionResult("success", output=output)
 
-        if not self.service.complete_success(run, output):
+    def _finalize(self, run: Run, execution: _ExecutionResult) -> WorkerOutcome:
+        if execution.kind == "cancelled":
+            return self._finish_cancel(run)
+        if execution.kind == "timeout":
+            return self._finish_timeout(run)
+        if execution.kind == "transient":
+            assert isinstance(execution.error, RunnerTransientError)
+            return self._handle_transient(run, execution.error)
+        if execution.kind == "permanent":
+            assert isinstance(execution.error, RunnerPermanentError)
+            return self._finish_failure(
+                run, execution.error.code or "runner_permanent", str(execution.error)
+            )
+        if execution.kind == "unexpected":
+            assert execution.error is not None
+            return self._finish_failure(
+                run, "runner_error", f"{type(execution.error).__name__}: {execution.error}"
+            )
+        assert execution.output is not None
+        if not self.service.complete_success(run, execution.output):
             return self._stale(run, "complete_success")
-        return WorkerOutcome("succeeded", run_id)
+        return WorkerOutcome("succeeded", run.id)
+
+    @staticmethod
+    def _execution_error_code(execution: _ExecutionResult) -> str:
+        if execution.kind == "cancelled":
+            return "runner_cancelled"
+        if execution.kind == "timeout":
+            return "runner_timeout"
+        if execution.kind == "transient":
+            error = execution.error
+            return str(getattr(error, "code", None) or "runner_transient")
+        if execution.kind == "permanent":
+            error = execution.error
+            return str(getattr(error, "code", None) or "runner_permanent")
+        if execution.kind == "unexpected":
+            return "runner_error"
+        return "ok"
 
     # -- outcome helpers ---------------------------------------------------
 

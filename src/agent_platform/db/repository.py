@@ -55,6 +55,7 @@ def row_to_run(row: RunRow) -> Run:
         attempt_token=row.attempt_token,
         lease_owner=row.lease_owner,
         lease_expires_at=row.lease_expires_at,
+        trace_id=row.trace_id,
     )
 
 
@@ -102,6 +103,7 @@ RUN_FIELDS = (
     "attempt_token",
     "lease_owner",
     "lease_expires_at",
+    "trace_id",
     "input",
     "request_hash",
     "idempotency_key",

@@ -47,6 +47,7 @@ class RunOut(BaseModel):
     trigger_type: str
     trigger_key: str | None = None
     schedule_id: str | None = None
+    trace_id: str | None = None
     input: dict[str, Any]
     status: str
     attempt: int
@@ -145,6 +146,7 @@ def to_run_out(run: Run) -> RunOut:
         trigger_type=run.trigger_type,
         trigger_key=run.trigger_key,
         schedule_id=run.schedule_id,
+        trace_id=run.trace_id,
         input=run.input,
         status=str(run.status),
         attempt=run.attempt,

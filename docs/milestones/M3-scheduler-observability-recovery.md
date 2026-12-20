@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T09 complete (9/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + guarded reaper; zombie-worker rejection logged with no terminal event (two-worker PG test) |
+| Status | in progress — M3-T01..T10 complete (10/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + guarded reaper + zombie rejection; OTel span tree + traceparent via RQ job metadata + `runs.trace_id` |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

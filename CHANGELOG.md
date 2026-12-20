@@ -5,6 +5,28 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T10 OpenTelemetry span tree, RQ traceparent metadata and runs.trace_id (2026-12-20)
+
+- `observability/tracing.py`: OTel SDK `Tracing` wrapper (no-op default, injectable exporter,
+  optional OTLP HTTP exporter with `OTEL_ENABLED` + endpoint), W3C traceparent helpers and
+  bounded-error span context manager.
+- API/webhook routes create root `run.create` and child `queue.enqueue` spans; `RQQueue.enqueue`
+  stores the active traceparent in RQ job `meta` (immediate + delayed); `process_run_job` reads
+  job meta and `Worker.process_run` chains `worker.claim` → `sandbox.execute` → `worker.complete`
+  spans with `run_id`/`attempt`/agent/trigger/outcome attributes and a new-trace fallback linked
+  by `run_id`.
+- Alembic `0004_m3_trace` adds nullable `runs.trace_id varchar(32)`; creation stores the root
+  trace id and `RunOut` exposes it; `Settings.otel_enabled`; pyproject OTel dependencies;
+  `.env.example` and compose document/enable `OTEL_ENABLED`.
+- Tests: in-memory exporter span-tree parent-link/attribute assertions + trace_id persistence,
+  no-traceparent fallback, traceparent roundtrip/invalid input, job-meta helper, trace_id
+  validation/config, real-Redis RQ job meta immediate+delayed, migration upgrade/downgrade.
+  Local PG 16/Redis 7 + Docker sandbox: 58 integration passed; 330 non-integration (325 passed,
+  5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 10/17, total 45/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + tracing pattern/observability scope update, M3 session log, README/ROADMAP,
+  CONSTRAINTS OTEL default.
+
 ### Added — M3-T09 zombie-worker rejection logging and two-worker integration test (2026-12-20)
 
 - `worker/worker.py` logs `stale_worker_rejected` (run_id, attempt, worker_id, stage) when a

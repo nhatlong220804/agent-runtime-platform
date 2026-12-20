@@ -45,6 +45,7 @@ class RunRow(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    trace_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     input: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)

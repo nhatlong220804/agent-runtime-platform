@@ -55,7 +55,7 @@ def test_m3_migration_upgrade_downgrade_is_clean_on_postgres():
         assert run_columns["trigger_type"]["nullable"] is False
         assert run_columns["trigger_key"]["nullable"] is True
         assert run_columns["schedule_id"]["nullable"] is True
-        for column in ("attempt_token", "lease_owner", "lease_expires_at"):
+        for column in ("attempt_token", "lease_owner", "lease_expires_at", "trace_id"):
             assert run_columns[column]["nullable"] is True
 
         schedule_columns = {c["name"] for c in insp.get_columns("schedules")}
@@ -159,7 +159,7 @@ def test_m3_migration_upgrade_downgrade_is_clean_on_postgres():
         downgraded_columns = {c["name"] for c in insp.get_columns("runs")}
         assert "trigger_key" not in downgraded_columns
         assert "schedule_id" not in downgraded_columns
-        for column in ("attempt_token", "lease_owner", "lease_expires_at"):
+        for column in ("attempt_token", "lease_owner", "lease_expires_at", "trace_id"):
             assert column not in downgraded_columns
         assert "schedules" not in insp.get_table_names()
         downgraded_indexes = {ix["name"] for ix in insp.get_indexes("runs")}

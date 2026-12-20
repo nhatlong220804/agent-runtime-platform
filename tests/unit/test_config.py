@@ -78,3 +78,10 @@ def test_settings_reaper_defaults_and_env_parsing(monkeypatch):
     assert overridden.reaper_enabled is True
     assert overridden.reaper_tick_seconds == 0.5
     assert overridden.reaper_grace_seconds == 2.5
+
+
+def test_settings_otel_defaults_and_env_parsing(monkeypatch):
+    monkeypatch.delenv("OTEL_ENABLED", raising=False)
+    assert Settings.from_env().otel_enabled is False
+    monkeypatch.setenv("OTEL_ENABLED", "true")
+    assert Settings.from_env().otel_enabled is True

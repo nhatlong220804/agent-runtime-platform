@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Any, Protocol
 
 from ..domain.errors import QueueUnavailable
+from ..observability.tracing import current_traceparent
 
 DEFAULT_JOB_PATH = "agent_platform.worker.jobs.process_run_job"
 
@@ -58,10 +59,15 @@ class RQQueue:
     def enqueue(self, run_id: str, delay_seconds: float = 0.0) -> None:
         try:
             queue = self._connect()
+            traceparent = current_traceparent()
+            meta = {"traceparent": traceparent} if traceparent else None
+            kwargs = {"meta": meta} if meta is not None else {}
             if delay_seconds and delay_seconds > 0:
-                queue.enqueue_in(timedelta(seconds=delay_seconds), self._job_path, run_id)
+                queue.enqueue_in(
+                    timedelta(seconds=delay_seconds), self._job_path, run_id, **kwargs
+                )
             else:
-                queue.enqueue(self._job_path, run_id)
+                queue.enqueue(self._job_path, run_id, **kwargs)
         except Exception as exc:  # redis/RQ connection or serialization error
             raise QueueUnavailable(f"queue unavailable: {exc}") from exc
 
