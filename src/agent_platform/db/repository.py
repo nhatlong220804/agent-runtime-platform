@@ -347,6 +347,27 @@ class SqlRepository:
             )
             return [row_to_run(r) for r in rows]
 
+    def list_queued_before(self, cutoff: datetime, limit: int = 100) -> list[Run]:
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(RunRow)
+                    .where(
+                        RunRow.status == RunStatus.QUEUED,
+                        RunRow.available_at <= cutoff,
+                    )
+                    .order_by(
+                        RunRow.available_at.asc(),
+                        RunRow.created_at.asc(),
+                        RunRow.id.asc(),
+                    )
+                    .limit(limit)
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_run(r) for r in rows]
+
     def list_expired_leases(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._sf() as session:
             rows = (

@@ -92,3 +92,20 @@ def test_settings_log_json_defaults_and_env_parsing(monkeypatch):
     assert Settings.from_env().log_json is False
     monkeypatch.setenv("LOG_JSON", "true")
     assert Settings.from_env().log_json is True
+
+
+def test_settings_reconcile_defaults_and_env_parsing(monkeypatch):
+    for name in ("RECONCILE_ENABLED", "RECONCILE_TICK_SECONDS", "RECONCILE_AGE_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    defaults = Settings.from_env()
+    assert defaults.reconcile_enabled is False
+    assert defaults.reconcile_tick_seconds == 5.0
+    assert defaults.reconcile_age_seconds == 30.0
+
+    monkeypatch.setenv("RECONCILE_ENABLED", "true")
+    monkeypatch.setenv("RECONCILE_TICK_SECONDS", "2")
+    monkeypatch.setenv("RECONCILE_AGE_SECONDS", "12.5")
+    overridden = Settings.from_env()
+    assert overridden.reconcile_enabled is True
+    assert overridden.reconcile_tick_seconds == 2.0
+    assert overridden.reconcile_age_seconds == 12.5

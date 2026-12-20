@@ -146,6 +146,16 @@ class InMemoryRepository:
             stale.sort(key=lambda r: r.heartbeat_at or cutoff)
             return [_clone_run(r) for r in stale[:limit]]
 
+    def list_queued_before(self, cutoff: datetime, limit: int = 100) -> list[Run]:
+        with self._lock:
+            queued = [
+                r
+                for r in self._runs.values()
+                if r.status == RunStatus.QUEUED and r.available_at <= cutoff
+            ]
+            queued.sort(key=lambda r: (r.available_at, r.created_at, r.id))
+            return [_clone_run(r) for r in queued[:limit]]
+
     def list_expired_leases(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._lock:
             expired = [

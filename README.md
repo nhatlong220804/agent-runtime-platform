@@ -8,7 +8,7 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T15
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T16
 > complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
@@ -37,9 +37,12 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > target) and fixes an SSE terminal-drain race (BUG-017); M3-T14 adds 100k-event seed/query
 > benchmarks + EXPLAIN plans (`reports/event_query.md`: all p95 6.9–11.6 ms < 200 ms met, index
 > scans confirmed); M3-T15 adds the chaos worker-kill/zombie harness, short-TTL RetryScheduler
-> lock failover and delayed-retry ceiling fix (BUG-018/019), with `reports/chaos.md` in progress
-> (worker-kill recovery 40.565 s, zombie recovery 40.350 s, both < 60 s target; zombie immunity
-> asserted; T16 scenarios pending). M4–M6 are not done yet.
+> lock failover and delayed-retry ceiling fix (BUG-018/019); M3-T16 adds Redis restart
+> reconciliation (`Reconciler`, 5 s tick / 30 s age) and the resilience chaos harness (Redis
+> crash restart reconciled all 4 lost jobs once in 26.451 s, duplicate scheduler one cron run
+> +200.7 ms, DB outage readiness 503/200 recovery 0.444 s, poison failed at attempt 2), completing
+> `reports/chaos.md` (worker-kill recovery 40.565 s, zombie 40.350 s, both < 60 s target; zombie
+> immunity asserted). M4–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -260,7 +263,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01..T15 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is in progress (M3-T01..T16 complete).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -297,18 +300,28 @@ CONTRIBUTING.md
   (compose worker kill + zombie freeze with raw timelines), per-worker `RetryScheduler`
   short-TTL lock failover (BUG-018) and `ceil_schedule_time` delayed-retry scheduling (BUG-019);
   `reports/chaos.md` is in progress with worker-kill recovery 40.565 s and zombie recovery
-  40.350 s (both < 60 s target, zombie immunity asserted; Redis/duplicate/DB scenarios pending
-  M3-T16). `reports/load_test.md` and `reports/event_query.md` are complete (7/15 reports);
-  M4–M6 are not done yet.
+  40.350 s (both < 60 s target, zombie immunity asserted). M3-T16 adds `service/reconciler.py`
+  (queued runs older than 30 s with no queue/scheduled job re-enqueued on a 5 s tick; started jobs
+  ignored) and `scripts/chaos_resilience.py` (`redis_restart`, `duplicate_scheduler`, `db_outage`,
+  `poison`): Redis crash restart lost 4 queue jobs but all 4 runs succeeded attempt 1 after one
+  reconciliation in 26.451 s; two scheduler-enabled workers produced one cron run (+200.7 ms); DB
+  outage readiness returned 503 `database=error` while `/health/live` stayed 200 and recovered in
+  0.444 s with a new run succeeding; poison `max_attempts=2` failed `lease_expired` on attempt 2
+  with no attempt 3. `reports/chaos.md` is complete (8/15 reports: `reports/load_test.md`,
+  `reports/event_query.md`, `reports/chaos.md`); M4–M6 are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
-- **Recovery chaos is partially measured (M3-T15).** Worker-kill recovery and zombie immunity
-  are measured on the compose stack; Redis restart, duplicate scheduler and DB-outage readiness
-  scenarios land in M3-T16. Chaos harnesses are separate from CI correctness tests.
-- **No triggers, SSE, OpenTelemetry/Prometheus, MCP gateway, budgets, version diff or console**
-  (M3–M5). No API authentication yet — the control plane assumes a single trusted caller.
+- **Chaos is measured on the compose stack (M3-T15+T16).** Worker kill, zombie freeze, Redis
+  crash restart reconciliation, duplicate scheduler, DB outage readiness and poison attempt limit
+  are documented in `reports/chaos.md`. Reconciliation runs on a 5 s tick with a 30 s queued-age
+  threshold; readiness can take ~4 s to report a failed dependency because the check waits on its
+  connection attempt. Chaos harnesses are separate from CI correctness tests.
+- **Not yet built:** MCP gateway, policy/approval order, budgets, version diff and console
+  (M4–M5), plus M6 operations hardening. No API authentication yet — the control plane assumes
+  a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
-  run; there is no automatic outbox reconciliation yet.
+  run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after
+  `RECONCILE_AGE_SECONDS` (30 s default); before that threshold a lost job stays queued.
 - Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
   performance beyond what a committed report measured.
 

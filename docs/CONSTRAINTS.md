@@ -60,6 +60,9 @@ affected milestone.
 | `REAPER_GRACE_SECONDS` | `10` | grace beyond lease expiry before recovery |
 | `OTEL_ENABLED` | `false` | enables the OTel SDK tracer provider; compose sets `true`; without an OTLP endpoint spans are local/dropped |
 | `LOG_JSON` | `false` | configures API root JSON logging; compose sets `true`; the worker entrypoint always configures JSON logging |
+| `RECONCILE_ENABLED` | `false` | worker starts the Redis restart reconciliation thread; compose sets `true` |
+| `RECONCILE_TICK_SECONDS` | `5` | reconciler tick interval |
+| `RECONCILE_AGE_SECONDS` | `30` | minimum queued age (`now - available_at`) before a run with no queue/scheduled job is re-enqueued; started jobs are ignored |
 | RQ delayed retry scheduler | tick 1 s, lock TTL 5 s | every worker runs RetryScheduler (RQ worker uses `with_scheduler=False`); delayed jobs are scheduled at a whole-UTC-second ceiling >= run `available_at` |
 
 ## Security

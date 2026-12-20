@@ -88,6 +88,9 @@ class Settings:
     reaper_enabled: bool = False
     reaper_tick_seconds: float = 1.0
     reaper_grace_seconds: float = 10.0
+    reconcile_enabled: bool = False
+    reconcile_tick_seconds: float = 5.0
+    reconcile_age_seconds: float = 30.0
     otel_enabled: bool = False
     log_json: bool = False
 
@@ -117,6 +120,9 @@ class Settings:
             reaper_enabled=_bool("REAPER_ENABLED", False),
             reaper_tick_seconds=_float("REAPER_TICK_SECONDS", 1.0),
             reaper_grace_seconds=_float("REAPER_GRACE_SECONDS", 10.0),
+            reconcile_enabled=_bool("RECONCILE_ENABLED", False),
+            reconcile_tick_seconds=_float("RECONCILE_TICK_SECONDS", 5.0),
+            reconcile_age_seconds=_float("RECONCILE_AGE_SECONDS", 30.0),
             otel_enabled=_bool("OTEL_ENABLED", False),
             log_json=_bool("LOG_JSON", False),
         )

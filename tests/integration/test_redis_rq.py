@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from dataclasses import replace
 
 import pytest
 import redis as redis_lib
@@ -197,6 +198,51 @@ def test_ping_reports_redis_health(ctx):
     assert ctx["queue"].ping() is True
     bad = RQQueue("redis://127.0.0.1:1/0")
     assert bad.ping() is False
+
+
+def test_reconciler_requeues_lost_queued_runs_after_redis_flush(ctx):
+    from agent_platform.service.reconciler import Reconciler
+
+    queue = ctx["queue"]
+    lost = create_run(ctx)
+    scheduled = create_run(ctx)
+    queue.enqueue(lost.id)
+    queue.enqueue(scheduled.id, delay_seconds=30)
+    assert queue.pending_run_ids() == {lost.id, scheduled.id}
+    assert len(queue.queue) == 1
+    assert len(queue.queue.scheduled_job_registry) == 1
+
+    reconciler = Reconciler(
+        ctx["repo"],
+        queue,
+        SystemClock(),
+        replace(ctx["settings"], reconcile_age_seconds=0.0),
+    )
+    live_report = reconciler.tick()
+    assert live_report.requeued == ()
+    assert len(queue.queue) == 1
+
+    # Simulate a Redis crash/restart that loses all in-memory queue and scheduled data.
+    ctx["redis"].flushdb()
+    assert queue.pending_run_ids() == set()
+    assert len(queue.queue) == 0
+    assert len(queue.queue.scheduled_job_registry) == 0
+
+    lost_report = reconciler.tick()
+    assert set(lost_report.requeued) == {lost.id, scheduled.id}
+    assert len(queue.queue) == 2
+    worker = SimpleWorker([queue.queue], connection=queue.connection)
+    worker.work(burst=True)
+
+    for run_id in (lost.id, scheduled.id):
+        final = ctx["repo"].get_run(run_id)
+        assert final.status == RunStatus.SUCCEEDED
+        assert final.attempt == 1
+        events, _ = ctx["repo"].list_events(run_id, limit=100)
+        assert [e.type for e in events].count("run.started") == 1
+        assert [e.type for e in events].count("run.succeeded") == 1
+    # A second reconciliation pass does not duplicate enqueues once jobs are gone.
+    assert reconciler.tick().requeued == ()
 
 
 def test_retry_scheduler_fails_over_after_short_lock_ttl_and_enqueues_due_job(ctx):

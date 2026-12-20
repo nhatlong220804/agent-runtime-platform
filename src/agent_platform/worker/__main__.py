@@ -52,6 +52,18 @@ def main() -> None:
 
         start_reaper_thread(Reaper(repository, clock, settings, queue=queue))
 
+    logger.info(
+        "reconciler enabled=%s tick_seconds=%s age_seconds=%s",
+        settings.reconcile_enabled,
+        settings.reconcile_tick_seconds,
+        settings.reconcile_age_seconds,
+        extra={"event": "reconciler_flag"},
+    )
+    if settings.reconcile_enabled:
+        from ..service.reconciler import Reconciler, start_reconciler_thread
+
+        start_reconciler_thread(Reconciler(repository, queue, clock, settings))
+
     retry_scheduler = RetryScheduler(queue, queue_name=QUEUE_NAME)
     logger.info(
         "retry scheduler enabled tick_seconds=%s lock_ttl_seconds=%s",

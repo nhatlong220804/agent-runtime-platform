@@ -89,6 +89,32 @@ class RQQueue:
         except Exception as exc:  # redis/RQ connection or serialization error
             raise QueueUnavailable(f"queue unavailable: {exc}") from exc
 
+    def pending_run_ids(self) -> set[str]:
+        """Run ids referenced by jobs waiting in the live queue or scheduled registry.
+
+        Used by reconciliation after a Redis crash/restart: queued runs absent from both
+        places need a fresh job. Jobs currently being executed are deliberately not
+        included, so a stale zombie job cannot mask a lost retry dispatch.
+        """
+        try:
+            queue = self._connect()
+            from rq.job import Job
+
+            job_ids = list(queue.job_ids or [])
+            job_ids.extend(queue.scheduled_job_registry.get_job_ids())
+            if not job_ids:
+                return set()
+            run_ids: set[str] = set()
+            for job in Job.fetch_many(job_ids, connection=self._connection):
+                if job is None:
+                    continue
+                args = getattr(job, "args", None) or ()
+                if args and isinstance(args[0], str):
+                    run_ids.add(args[0])
+            return run_ids
+        except Exception as exc:  # redis/RQ connection or serialization error
+            raise QueueUnavailable(f"queue unavailable: {exc}") from exc
+
     def ping(self) -> bool:
         try:
             self._connect()

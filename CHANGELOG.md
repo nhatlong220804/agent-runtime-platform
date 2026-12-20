@@ -5,6 +5,28 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T16 Redis restart reconciliation and resilience chaos harness (2026-12-20)
+
+- `service/reconciler.py`: failover-safe Redis restart reconciliation (queued runs older than
+  `RECONCILE_AGE_SECONDS=30` with no job in RQ queue/scheduled registry are re-enqueued on a 5 s tick;
+  started jobs ignored so stale zombie jobs cannot mask lost retries); `RQQueue.pending_run_ids`,
+  SQL/in-memory `list_queued_before`, worker reconciler flag/thread, settings `RECONCILE_ENABLED`
+  (default off, compose true), `RECONCILE_TICK_SECONDS`, `RECONCILE_AGE_SECONDS`, `.env.example`,
+  compose, `docs/CONSTRAINTS.md`.
+- `scripts/chaos_resilience.py`: compose chaos harness for `redis_restart` (4 queued runs survive Redis
+  crash restart: jobs lost, reconciler re-enqueues all once, attempt 1 success, 26.451 s workers
+  start -> terminal), `duplicate_scheduler` (2 scheduler-enabled workers -> 1 cron run, +200.7 ms),
+  `db_outage` (readiness 503 database=error / live 200, 0.444 s recovery, new run succeeds) and
+  `poison` (`max_attempts=2`, both workers killed -> failed `lease_expired` attempt 2, no attempt 3);
+  raw JSON `reports/local/chaos-resilience.json`; unit helper tests.
+- Tests: `tests/unit/test_reconciler.py`, `tests/unit/test_config.py` (reconciler defaults),
+  `tests/unit/test_chaos_resilience_script.py`, integration
+  `test_reconciler_requeues_lost_queued_runs_after_redis_flush`.
+- `reports/chaos.md` complete (T15 + T16 scenarios, expected vs actual, BUG-018/019, ~4 s readiness
+  detection limitation); reports index 8/15 complete.
+- Docs: TASK_BOARD (M3 16/17, total 51/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log, M3 session log, README/ROADMAP, reports index, CONSTRAINTS.
+
 ### Added — M3-T15 chaos worker kill/zombie harness, RetryScheduler lock failover and retry scheduling ceiling fix (2026-12-20)
 
 - `scripts/chaos_worker.py`: compose chaos harness for worker kill (`docker kill`) and zombie writer freeze
