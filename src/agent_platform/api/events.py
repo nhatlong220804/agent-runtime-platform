@@ -74,6 +74,7 @@ async def stream_run_events(
     cursor = after_seq
     last_sent = monotonic_fn()
     page_size = max(1, int(service.settings.api_max_page_size))
+    terminal_status_seen = False
 
     while True:
         while True:
@@ -93,7 +94,12 @@ async def stream_run_events(
 
         run = await run_in_threadpool(service.get_run, run_id)
         if is_terminal(run.status):
-            return
+            # The worker may have committed the terminal status after the fetch above; loop
+            # once more to drain any persisted events (the terminal event) before closing.
+            if terminal_status_seen:
+                return
+            terminal_status_seen = True
+            continue
         now = monotonic_fn()
         if now - last_sent >= heartbeat_seconds:
             yield ": ping\n\n"

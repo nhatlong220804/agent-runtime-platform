@@ -5,6 +5,24 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T13 load harness, 30/50 concurrent load report and SSE terminal-drain fix (2026-12-20)
+
+- `scripts/load_test.py`: asyncio + httpx burst POST /runs harness with SSE terminal waits (no
+  fixed sleeps in the harness), back-to-back GET /runs and GET /runs/{id} probe loops,
+  server-timestamp queue wait/e2e, nearest-rank percentiles and raw JSON output; unit tests for
+  percentile/summary/seed/timestamp helpers.
+- Fix BUG-017 in `api/events.py`: after observing a terminal run status, re-enter the event
+  fetch loop once to drain the persisted terminal event before closing the SSE stream (found
+  by the first load run; deterministic RaceService regression test added).
+- `reports/load_test.md` complete (6/15 reports): compose project `agent-platform-m3`, Windows
+  11 Pro host + Docker Desktop WSL2 VM, no compose CPU/RAM limits, work_seconds 0.25, warmup 2;
+  30/50 concurrent runs with 0 HTTP errors and 30/30 + 50/50 succeeded; GET p95 16.26/26.16 ms
+  and 13.61/23.27 ms met <=150-200 ms, **POST /runs p95 469.31/695.40 ms missed**; queue wait
+  p95 8.84/14.82 s, e2e p95 9.12/15.10 s single worker; raw JSON
+  `reports/local/load-matrix.json`.
+- Docs: TASK_BOARD (M3 13/17, total 48/95), STATUS (reports 6/15), M3 milestone/design status,
+  design_notes Vietnamese log, M3 session log, README/ROADMAP, bug log BUG-017, reports index.
+
 ### Added — M3-T12 JSON logs with redaction, event taxonomy and m3-observability report (2026-12-20)
 
 - `observability/logs.py`: `JsonFormatter`/`build_json_handler`/`configure_json_logging` JSON

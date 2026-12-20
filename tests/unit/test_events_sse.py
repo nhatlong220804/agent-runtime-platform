@@ -133,6 +133,65 @@ def test_stream_replays_ordered_events_then_closes_without_polling(env):
     assert up_to_date == []
 
 
+def test_stream_drains_terminal_event_when_run_becomes_terminal_between_fetch_and_check():
+    import types
+    from dataclasses import replace
+
+    from agent_platform.domain.clock import FakeClock
+    from agent_platform.domain.models import new_event
+    from agent_platform.domain.status import RunStatus
+
+    clock = FakeClock()
+
+    def event(seq, event_type, to_status):
+        created = new_event(
+            run_id="run-race",
+            event_type=event_type,
+            created_at=clock.now(),
+            to_status=to_status,
+        )
+        return replace(created, seq=seq)
+
+    class RaceService:
+        def __init__(self) -> None:
+            self.settings = types.SimpleNamespace(api_max_page_size=100)
+            self.pages = [
+                [
+                    event(1, "run.created", RunStatus.QUEUED),
+                    event(2, "run.queued", RunStatus.QUEUED),
+                    event(3, "run.started", RunStatus.RUNNING),
+                ],
+                [event(4, "run.succeeded", RunStatus.SUCCEEDED)],
+            ]
+            self.list_calls = 0
+
+        def list_events(self, run_id, *, limit=None, offset=0, after_seq=None):
+            page = self.pages[0] if self.list_calls == 0 else self.pages[1]
+            self.list_calls += 1
+            return page, len(page), limit, offset
+
+        def get_run(self, run_id):
+            # The worker committed the terminal state after the first page was fetched.
+            return types.SimpleNamespace(status=RunStatus.SUCCEEDED)
+
+    async def never_sleep(delay):
+        raise AssertionError("draining the terminal event must not sleep")
+
+    chunks = asyncio.run(
+        collect(
+            stream_run_events(
+                service=RaceService(),  # type: ignore[arg-type]
+                run_id="run-race",
+                after_seq=0,
+                sleep=never_sleep,
+                monotonic=lambda: 0.0,
+            )
+        )
+    )
+    assert sse_ids(chunks) == [1, 2, 3, 4]
+    assert chunks[-1].startswith("id: 4")
+
+
 def test_stream_live_follow_polls_emits_heartbeat_and_closes_on_terminal(env):
     run = env.service.create_run(**BASE).run
     state = {"t": 0.0, "sleeps": 0, "claimed": None}

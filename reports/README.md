@@ -4,8 +4,8 @@ Every report answers the same four questions in the same order: **Measured / Wor
 Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
 measurements yet is `in progress`, not passed. Numbers in the README or docs must link to a report here.
 
-**Status (2026-12-20): 5 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
-`snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`); all other reports `not started`.**
+**Status (2026-12-20): 6 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
+`snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`); all other reports `not started`.**
 
 ## Milestone gate reports
 
@@ -15,7 +15,7 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 | [m2-environment.md](m2-environment.md) | M2 | What Docker/CPU/RAM/disk does the benchmark environment actually have? | complete — M2-T01 | Docker Desktop 4.103.0 / Engine 29.10.2 / WSL2, cgroup v2, overlayfs; i5-13400F, 31.8 GiB host (16 vCPU / 15.54 GiB VM), NVMe NTFS; local compose smoke passed |
 | [snapshot_benchmark.md](snapshot_benchmark.md) | M2 | Is content-addressed snapshot/restore faster than copy/tar on 20k-50k files, and where is it not? | complete — full matrix + profile | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: tar fastest baseline on snapshot+restore; incremental_warm snapshot 31–35% faster than copy but slower than tar; cold CAS slower than copy/tar; dedup stored bytes = unique bytes (70.5% less than copy at 70% dupes/50k); ≥40–60% target not met; no speedup claim |
 | [sandbox_security.md](sandbox_security.md) | M2 | Are isolation controls and path/integrity invariants verified? | complete | 21 Docker integration tests (isolation controls incl per-attempt bind workspace; fact mapping; bounded output; signals; workspace restore/snapshot + escaping symlink rejection) + manifest/blob store/restore/fixture suites (34+21+23 cases) + M1 integration under RUNNER=sandbox in CI |
-| [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | not started | — |
+| [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | complete — 30/50 concurrent (M3-T13) | Compose stack, 0 errors, 30/30 + 50/50 succeeded: GET /runs p95 16.26/26.16 ms, GET /runs/{id} p95 13.61/23.27 ms (met <=150-200 ms); POST /runs p95 469.31/695.40 ms **missed**; queue wait p95 8.84/14.82 s, e2e p95 9.12/15.10 s single worker; SSE terminal-drain race fixed (BUG-017) |
 | [chaos.md](chaos.md) | M3 | How long is recovery after worker kill; do zombie/Redis/duplicate-scheduler cases behave as designed? | not started | — |
 | [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | not started | — |
 | [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | complete — telemetry sanity (M3-T10..T12) | Span tree `run.create`→`queue.enqueue`→`worker.claim`→`sandbox.execute`→`worker.complete` with run_id/attempt attrs + RQ job meta traceparent + `runs.trace_id`; 10 metric names with bounded labels, `/metrics` sample 64 lines (<=350 test bound), forbidden labels absent; scripted event taxonomy incl. reaper recovery; JSON log sample redacted |

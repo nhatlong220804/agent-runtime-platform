@@ -8,7 +8,7 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T12
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T13
 > complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
@@ -32,8 +32,10 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > `sandbox.execute` → `worker.complete`), `traceparent` through RQ job metadata and `runs.trace_id`;
 > M3-T11 adds low-cardinality Prometheus metrics, `/metrics` and request-latency middleware
 > (forbidden `run_id`/`attempt` labels, bounded line count); M3-T12 adds redacted JSON logs and
-> scripted event-taxonomy checks, with `reports/m3-observability.md` complete. Load/chaos
-> reports and M4–M6 are not done yet.
+> scripted event-taxonomy checks, with `reports/m3-observability.md` complete; M3-T13 adds the
+> load harness + 30/50 concurrent `reports/load_test.md` (0 errors; GET p95 met; POST p95 missed
+> target) and fixes an SSE terminal-drain race (BUG-017). Chaos/event-query reports and M4–M6 are
+> not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -254,7 +256,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01..T12 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is in progress (M3-T01..T13 complete).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -281,8 +283,11 @@ CONTRIBUTING.md
   `/metrics`, request-latency middleware, runtime gauges from DB and forbidden-label/line-bound
   tests (API process scrape; worker counters wired via injection); M3-T12 adds JSON logs with
   redaction (required fields + secret/PII redaction), structured events and scripted event
-  taxonomy checks; `reports/m3-observability.md` is complete (5/15 reports). Load/chaos reports
-  and M4–M6 are not done yet.
+  taxonomy checks; `reports/m3-observability.md` is complete; M3-T13 adds `scripts/load_test.py`
+  and `reports/load_test.md` (30/50 concurrent: 0 HTTP errors, 30/30 + 50/50 succeeded, GET p95
+  13.6-26.2 ms met, POST p95 469/695 ms missed target, single worker queue wait/e2e recorded) plus
+  an SSE terminal-drain fix (BUG-017). `reports/load_test.md` is complete (6/15 reports);
+  chaos/event-query reports and M4–M6 are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and
