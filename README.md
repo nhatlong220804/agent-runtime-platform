@@ -8,8 +8,8 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T16
-> complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 complete — gate passed 8/8
+> (2026-12-20) (M3-T01..T17).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -42,7 +42,8 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > crash restart reconciled all 4 lost jobs once in 26.451 s, duplicate scheduler one cron run
 > +200.7 ms, DB outage readiness 503/200 recovery 0.444 s, poison failed at attempt 2), completing
 > `reports/chaos.md` (worker-kill recovery 40.565 s, zombie 40.350 s, both < 60 s target; zombie
-> immunity asserted). M4–M6 are not done yet.
+> immunity asserted). M3-T17 accepts ADR 004/005/007, fills Spec vs reality with the recorded
+> limitations and passes the M3 gate 8/8. M4–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -263,7 +264,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01..T16 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is complete — gate passed 8/8 (M3-T01..T17).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -299,16 +300,18 @@ CONTRIBUTING.md
   `ix_runs_status_lease_expires`, no index migration). M3-T15 adds `scripts/chaos_worker.py`
   (compose worker kill + zombie freeze with raw timelines), per-worker `RetryScheduler`
   short-TTL lock failover (BUG-018) and `ceil_schedule_time` delayed-retry scheduling (BUG-019);
-  `reports/chaos.md` is in progress with worker-kill recovery 40.565 s and zombie recovery
-  40.350 s (both < 60 s target, zombie immunity asserted). M3-T16 adds `service/reconciler.py`
+  `reports/chaos.md` records worker-kill recovery 40.565 s and zombie recovery 40.350 s (both
+  < 60 s target, zombie immunity asserted). M3-T16 adds `service/reconciler.py`
   (queued runs older than 30 s with no queue/scheduled job re-enqueued on a 5 s tick; started jobs
   ignored) and `scripts/chaos_resilience.py` (`redis_restart`, `duplicate_scheduler`, `db_outage`,
   `poison`): Redis crash restart lost 4 queue jobs but all 4 runs succeeded attempt 1 after one
   reconciliation in 26.451 s; two scheduler-enabled workers produced one cron run (+200.7 ms); DB
   outage readiness returned 503 `database=error` while `/health/live` stayed 200 and recovered in
   0.444 s with a new run succeeding; poison `max_attempts=2` failed `lease_expired` on attempt 2
-  with no attempt 3. `reports/chaos.md` is complete (8/15 reports: `reports/load_test.md`,
-  `reports/event_query.md`, `reports/chaos.md`); M4–M6 are not done yet.
+  with no attempt 3. M3-T17 accepts ADR 004/005/007, fills Spec vs reality with the recorded
+  honest limitations and passes the M3 gate 8/8; 8/15 reports are complete (`reports/load_test.md`,
+  `reports/event_query.md`, `reports/chaos.md` plus earlier milestones) and M4–M6 are not done
+  yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **Chaos is measured on the compose stack (M3-T15+T16).** Worker kill, zombie freeze, Redis

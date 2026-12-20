@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M3 start; not implemented) |
+| Status | accepted (M3-T17) — attempt-token fencing, heartbeat/lease, guarded reaper and zombie rejection implemented and verified; chaos recovery 40.565 s kill / 40.350 s zombie (< 60 s target) with clock-skew and RQ-scheduler limitations recorded |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/003-scheduler-observability-recovery.md |
@@ -67,4 +67,16 @@ table.
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M3.
+Filled at M3-T17 after implementation, lease tests and chaos runs.
+
+| Spec said | Reality was |
+|---|---|
+| Every claim mints a UUID `attempt_token`; all later writes guard on status + token; stale writers match zero rows and emit no terminal event | Implemented (`0003_m3_leases`, `RunService.claim`/`heartbeat`/Worker transitions); stale token writes affect 0 rows even with matching `row_version`; stale worker logs `stale_worker_rejected` and emits no terminal event; PG zombie test + unit tests |
+| Heartbeat every `HEARTBEAT_SECONDS` (5 s) extends `lease_expires_at` by `LEASE_TTL_SECONDS` (30 s) | Implemented with configurable defaults (5 s/30 s); heartbeat extends lease only under token guard; Worker runs heartbeat from `check_continue` during execution, so a CPU-bound/unresponsive agent is detected by lease expiry rather than a separate timer thread |
+| Lease deadlines computed from database clock (`now()`/`clock_timestamp()`) so worker/DB skew cannot cause false steals | Not implemented that way: lease timestamps use the injectable application clock (`SystemClock` in production, `FakeClock` in tests) like M1; clock skew between replicas/database is untested and recorded as a limitation in design 003 §10. The fencing token, not timestamp precision, is the safety guard |
+| Reaper in every worker, guarded update; grace 10 s; queued+backoff, failed `lease_expired`, or cancelled on expired lease; emits `run.recovered` + follow-up event | Implemented (`service/reaper.py`, guarded by status + row_version + candidate attempt_token + lease_expires_at equality); 5 PG branch/race tests + unit tests; double-reaper/completion/late-heartbeat candidates affect 0 rows and emit nothing |
+| Recovery target < 60 s kill to requeued/failed; zombie cannot overwrite newer attempt | Measured on compose stack: kill → `run.recovered` 40.565 s, attempt 2 start 42.517 s, terminal 52.862 s; frozen zombie recovery 40.350 s with stale `heartbeat` and `complete_success` rejected, events unchanged, single terminal attempt 2; poison `max_attempts=2` failed `lease_expired` at attempt 2 with no attempt 3 (`reports/chaos.md` §1) |
+| Delayed retry jobs dispatched reliably after owner crash; backoff delay respected | RQ built-in scheduler lock had no failover and floored scheduled timestamps to whole seconds: killing the lock-owning worker stalled retry dispatch ~61 s (BUG-018) and a job could run ~44 ms before DB `available_at`, be skipped, and leave the run queued with no live job (BUG-019). Fixed with per-worker `RetryScheduler` (1 s tick, 5 s lock TTL, owner-only `enqueue_scheduled_jobs`) and `ceil_schedule_time` (`enqueue_at` at whole-UTC-second ceiling >= `available_at`); integration/unit tests + chaos rerun pass |
+| Redis restart with queued runs does not lose runs | Implemented `Reconciler` (5 s tick, 30 s queued age) scanning queued runs with no job in RQ queue/scheduled registry (started jobs ignored; RQ job ids are random, not run-id equality) and re-enqueuing; crash restart with 4 queued runs lost all queue jobs and all 4 runs succeeded attempt 1 once in 26.451 s (`reports/chaos.md` §1.4) |
+| At-least-once execution is documented; no exactly-once promise; side effects are a workload concern | Documented in README/design/reports; queue duplicates are safe under claim guard; external side-effect compensation is not implemented (accepted limitation, M4 approvals/budgets bind to attempt token) |
+| `lease_owner` identifies the worker; reaper contention at 50 workers measured | `lease_owner` is informational; compose sets the same `WORKER_ID=worker-compose-1` for both worker containers, so logs/lease owner are not unique per replica (attempt tokens provide fencing). Reaper contention was exercised with 2 workers (chaos) and 1 worker load, not 50 workers |

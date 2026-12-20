@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M3 start; not implemented) |
+| Status | accepted (M3-T17) — OTel trace chain, low-cardinality Prometheus metrics and redacted JSON logs implemented and verified; recorded limitations: API-only compose scrape, optional/no OTLP collector, cron root-span fallback, reserved `run.heartbeat` no event row |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/003-scheduler-observability-recovery.md |
@@ -61,4 +61,14 @@ recorded expected line count in tests.
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M3.
+Filled at M3-T17 after telemetry tests, load run and chaos runs.
+
+| Spec said | Reality was |
+|---|---|
+| One trace per attempt: root span on run creation, propagated via RQ job metadata `traceparent`; spans `run.create`, `queue.enqueue`, `worker.claim`, `sandbox.execute`, `snapshot.save`, `snapshot.restore`, `tool.call`, `policy.decision`, `model.call`; attributes and `runs.trace_id` | Implemented spans are `run.create` → `queue.enqueue` (API/webhook routes) → `worker.claim` → `sandbox.execute` → `worker.complete` (worker, with `run_id`/`attempt`/agent/trigger/outcome attributes); RQ job meta carries traceparent for immediate and delayed jobs; `runs.trace_id` stored via migration 0004; in-memory exporter tests assert parent links and fallback new trace linked by `run_id`. Separate `snapshot.save/restore`, `tool.call`, `policy.decision`, `model.call` spans are deferred to M4+; scheduler-created cron runs have no root span or `trace_id`, so the worker starts a new trace linked by `run_id` |
+| OTLP export with a collector; without endpoint spans go to console/in-memory only | Compose sets `OTEL_ENABLED=true` but no OTLP endpoint/collector ships, so spans are local/dropped in compose; span assertions rely on `InMemorySpanExporter` tests; adding a collector remains an M6 option |
+| Prometheus metrics with labels restricted to `status`, `error_class`, `agent_name` (small set), `trigger_type`, `route`, `method`; forbidden `run_id`, `attempt`, `tool_call_id`; 10 named metrics | Implemented the 10 design metrics with bounded label allowlists (`trigger_type`, `status`, `error_class`, `outcome`, `method`, `route`); `agent_name` was deliberately left out to avoid an open-ended label set, while `outcome` was added; unknown values collapse to `other`/`unmatched`; forbidden labels absent; exposition test bounds line count ≤ 350 (sample 64 lines) |
+| `/metrics` scrape includes worker/scheduler/reaper counters | `/metrics` is served by the API process; worker/scheduler/reaper counters are wired through injectable `Metrics` and tested in-process, but the compose single API scrape does not separately collect worker-process counters (recorded limitation; revisit with multi-process/worker scrape in M6) |
+| Runtime gauges for oldest queued age, latest running heartbeat, inflight count | Implemented as repo queries (`oldest_queued_at`, `latest_running_heartbeat_at`, `count_running`) evaluated at scrape time, with PG + memory repo tests |
+| JSON logs with required fields; redact secrets/PII; no raw input/body at info; `run.heartbeat` in taxonomy | Implemented `JsonFormatter`/`configure_json_logging` (required fields `ts`/`level`/`component`/`event`/`run_id`/`attempt`/`msg`/`error_code`), recursive redaction of sensitive keys and bearer/basic/key=value/email, `LOG_JSON` compose true/default false (worker always JSON); `EV_HEARTBEAT` is reserved in `TAXONOMY_EVENTS` but heartbeat only updates timestamps/leases and appends no `run_events` row (documented) |
+| Events are source of truth; SSE reads persisted events by sequence, never authority | Implemented DB-backed history + SSE polling (300 ms, 15 s ping, Last-Event-ID replay, close on terminal); load run exposed a terminal-drain race fixed as BUG-017 with deterministic regression test; SSE is not required for correctness and history remains authority |

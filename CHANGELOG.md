@@ -5,6 +5,22 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed — M3-T17 close: ADR 004/005/007 accepted, Spec vs reality and M3 gate passed 8/8 (2026-12-20)
+
+- Accepted ADR 004 (trigger identity and schedule), ADR 005 (recovery fencing) and ADR 007
+  (observability standard) with Spec vs reality tables recording deviations and limitations.
+- Filled design 003 §9 open questions (skip missed cron slots + warning; reconcile 30 s age /
+  5 s tick; reaper in every worker, 50-worker contention unmeasured; no collector/OTLP local;
+  chat via `trigger_type=chat`) and §10 Spec vs reality incl. honest limitations: POST `/runs`
+  p95 469.31/695.40 ms missed target; lease timestamps use injectable app clock not SQL `now()`
+  and compose shares `WORKER_ID`; `/metrics` is API-only scrape; OTLP optional/no collector;
+  cron runs use worker fallback trace (no root span/`trace_id`); `run.heartbeat` reserved no
+  event row; reconciler uses age/tick not RQ job-id equality; readiness first 503 ~4.2-4.3 s;
+  single-host/no CPU-RAM limits; at-least-once/no side-effect compensation.
+- Ticked M3 acceptance gate 8/8 in the milestone, updated reports index reproduce commands
+  (8/15 complete), closed STATUS/ROADMAP/README/docs map, and cleaned stale README limitation
+  bullets. Next milestone: M4-T01.
+
 ### Added — M3-T16 Redis restart reconciliation and resilience chaos harness (2026-12-20)
 
 - `service/reconciler.py`: failover-safe Redis restart reconciliation (queued runs older than

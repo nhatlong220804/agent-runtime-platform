@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M3 start; not implemented) |
+| Status | accepted (M3-T17) — trigger identity, cron/webhook/chat triggers, scheduler dedupe and DST implemented and verified; real duplicate-scheduler chaos produced one run per slot |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/003-scheduler-observability-recovery.md |
@@ -62,4 +62,16 @@ interval is required, or if measured scheduler contention at 50 workers creates 
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M3.
+Filled at M3-T17 after implementation and the real-stack chaos run.
+
+| Spec said | Reality was |
+|---|---|
+| PostgreSQL advisory-lock scheduler tick + unique `trigger_key`; two scheduler instances produce one run per slot | Implemented (`scheduler/loop.py` `pg_try_advisory_lock` + `FOR UPDATE SKIP LOCKED LIMIT 20` + deterministic trigger key partial unique index); PG overlap tests and real chaos with two scheduler-enabled worker containers on a due `* * * * *` slot produced exactly one cron run at +200.7 ms (`reports/chaos.md` §1.5) |
+| Missed cron slots skip with a warning, no catch-up burst | Implemented and tested: `scheduler_skipped_missed_slots` names due/first skipped/next slot; `next_run_at` advances strictly after now; overdue run fires once (9 PG scheduler tests) |
+| DST: repeated local hour = two UTC slots/runs; skipped hour = zero runs + warning | Implemented with tzdata fold 0/1 round-trip validation and UTC ordering; fall-back 2 runs and spring-forward 0 runs + warning tests; missed-slot warning covers skipped wall time |
+| Deterministic cron trigger key from schedule id, scheduled slot UTC ISO and agent version separated by pipe | Implemented exactly (`cron_trigger_key`); schedule updates recompute `next_run_at`; an existing slot trigger key is absorbed as duplicate |
+| Webhook: HMAC-SHA256 over `timestamp.raw_body`, ±300 s window, constant-time compare, `X-Delivery-Id` else raw body hash, 404/401/200/201/409 | Implemented (`api/webhooks.py`); signed invalid body 422; queue failure after commit returns 503 durable `queued`; 2 PG duplicate/race tests + unit/API suites (`tests/unit/test_webhooks.py`, `tests/api/test_webhooks_api.py`, `tests/integration/test_webhook_postgres.py`) |
+| Chat: thin API variant with caller Idempotency-Key; no dedicated endpoint/UI | Implemented as `POST /runs?trigger_type=chat` with an agent-scoped hash of the idempotency key (raw key never exposed); cron/webhook rejected 422; unit/API tests |
+| Scheduler is a role any worker can take; no external lock service; no new dependency | Implemented as a worker thread behind `SCHEDULER_ENABLED` (compose true, default false); PostgreSQL advisory lock uses a dedicated autocommit connection that releases on crash; only new dependency is `tzdata` for IANA zones |
+| High-frequency schedules / supported minimum | 5-field POSIX cron parser supports minute granularity; sub-minute schedules are not supported in M3 (revisit trigger above) |
+| Delayed retry/backoff dispatch is reliable after owner crash | RQ's built-in startup-only scheduler lock had no failover (BUG-018) and integer-second scheduled timestamps could run before DB `available_at` (BUG-019); fixed with per-worker `RetryScheduler` (5 s lock TTL) and `ceil_schedule_time` whole-second ceiling, covered in ADR 005 / `reports/chaos.md` §2 |

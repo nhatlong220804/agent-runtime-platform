@@ -28,13 +28,16 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 | [final_verification.md](final_verification.md) | M6 | Does the complete verification matrix pass (incl. kind and rollback)? | not started | — |
 | [release_review.md](release_review.md) | M6 | Threat review, rollback drill, known limitations, release notes evidence | not started | — |
 
-## Reproduce commands (fill as scripts land)
+## Reproduce commands
 
 ```text
-python scripts/load_test.py --concurrency 30,50 --requests 200      # after stack is up
-python scripts/bench_workspace.py --files 20000 --dupes 0.3
-python scripts/bench_event_query.py --rows 100000
-# exact commands are recorded inside each report's header
+python scripts/load_test.py --base-url http://127.0.0.1:8000 --concurrency 30,50 --runs 0 --work-seconds 0.25 --seed 42 --warmup 2 --output reports/local/load-matrix.json
+python scripts/seed_events.py --events 100000 --runs 5000 --heavy-events 20000 --seed 42 --reset
+python scripts/bench_event_query.py --base-url http://127.0.0.1:8001 --iterations 60 --sample-runs 20 --seed 42 --target-ms 200 --output reports/local/event_query.json
+python scripts/chaos_worker.py --project agent-platform-m3 --base-url http://127.0.0.1:8000 --scenario both --output reports/local/chaos-worker.json
+python scripts/chaos_resilience.py --project agent-platform-m3 --base-url http://127.0.0.1:8000 --scenario all --output reports/local/chaos-resilience.json
+docker run --rm -v "$PWD:/repo" -e PYTHONPATH=/repo/src -w /repo python:3.12-slim python /repo/scripts/run_bench_matrix.py --sizes 20000,50000 --dupes 0,0.3,0.7 --seed 42 --repetitions 5 --warmup 1 --jobs 2 --verify first --dataset-root /tmp/bench-datasets --out-dir /repo/reports/local/bench-matrix
+# exact commands and environment lines are recorded inside each report header
 ```
 
 Raw data from benchmark/load/chaos runs lives under `reports/local/` (git-ignored). Each report

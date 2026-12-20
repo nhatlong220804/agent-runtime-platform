@@ -2,13 +2,14 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T16 complete (16/17 tasks); T15+T16 chaos complete (worker kill 40.565 s, zombie 40.350 s, Redis restart reconciled no lost runs, duplicate scheduler one cron run, DB outage readiness 503/200, poison failed at attempt limit); `reports/chaos.md` complete; M3-T17 close pending |
+| Status | complete — gate passed (2026-12-20); M3-T01..T17 complete (17/17 tasks); all four M3 reports complete (8/15 total); ADR 004/005/007 accepted; Spec vs reality and limitations recorded |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |
 | Design | [003-scheduler-observability-recovery.md](../design/003-scheduler-observability-recovery.md) |
 | ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
-| Reports | `reports/load_test.md`, `reports/m3-observability.md`, `reports/event_query.md`, `reports/chaos.md` complete (8/15); final index + Spec vs reality at M3-T17 |
+| Reports | `reports/load_test.md`, `reports/m3-observability.md`, `reports/event_query.md`, `reports/chaos.md` complete (8/15 total); index in [reports/README.md](../../reports/README.md) |
+| Gate | **8 / 8 passed** (2026-12-20) — evidence per check in §7 below |
 | Effort | 6-9 focused sessions; load/chaos harnesses written before measuring |
 
 ## 1. Why this slice
@@ -114,14 +115,42 @@ No timing sleep in unit tests.
 
 ## 7. Acceptance gate
 
-- [ ] all triggers share lifecycle and idempotency rules;
-- [ ] run status/detail API and SSE provide ordered, useful diagnostic information;
-- [ ] structured logs/traces/metrics are connected without secret leakage or label explosion;
-- [ ] worker-kill recovery demonstrated with attempt fencing and raw timings;
-- [ ] 30-50 concurrent-run load report has p95, error rate, environment and limits;
-- [ ] 100k-event query performance and indexing are measured;
-- [ ] Redis restart and duplicate scheduler behaviour are documented;
-- [ ] M1/M2 regressions remain green.
+**Gate passed (2026-12-20): 8/8 checks.**
+
+- [x] all triggers share lifecycle and idempotency rules — API/cron/webhook/chat unit, API and PG
+  tests (`tests/unit/test_webhooks.py`, `tests/api/test_webhooks_api.py`, `tests/api/test_schedules_api.py`,
+  `tests/api/test_chat_trigger_api.py`, `tests/integration/test_webhook_postgres.py`), ADR 004 accepted;
+  real duplicate scheduler with two scheduler-enabled workers produced one cron run (`reports/chaos.md` §1.5).
+- [x] run status/detail API and SSE provide ordered, useful diagnostic information — cursor/SSE
+  tests (`tests/unit/test_events_sse.py`, `tests/api/test_events_api.py`, `tests/integration/test_postgres_repository.py`),
+  ordered event sequences in `reports/m3-observability.md` and `reports/chaos.md`, terminal-drain race
+  BUG-017 fixed with deterministic regression test.
+- [x] structured logs/traces/metrics are connected without secret leakage or label explosion —
+  `reports/m3-observability.md` (span tree, RQ traceparent, 10 metrics with bounded labels, 64-line
+  sample <= 350 bound, forbidden labels absent, redacted JSON log sample, scripted taxonomy); ADR 007
+  accepted with recorded API-only scrape / optional OTLP / cron root-span limitations.
+- [x] worker-kill recovery demonstrated with attempt fencing and raw timings — `reports/chaos.md`
+  §1.1–1.3, §1.7: kill → `run.recovered` 40.565 s, attempt 2 start 42.517 s, terminal
+  52.862 s; frozen zombie recovery 40.350 s with stale `heartbeat` and `complete_success` rejected and
+  events unchanged; poison `max_attempts=2` failed `lease_expired` on attempt 2 with no attempt 3; raw
+  `reports/local/chaos-worker.json`, `reports/local/chaos-resilience.json`; ADR 005 accepted.
+- [x] 30–50 concurrent-run load report has p95, error rate, environment and limits —
+  `reports/load_test.md`: 30/50 concurrency, 0 HTTP errors, 30/30 + 50/50 succeeded; GET `/runs` p95
+  16.26/26.16 ms and GET `/runs/{id}` 13.61/23.27 ms met; **POST `/runs` p95 469.31/695.40 ms missed
+  the <= 150–200 ms target** (recorded); queue wait p95 8.84/14.82 s, e2e p95 9.12/15.10 s single
+  worker; Windows 11 Pro + Docker Desktop WSL2 VM, no container CPU/RAM limits.
+- [x] 100k-event query performance and indexing are measured — `reports/event_query.md`: 5,000 runs /
+  100,000 events (heavy run 20,000), six HTTP scenarios p95 6.9–11.6 ms < 200 ms met, EXPLAIN uses
+  `ix_run_events_run_seq` + `ix_runs_status_lease_expires` (no seq scan), no index migration; raw
+  `reports/local/event_query.json`.
+- [x] Redis restart and duplicate scheduler behaviour are documented — `reports/chaos.md`
+  §1.4–1.6: Redis crash restart lost 4 queue jobs, `Reconciler` re-enqueued all once (attempt 1
+  success) in 26.451 s with readiness 503 `queue=error` during outage; duplicate scheduler 2 workers →
+  1 cron run (+200.7 ms); DB outage readiness 503 `database=error` / live 200, recovery 0.444 s, new run
+  succeeded; `scripts/chaos_resilience.py` + integration reconciliation test.
+- [x] M1/M2 regressions remain green — local final suites: 364 non-integration tests (359 passed,
+  5 Windows-only skips) and 61 integration tests (PG/Redis/scheduler/reaper/webhook/Docker sandbox) green;
+  CI `lint-test`, `integration`, `compose-smoke` green through M3-T16 and the M3-T17 docs-only close push.
 
 ## 8. Evidence to publish
 
