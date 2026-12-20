@@ -19,6 +19,7 @@ from ..config import Settings
 from ..domain.clock import Clock
 from ..domain.models import Run
 from ..domain.retry import compute_backoff
+from ..observability.metrics import Metrics, noop_metrics
 from ..observability.tracing import Tracing, extract_traceparent, noop_tracing
 from ..service.runs import RunService
 from .runner import (
@@ -61,11 +62,13 @@ class Worker:
         runner: Runner | None = None,
         worker_id: str | None = None,
         tracing: Tracing | None = None,
+        metrics: Metrics | None = None,
     ) -> None:
         self.repo = repository
         self.clock = clock
         self.settings = settings or Settings()
         self.tracing = tracing or noop_tracing()
+        self.metrics = metrics if metrics is not None else noop_metrics()
         if runner is not None:
             self.runner = runner
         elif self.settings.runner == "sandbox":
@@ -80,7 +83,9 @@ class Worker:
         else:
             raise ValueError(f"unsupported RUNNER: {self.settings.runner!r}")
         self.worker_id = worker_id or self.settings.worker_id
-        self.service = RunService(self.repo, self.clock, self.settings)
+        self.service = RunService(
+            self.repo, self.clock, self.settings, metrics=self.metrics
+        )
 
     def process_run(self, run_id: str, *, traceparent: str | None = None) -> WorkerOutcome:
         parent_context = extract_traceparent(traceparent) or Context()

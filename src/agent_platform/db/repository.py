@@ -307,6 +307,32 @@ class SqlRepository:
             session.refresh(row)
             return row_to_schedule(row)
 
+    def oldest_queued_at(self) -> datetime | None:
+        with self._sf() as session:
+            return session.execute(
+                select(func.min(RunRow.created_at)).where(
+                    RunRow.status == RunStatus.QUEUED
+                )
+            ).scalar_one()
+
+    def latest_running_heartbeat_at(self) -> datetime | None:
+        with self._sf() as session:
+            return session.execute(
+                select(func.max(RunRow.heartbeat_at)).where(
+                    RunRow.status == RunStatus.RUNNING
+                )
+            ).scalar_one()
+
+    def count_running(self) -> int:
+        with self._sf() as session:
+            return int(
+                session.execute(
+                    select(func.count())
+                    .select_from(RunRow)
+                    .where(RunRow.status == RunStatus.RUNNING)
+                ).scalar_one()
+            )
+
     def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._sf() as session:
             rows = (

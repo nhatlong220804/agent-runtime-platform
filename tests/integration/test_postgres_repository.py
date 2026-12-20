@@ -221,6 +221,25 @@ def test_filters_pagination_and_event_order(repo):
     ]
 
 
+def test_runtime_gauge_queries_on_postgres(repo):
+    clock = FakeClock()
+    service = svc_for(repo, clock)
+    run = create(repo, clock).run
+    assert repo.count_running() == 0
+    assert repo.oldest_queued_at() == run.created_at
+    assert repo.latest_running_heartbeat_at() is None
+
+    claimed = service.claim(run.id)
+    assert claimed is not None
+    assert repo.count_running() == 1
+    assert repo.oldest_queued_at() is None
+    assert repo.latest_running_heartbeat_at() == clock.now()
+
+    clock.advance(5)
+    assert service.heartbeat(claimed) is True
+    assert repo.latest_running_heartbeat_at() == clock.now()
+
+
 def test_events_after_seq_cursor_on_postgres(repo):
     clock = FakeClock()
     service = svc_for(repo, clock)

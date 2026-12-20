@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T10 complete (10/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + guarded reaper + zombie rejection; OTel span tree + traceparent via RQ job metadata + `runs.trace_id` |
+| Status | in progress — M3-T01..T11 complete (11/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; OTel traces; Prometheus metrics + `/metrics` + request-latency middleware with bounded labels |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

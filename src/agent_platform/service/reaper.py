@@ -34,6 +34,7 @@ from ..domain.models import (
 )
 from ..domain.retry import compute_backoff
 from ..domain.status import RunStatus
+from ..observability.metrics import Metrics, noop_metrics
 
 logger = logging.getLogger("agent_platform.reaper")
 DEFAULT_BATCH_LIMIT = 100
@@ -59,12 +60,14 @@ class Reaper:
         *,
         queue: Any = None,
         batch_limit: int = DEFAULT_BATCH_LIMIT,
+        metrics: Metrics | None = None,
     ) -> None:
         self.repo = repository
         self.clock = clock
         self.settings = settings or Settings()
         self.queue = queue
         self.batch_limit = batch_limit
+        self.metrics = metrics if metrics is not None else noop_metrics()
         self.tick_seconds = self.settings.reaper_tick_seconds
 
     def tick(self) -> ReaperReport:
@@ -81,10 +84,25 @@ class Reaper:
             kind, delay = outcome
             if kind == "requeued":
                 requeued.append((run.id, delay))
+                self.metrics.record_stale_recovery("requeued")
             elif kind == "failed":
                 failed.append(run.id)
+                self.metrics.record_stale_recovery("failed")
+                self.metrics.record_terminal(
+                    status="failed",
+                    error_code="lease_expired",
+                    duration_seconds=(now - run.created_at).total_seconds(),
+                    attempts=run.attempt,
+                )
             elif kind == "cancelled":
                 cancelled.append(run.id)
+                self.metrics.record_stale_recovery("cancelled")
+                self.metrics.record_terminal(
+                    status="cancelled",
+                    error_code=None,
+                    duration_seconds=(now - run.created_at).total_seconds(),
+                    attempts=run.attempt,
+                )
 
         if requeued and self.queue is not None:
             for run_id, delay in requeued:

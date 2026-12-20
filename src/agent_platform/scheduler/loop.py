@@ -24,6 +24,7 @@ from ..db.repository import event_row_from_domain, run_row_from_domain
 from ..domain.clock import Clock
 from ..domain.errors import QueueUnavailable
 from ..domain.models import new_run
+from ..observability.metrics import Metrics, noop_metrics
 from .cron import cron_trigger_key, next_cron_occurrence
 
 logger = logging.getLogger("agent_platform.scheduler")
@@ -51,6 +52,7 @@ class Scheduler:
         tick_seconds: float = 1.0,
         batch_limit: int = DEFAULT_BATCH_LIMIT,
         settings: Settings | None = None,
+        metrics: Metrics | None = None,
     ) -> None:
         self.engine = engine
         self.queue = queue
@@ -59,6 +61,7 @@ class Scheduler:
             tick_seconds = settings.scheduler_tick_seconds
         self.tick_seconds = tick_seconds
         self.batch_limit = batch_limit
+        self.metrics = metrics if metrics is not None else noop_metrics()
         self._session_factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
 
     def tick(self) -> TickReport:
@@ -75,6 +78,8 @@ class Scheduler:
                 return TickReport(locked=False)
             try:
                 report = self._process_batch(now)
+                for _ in report.created:
+                    self.metrics.record_run_created("cron")
                 if report.created:
                     self._enqueue(report.created)
                 return report

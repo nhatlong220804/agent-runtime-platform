@@ -114,6 +114,26 @@ class InMemoryRepository:
             self._schedules[schedule.id] = copy.deepcopy(schedule)
             return copy.deepcopy(schedule)
 
+    def oldest_queued_at(self) -> datetime | None:
+        with self._lock:
+            queued = [
+                r.created_at for r in self._runs.values() if r.status == RunStatus.QUEUED
+            ]
+        return min(queued) if queued else None
+
+    def latest_running_heartbeat_at(self) -> datetime | None:
+        with self._lock:
+            heartbeats = [
+                r.heartbeat_at
+                for r in self._runs.values()
+                if r.status == RunStatus.RUNNING and r.heartbeat_at is not None
+            ]
+        return max(heartbeats) if heartbeats else None
+
+    def count_running(self) -> int:
+        with self._lock:
+            return sum(1 for r in self._runs.values() if r.status == RunStatus.RUNNING)
+
     def list_stale_running(self, cutoff: datetime, limit: int = 100) -> list[Run]:
         with self._lock:
             stale = [

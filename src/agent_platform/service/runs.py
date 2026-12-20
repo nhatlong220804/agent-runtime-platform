@@ -44,6 +44,7 @@ from ..domain.models import (
 )
 from ..domain.retry import deadline_for
 from ..domain.status import RunStatus, is_terminal
+from ..observability.metrics import Metrics, noop_metrics
 
 
 @dataclass(frozen=True)
@@ -53,10 +54,17 @@ class CreateRunResult:
 
 
 class RunService:
-    def __init__(self, repository: Any, clock: Any, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        repository: Any,
+        clock: Any,
+        settings: Settings | None = None,
+        metrics: Metrics | None = None,
+    ) -> None:
         self.repo = repository
         self.clock = clock
         self.settings = settings or Settings()
+        self.metrics = metrics if metrics is not None else noop_metrics()
 
     # -- create / read -----------------------------------------------------
 
@@ -141,6 +149,7 @@ class RunService:
         )
         try:
             created = self.repo.create_run(run, events)
+            self.metrics.record_run_created(trigger_type)
             return CreateRunResult(run=created, created=True)
         except IdempotencyKeyExists:
             # Concurrent create with the same (agent_name, key): decide replay/conflict now.
@@ -294,6 +303,7 @@ class RunService:
                     now=now,
                 )
                 if updated is not None:
+                    self._observe_terminal(now, run, "cancelled", None)
                     return updated
                 continue
 
@@ -348,7 +358,7 @@ class RunService:
             return None
         lease_owner = (worker_id or self.settings.worker_id)[:128]
         lease_expires_at = now + timedelta(seconds=self.settings.lease_ttl_seconds)
-        return self.repo.guarded_update(
+        updated = self.repo.guarded_update(
             run.id,
             expected_row_version=run.row_version,
             expected_status=RunStatus.QUEUED,
@@ -376,6 +386,25 @@ class RunService:
                 )
             ],
             now=now,
+        )
+        if updated is not None:
+            self.metrics.record_queue_wait(
+                updated.trigger_type, (now - updated.created_at).total_seconds()
+            )
+        return updated
+
+    def _observe_terminal(
+        self,
+        now: datetime,
+        run: Run,
+        status: str,
+        error_code: str | None,
+    ) -> None:
+        self.metrics.record_terminal(
+            status=status,
+            error_code=error_code,
+            duration_seconds=(now - run.created_at).total_seconds(),
+            attempts=run.attempt,
         )
 
     def heartbeat(self, run: Run) -> bool:
@@ -427,7 +456,10 @@ class RunService:
             now=now,
             extra_conditions=self._attempt_conditions(run),
         )
-        return updated is not None
+        if updated is None:
+            return False
+        self._observe_terminal(now, run, "succeeded", None)
+        return True
 
     def complete_failure(self, run: Run, code: str, message: str | None) -> bool:
         now = self.clock.now()
@@ -457,7 +489,10 @@ class RunService:
             now=now,
             extra_conditions=self._attempt_conditions(run),
         )
-        return updated is not None
+        if updated is None:
+            return False
+        self._observe_terminal(now, run, "failed", code)
+        return True
 
     def complete_timeout(self, run: Run) -> bool:
         now = self.clock.now()
@@ -489,7 +524,10 @@ class RunService:
             now=now,
             extra_conditions=self._attempt_conditions(run),
         )
-        return updated is not None
+        if updated is None:
+            return False
+        self._observe_terminal(now, run, "timed_out", code)
+        return True
 
     def schedule_retry(
         self,
@@ -559,7 +597,10 @@ class RunService:
             now=now,
             extra_conditions=self._attempt_conditions(run),
         )
-        return updated is not None
+        if updated is None:
+            return False
+        self._observe_terminal(now, run, "cancelled", None)
+        return True
 
     # -- stale-run recovery primitive (M1; full reaper + fencing in M3) ----
 

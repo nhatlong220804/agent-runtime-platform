@@ -5,6 +5,25 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T11 low-cardinality Prometheus metrics, `/metrics` and request-latency middleware (2026-12-20)
+
+- `observability/metrics.py`: `Metrics` registry exposing design metric names (runs created/
+  terminal/duration/queue wait/attempts, stale recoveries, runtime gauges, API request
+  duration) with bounded label allowlists, unknown values collapsed to `other`/`unmatched`,
+  and no `run_id`/`attempt`/`tool_call_id` labels.
+- `api/metrics.py` OpenAPI-visible `GET /metrics` (Prometheus plaintext; DB-derived queued age,
+  heartbeat age and inflight gauges); HTTP request-latency middleware with route template,
+  method and status labels; run/claim/terminal/recovery/cron hooks in RunService, Worker,
+  Reaper and Scheduler; `prometheus-client` dependency.
+- Tests: exposition metric names/label allowlist/forbidden labels/unknown collapse/350-line
+  bound; API scrape lifecycle counters/histograms/gauges/request latency, run id absent,
+  unmatched route bounded, `/metrics` in OpenAPI; PostgreSQL gauge-query integration test.
+  Local PG 16/Redis 7 + Docker sandbox: 59 integration passed; 335 non-integration (330
+  passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 11/17, total 46/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + metrics pattern/observability scope update, M3 session log (incl. API-only
+  scrape limitation), README/ROADMAP.
+
 ### Added — M3-T10 OpenTelemetry span tree, RQ traceparent metadata and runs.trace_id (2026-12-20)
 
 - `observability/tracing.py`: OTel SDK `Tracing` wrapper (no-op default, injectable exporter,

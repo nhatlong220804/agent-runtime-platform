@@ -8,6 +8,7 @@ wiring reads DATABASE_URL and REDIS_URL from the environment.
 
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Any
 
@@ -20,11 +21,13 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
+from ..observability.metrics import Metrics
 from ..observability.tracing import Tracing, tracing_from_settings
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
 from .events import build_events_router
+from .metrics import build_metrics_router
 from .schedules import build_schedule_router
 from .schemas import (
     RunCreateRequest,
@@ -53,10 +56,12 @@ def create_app(
     queue: Queue | None = None,
     clock: Clock | None = None,
     tracing: Tracing | None = None,
+    metrics: Metrics | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     clock = clock or SystemClock()
     tracing = tracing or tracing_from_settings(settings)
+    metrics = metrics if metrics is not None else Metrics()
 
     engine = None
     if repository is None:
@@ -65,7 +70,7 @@ def create_app(
     if queue is None:
         queue = RQQueue(settings.redis_url)
 
-    service = RunService(repository, clock, settings)
+    service = RunService(repository, clock, settings, metrics=metrics)
     schedule_service = ScheduleService(repository, clock, settings)
 
     app = FastAPI(
@@ -83,7 +88,31 @@ def create_app(
     app.state.service = service
     app.state.schedule_service = schedule_service
     app.state.tracing = tracing
+    app.state.metrics = metrics
     app.state.engine = engine
+
+    @app.middleware("http")
+    async def metrics_middleware(request: Request, call_next: Any) -> Any:
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            metrics.observe_request(
+                request.method,
+                "unmatched",
+                "500",
+                time.perf_counter() - started,
+            )
+            raise
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", None) or "unmatched"
+        metrics.observe_request(
+            request.method,
+            route_path,
+            str(response.status_code),
+            time.perf_counter() - started,
+        )
+        return response
 
     @app.exception_handler(DomainError)
     async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
@@ -203,6 +232,9 @@ def create_app(
 
     app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(build_events_router(service=service, settings=settings))
+    app.include_router(
+        build_metrics_router(repository=repository, clock=clock, metrics=metrics)
+    )
     app.include_router(
         build_webhook_router(
             service=service,
