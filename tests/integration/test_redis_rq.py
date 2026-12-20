@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 import uuid
 
 import pytest
@@ -196,3 +197,56 @@ def test_ping_reports_redis_health(ctx):
     assert ctx["queue"].ping() is True
     bad = RQQueue("redis://127.0.0.1:1/0")
     assert bad.ping() is False
+
+
+def test_retry_scheduler_fails_over_after_short_lock_ttl_and_enqueues_due_job(ctx):
+    from agent_platform.service.retry_scheduler import RetryScheduler
+
+    queue = ctx["queue"]
+    lock_key = "rq:scheduler-lock:runs"
+    scheduler_a = RetryScheduler(
+        queue,
+        queue_name=QUEUE_NAME,
+        tick_seconds=0.05,
+        lock_ttl_seconds=1,
+        owner_token="owner-a",
+    )
+    scheduler_b = RetryScheduler(
+        queue,
+        queue_name=QUEUE_NAME,
+        tick_seconds=0.05,
+        lock_ttl_seconds=1,
+        owner_token="owner-b",
+    )
+    assert scheduler_a.tick() is True
+    assert ctx["redis"].get(lock_key) == b"owner-a"
+    ttl = ctx["redis"].ttl(lock_key)
+    assert 0 < ttl <= 1  # lock TTL is shortened for fast failover, not RQ's 61s
+    assert scheduler_b.tick() is False
+    assert ctx["redis"].get(lock_key) == b"owner-a"
+
+    run = create_run(ctx)
+    queue.enqueue(run.id, delay_seconds=0.1)
+    scheduled = queue.queue.scheduled_job_registry
+    assert len(scheduled) == 1
+    assert len(queue.queue) == 0
+    assert scheduler_b.tick() is False
+    assert len(scheduled) == 1  # non-owner never moves scheduled jobs
+
+    # Simulate the owner dying: stop refreshing and let the short lock TTL expire.
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline and ctx["redis"].exists(lock_key):
+        time.sleep(0.05)
+    assert not ctx["redis"].exists(lock_key)
+    time.sleep(0.1)  # ensure the delayed job timestamp is due
+
+    assert scheduler_b.tick() is True
+    assert ctx["redis"].get(lock_key) == b"owner-b"
+    assert ctx["redis"].ttl(lock_key) <= 1
+    assert len(scheduled) == 0
+    assert len(queue.queue) == 1
+    assert queue.queue.job_ids  # moved exactly one delayed job back to the live queue
+    assert scheduler_a.tick() is False
+
+    scheduler_b.release()
+    assert ctx["redis"].get(lock_key) is None

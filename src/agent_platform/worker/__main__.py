@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import logging
 
+from rq import Worker as RQWorker
+
 from ..config import Settings
 from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import SystemClock
 from ..observability.logs import configure_json_logging
 from ..service.queue import RQQueue
+from ..service.retry_scheduler import RetryScheduler, start_retry_scheduler_thread
 from .jobs import QUEUE_NAME
 
 logger = logging.getLogger("agent_platform.worker")
@@ -49,10 +52,19 @@ def main() -> None:
 
         start_reaper_thread(Reaper(repository, clock, settings, queue=queue))
 
-    from rq import Worker as RQWorker
+    retry_scheduler = RetryScheduler(queue, queue_name=QUEUE_NAME)
+    logger.info(
+        "retry scheduler enabled tick_seconds=%s lock_ttl_seconds=%s",
+        retry_scheduler.tick_seconds,
+        retry_scheduler.lock_ttl_seconds,
+        extra={"event": "retry_scheduler_flag"},
+    )
+    start_retry_scheduler_thread(retry_scheduler)
 
+    # Delayed retry jobs are scheduled by RetryScheduler above, not RQ's startup-only
+    # scheduler process, so failover does not depend on which worker restarted.
     worker = RQWorker([queue.queue], connection=queue.connection)
-    worker.work(with_scheduler=True)
+    worker.work(with_scheduler=False)
 
 
 if __name__ == "__main__":

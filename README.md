@@ -8,7 +8,7 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T14
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T15
 > complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
@@ -36,7 +36,10 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > load harness + 30/50 concurrent `reports/load_test.md` (0 errors; GET p95 met; POST p95 missed
 > target) and fixes an SSE terminal-drain race (BUG-017); M3-T14 adds 100k-event seed/query
 > benchmarks + EXPLAIN plans (`reports/event_query.md`: all p95 6.9–11.6 ms < 200 ms met, index
-> scans confirmed). Chaos report and M4–M6 are not done yet.
+> scans confirmed); M3-T15 adds the chaos worker-kill/zombie harness, short-TTL RetryScheduler
+> lock failover and delayed-retry ceiling fix (BUG-018/019), with `reports/chaos.md` in progress
+> (worker-kill recovery 40.565 s, zombie recovery 40.350 s, both < 60 s target; zombie immunity
+> asserted; T16 scenarios pending). M4–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -257,7 +260,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01..T14 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is in progress (M3-T01..T15 complete).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -290,13 +293,18 @@ CONTRIBUTING.md
   an SSE terminal-drain fix (BUG-017). M3-T14 adds `scripts/seed_events.py` +
   `scripts/bench_event_query.py` and `reports/event_query.md` (100,000 events / 5,000 runs, six
   HTTP scenarios p95 6.9–11.6 ms < 200 ms met, EXPLAIN uses `ix_run_events_run_seq` and
-  `ix_runs_status_lease_expires`, no index migration). `reports/load_test.md` and
-  `reports/event_query.md` are complete (7/15 reports); chaos report and M4–M6 are not done yet.
+  `ix_runs_status_lease_expires`, no index migration). M3-T15 adds `scripts/chaos_worker.py`
+  (compose worker kill + zombie freeze with raw timelines), per-worker `RetryScheduler`
+  short-TTL lock failover (BUG-018) and `ceil_schedule_time` delayed-retry scheduling (BUG-019);
+  `reports/chaos.md` is in progress with worker-kill recovery 40.565 s and zombie recovery
+  40.350 s (both < 60 s target, zombie immunity asserted; Redis/duplicate/DB scenarios pending
+  M3-T16). `reports/load_test.md` and `reports/event_query.md` are complete (7/15 reports);
+  M4–M6 are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
-- **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and
-  `attempt`; stale-running recovery is a requeue/fail primitive without crash/chaos measurement
-  (M3).
+- **Recovery chaos is partially measured (M3-T15).** Worker-kill recovery and zombie immunity
+  are measured on the compose stack; Redis restart, duplicate scheduler and DB-outage readiness
+  scenarios land in M3-T16. Chaos harnesses are separate from CI correctness tests.
 - **No triggers, SSE, OpenTelemetry/Prometheus, MCP gateway, budgets, version diff or console**
   (M3–M5). No API authentication yet — the control plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

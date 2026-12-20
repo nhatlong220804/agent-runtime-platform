@@ -6,7 +6,8 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 
 **Status (2026-12-20): 7 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
 `snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`,
-`event_query.md`); all other reports `not started`.**
+`event_query.md`); `reports/chaos.md` is in progress (worker kill + zombie measured, M3-T16
+Redis/duplicate/DB scenarios pending); all other reports `not started`.**
 
 ## Milestone gate reports
 
@@ -17,7 +18,7 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 | [snapshot_benchmark.md](snapshot_benchmark.md) | M2 | Is content-addressed snapshot/restore faster than copy/tar on 20k-50k files, and where is it not? | complete — full matrix + profile | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: tar fastest baseline on snapshot+restore; incremental_warm snapshot 31–35% faster than copy but slower than tar; cold CAS slower than copy/tar; dedup stored bytes = unique bytes (70.5% less than copy at 70% dupes/50k); ≥40–60% target not met; no speedup claim |
 | [sandbox_security.md](sandbox_security.md) | M2 | Are isolation controls and path/integrity invariants verified? | complete | 21 Docker integration tests (isolation controls incl per-attempt bind workspace; fact mapping; bounded output; signals; workspace restore/snapshot + escaping symlink rejection) + manifest/blob store/restore/fixture suites (34+21+23 cases) + M1 integration under RUNNER=sandbox in CI |
 | [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | complete — 30/50 concurrent (M3-T13) | Compose stack, 0 errors, 30/30 + 50/50 succeeded: GET /runs p95 16.26/26.16 ms, GET /runs/{id} p95 13.61/23.27 ms (met <=150-200 ms); POST /runs p95 469.31/695.40 ms **missed**; queue wait p95 8.84/14.82 s, e2e p95 9.12/15.10 s single worker; SSE terminal-drain race fixed (BUG-017) |
-| [chaos.md](chaos.md) | M3 | How long is recovery after worker kill; do zombie/Redis/duplicate-scheduler cases behave as designed? | not started | — |
+| [chaos.md](chaos.md) | M3 | How long is recovery after worker kill; do zombie/Redis/duplicate-scheduler cases behave as designed? | in progress — M3-T15 worker kill + zombie | Kill → `run.recovered` 40.565 s (<60 s target), attempt 2 start 42.517 s, terminal 52.862 s; frozen zombie 40.350 s, stale heartbeat/complete_success rejected, events unchanged, single terminal `run.succeeded` attempt 2; RetryScheduler lock failover +4.454/+5.266 s (BUG-018), retry-time ceiling fix (BUG-019); Redis/duplicate/DB pending T16 |
 | [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | complete — 100k events (M3-T14) | 5,000 runs / 100,000 events; all six HTTP scenarios p95 6.9–11.6 ms (< 200 ms met); deep offset 11.61 ms vs deep cursor 6.96 ms; EXPLAIN plans use `ix_run_events_run_seq` and `ix_runs_status_lease_expires`; no index migration needed |
 | [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | complete — telemetry sanity (M3-T10..T12) | Span tree `run.create`→`queue.enqueue`→`worker.claim`→`sandbox.execute`→`worker.complete` with run_id/attempt attrs + RQ job meta traceparent + `runs.trace_id`; 10 metric names with bounded labels, `/metrics` sample 64 lines (<=350 test bound), forbidden labels absent; scripted event taxonomy incl. reaper recovery; JSON log sample redacted |
 | [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | not started | — |

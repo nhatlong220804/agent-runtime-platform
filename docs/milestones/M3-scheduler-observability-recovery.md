@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T14 complete (14/17 tasks); observability + load measured; 100k-event query bench/EXPLAIN complete (`reports/event_query.md`, all p95 < 200 ms met) |
+| Status | in progress — M3-T01..T15 complete (15/17 tasks); chaos worker kill + zombie immunity measured (recovery 40.565 s / 40.350 s < 60 s target; RetryScheduler lock failover + retry-time ceiling fixes BUG-018/019; `reports/chaos.md` in progress for T16) |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |
 | Design | [003-scheduler-observability-recovery.md](../design/003-scheduler-observability-recovery.md) |
 | ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
-| Reports | `reports/load_test.md`, `reports/m3-observability.md`, `reports/event_query.md` complete; `reports/chaos.md` not started |
+| Reports | `reports/load_test.md`, `reports/m3-observability.md`, `reports/event_query.md` complete; `reports/chaos.md` in progress (worker kill + zombie complete; Redis/duplicate/DB pending T16) |
 | Effort | 6-9 focused sessions; load/chaos harnesses written before measuring |
 
 ## 1. Why this slice

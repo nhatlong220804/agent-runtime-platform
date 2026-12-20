@@ -5,6 +5,29 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T15 chaos worker kill/zombie harness, RetryScheduler lock failover and retry scheduling ceiling fix (2026-12-20)
+
+- `scripts/chaos_worker.py`: compose chaos harness for worker kill (`docker kill`) and zombie writer freeze
+  (`docker pause`); identifies the processing worker from RQ logs, polls `/runs/{id}` + events, records raw
+  timeline JSON, recovery seconds vs 60 s target, zombie-immunity checks and stale guard log; unit tests
+  (`tests/unit/test_chaos_script.py`).
+- `service/retry_scheduler.py`: per-worker failover-safe RQ delayed-job scheduler; every worker ticks 1 s,
+  acquires/refreshes the RQ scheduler lock, atomically shortens the owned lock TTL to 5 s and only the owner
+  calls `enqueue_scheduled_jobs()`; worker entrypoint uses RQ `with_scheduler=False`; top-level RQ imports
+  avoid concurrent import deadlock.
+- `service/queue.py`: `ceil_schedule_time` schedules delayed retry jobs at a whole-UTC-second ceiling via
+  `enqueue_at` so RQ's integer-second registry score is never before PostgreSQL `available_at`; unit tests
+  (`tests/unit/test_queue_schedule.py`).
+- `reports/chaos.md` started (in progress, T16 scenarios pending): worker kill `run.recovered` 40.565 s,
+  attempt 2 start 42.517 s, terminal 52.862 s; frozen zombie recovery 40.350 s, stale heartbeat/
+  complete_success rejected, events unchanged, single terminal `run.succeeded` attempt 2; both < 60 s target;
+  raw JSON `reports/local/chaos-worker.json`.
+- Fixed BUG-018 (RQ startup-only scheduler lock stalled delayed retries after owner worker death) and BUG-019
+  (RQ floored scheduled time could run retry ~44 ms before `available_at`, claim skipped, run stuck queued);
+  both recorded in `docs/bug_log.md` with tests.
+- Docs: TASK_BOARD (M3 15/17, total 50/95), STATUS, M3 milestone/design status, design_notes Vietnamese log,
+  M3 session log, README/ROADMAP, reports index, CONSTRAINTS.
+
 ### Added — M3-T14 100k-event query benchmark, EXPLAIN ANALYZE plans and event_query report (2026-12-20)
 
 - `scripts/seed_events.py`: deterministic bulk seeding of runs/events (default 5,000 runs and

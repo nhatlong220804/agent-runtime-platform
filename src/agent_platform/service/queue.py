@@ -6,13 +6,28 @@ the source of truth. A test fake lives in tests/conftest.py.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from ..domain.errors import QueueUnavailable
 from ..observability.tracing import current_traceparent
 
 DEFAULT_JOB_PATH = "agent_platform.worker.jobs.process_run_job"
+
+
+def ceil_schedule_time(now: datetime, delay_seconds: float) -> datetime:
+    """Return `now + delay_seconds` rounded up to a whole UTC second.
+
+    RQ's ScheduledJobRegistry scores jobs by integer epoch seconds (floor via
+    `utctimetuple`), so a raw `now + delay` can become due up to ~1 s *before* the run's
+    PostgreSQL `available_at`. A worker that claims right then sees `available_at > now`,
+    skips the job, and the run stays queued with no live job. Rounding up guarantees the
+    scheduled score is never earlier than the target time.
+    """
+    target = now + timedelta(seconds=delay_seconds)
+    if target.microsecond:
+        return target.replace(microsecond=0) + timedelta(seconds=1)
+    return target
 
 
 class Queue(Protocol):
@@ -63,8 +78,11 @@ class RQQueue:
             meta = {"traceparent": traceparent} if traceparent else None
             kwargs = {"meta": meta} if meta is not None else {}
             if delay_seconds and delay_seconds > 0:
-                queue.enqueue_in(
-                    timedelta(seconds=delay_seconds), self._job_path, run_id, **kwargs
+                queue.enqueue_at(
+                    ceil_schedule_time(datetime.now(UTC), delay_seconds),
+                    self._job_path,
+                    run_id,
+                    **kwargs,
                 )
             else:
                 queue.enqueue(self._job_path, run_id, **kwargs)

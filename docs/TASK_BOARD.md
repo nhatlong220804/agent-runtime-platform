@@ -73,7 +73,7 @@ or a report line.
 | M3-T12 | S4 Obs | JSON logs + event taxonomy test | T07 | done |
 | M3-T13 | S5 Load | Load harness 30/50 concurrent → `reports/load_test.md` | T11,T12 | done |
 | M3-T14 | S5 Query | Seed 100k events, bench queries + EXPLAIN → report | T06 | done |
-| M3-T15 | S6 Chaos | Worker kill → recovery timeline; zombie immunity | T08,T09 | todo |
+| M3-T15 | S6 Chaos | Worker kill → recovery timeline; zombie immunity | T08,T09 | done |
 | M3-T16 | S6 Chaos | Redis restart; duplicate scheduler; DB outage | T08,T11 | todo |
 | M3-T17 | S6 Close | Reports index, ADR 004/005/007 accepted, Spec vs reality | T13-T16 | todo |
 
@@ -141,8 +141,8 @@ or a report line.
 |---|---|---|
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
-| M3 | 17 | 14 |
+| M3 | 17 | 15 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **49** |
+| **Total** | **95** | **50** |

@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T14 implemented — triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; observability; 30/50 load; 100k-event query bench; 14/17 tasks) |
+| Status | in progress (M3-T01..T15 implemented — triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; observability; 30/50 load; 100k-event query bench; chaos worker kill + zombie immunity; 15/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
-| Measured results | `reports/load_test.md` complete (30/50 concurrent; GET p95 met, POST p95 469/695 ms missed, 0 errors); `reports/m3-observability.md` complete; `reports/event_query.md` complete (100k events/5k runs, all query p95 6.9–11.6 ms < 200 ms, index scans confirmed); `reports/chaos.md` pending |
+| Measured results | `reports/load_test.md` complete (30/50 concurrent; GET p95 met, POST p95 469/695 ms missed, 0 errors); `reports/m3-observability.md` complete; `reports/event_query.md` complete (100k events/5k runs, all query p95 6.9-11.6 ms < 200 ms, index scans confirmed); `reports/chaos.md` in progress (worker kill `run.recovered` 40.565 s, zombie 40.350 s, both < 60 s target met; zombie immunity asserted; RetryScheduler cross-worker lock failover +4.5/5.3 s; T16 Redis/duplicate/DB pending) |
 
 ## 1. Problem and why now
 
