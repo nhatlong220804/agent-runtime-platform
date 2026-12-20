@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T02 complete (2/17 tasks); trigger identity migration + `schedules` table; advisory-lock scheduler loop creates one run per due slot |
+| Status | in progress — M3-T01..T03 complete (3/17 tasks); trigger identity migration + `schedules` table; advisory-lock scheduler loop; DST-aware cron slots (fall-back = 2 runs, spring-forward skipped = warning) and missed-slot warning |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

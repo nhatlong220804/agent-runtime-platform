@@ -8,7 +8,7 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T02
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01..T03
 > complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
@@ -17,8 +17,10 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > (`runs.trigger_key` partial unique index, `runs.schedule_id` FK, `schedules` table) verified
 > with upgrade/downgrade + unique-constraint tests on PostgreSQL 16; M3-T02 adds the PostgreSQL
 > advisory-lock scheduler loop (cron slot math, deterministic trigger key, one run per slot,
-> overdue no-burst, worker role flag). Triggers/events, DST/missed-slot warnings, fencing/reaper,
-> observability, load/chaos reports and M4–M6 are not done yet.
+> overdue no-burst, worker role flag); M3-T03 makes cron slot math DST-aware (fall-back repeated
+> hour = two runs, spring-forward skipped hour = zero runs + warning) and logs missed-slot
+> warnings. Webhook/chat triggers, events/SSE, fencing/reaper, observability, load/chaos reports
+> and M4–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -239,7 +241,7 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M3 is in progress (M3-T01/T02 complete).** M2 closed with the Docker sandbox, deterministic
+- **M3 is in progress (M3-T01..T03 complete).** M2 closed with the Docker sandbox, deterministic
   workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
   benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
   faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
@@ -247,8 +249,10 @@ CONTRIBUTING.md
   M3-T01 adds the trigger identity migration (`runs.trigger_key` partial unique index,
   `runs.schedule_id`, `schedules` table); M3-T02 adds the PostgreSQL advisory-lock scheduler
   loop that creates exactly one cron run per due slot with a deterministic trigger key and no
-  catch-up burst. Triggers/events, DST/missed-slot warnings, fencing/reaper, observability,
-  load/chaos reports and M4–M6 are not done yet.
+  catch-up burst; M3-T03 adds DST-aware slot math (fall-back repeated hour = two runs,
+  spring-forward skipped hour = zero runs + warning) and missed-slot warning logs. Webhook/chat
+  triggers, events/SSE, fencing/reaper, observability, load/chaos reports and M4–M6 are not done
+  yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

@@ -12,7 +12,7 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -242,6 +242,108 @@ def test_overdue_schedule_fires_due_slot_once_and_skips_to_next_future_slot(engi
     assert second.due == 0 and second.created == ()
     assert repo.list_runs(limit=10)[1] == 1
     assert len(queue.enqueued) == 1
+
+
+def test_overdue_schedule_warning_names_skipped_slot(engine, repo, caplog):
+    clock = FakeClock()
+    start = clock.now()  # 2026-01-01T09:00:00Z
+    clock.advance(17 * 60)
+    schedule = make_schedule(repo, next_run_at=start)
+    queue = RecordingQueue()
+    scheduler = make_scheduler(engine, clock, queue)
+
+    with caplog.at_level("WARNING", logger="agent_platform.scheduler"):
+        report = scheduler.tick()
+    assert report.due == 1 and len(report.created) == 1
+    warnings = [r.getMessage() for r in caplog.records if r.name == "agent_platform.scheduler"]
+    assert any(
+        "scheduler_skipped_missed_slots" in msg
+        and schedule.id in msg
+        and "2026-01-01T09:00:00+00:00" in msg
+        and "2026-01-01T09:05:00+00:00" in msg
+        and "2026-01-01T09:20:00+00:00" in msg
+        for msg in warnings
+    ), warnings
+
+
+def test_dst_fall_back_creates_two_runs_for_repeated_local_slot(engine, repo):
+    # 2026-11-01 America/New_York: 01:30 local happens twice (05:30Z EDT then 06:30Z EST).
+    clock = FakeClock(datetime(2026, 11, 1, 5, 30, tzinfo=UTC))
+    schedule = make_schedule(
+        repo,
+        next_run_at=clock.now(),
+        cron_expr="30 1 * * *",
+        timezone="America/New_York",
+    )
+    queue = RecordingQueue()
+    scheduler = make_scheduler(engine, clock, queue)
+
+    first = scheduler.tick()
+    assert len(first.created) == 1
+    after_first = repo.get_schedule(schedule.id)
+    assert after_first.last_slot_utc == datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+    assert after_first.next_run_at == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+
+    clock.set(datetime(2026, 11, 1, 6, 30, tzinfo=UTC))
+    second = scheduler.tick()
+    assert len(second.created) == 1
+    after_second = repo.get_schedule(schedule.id)
+    assert after_second.last_slot_utc == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+    assert after_second.next_run_at == datetime(2026, 11, 2, 6, 30, tzinfo=UTC)
+
+    runs, total = repo.list_runs(limit=10)
+    assert total == 2
+    by_key = {run.trigger_key for run in runs}
+    assert by_key == {
+        cron_trigger_key(schedule.id, datetime(2026, 11, 1, 5, 30, tzinfo=UTC), "0.1.0"),
+        cron_trigger_key(schedule.id, datetime(2026, 11, 1, 6, 30, tzinfo=UTC), "0.1.0"),
+    }
+    assert len(queue.enqueued) == 2
+
+
+def test_dst_spring_forward_skipped_slot_creates_no_run_and_warns(engine, repo, caplog):
+    # 2026-03-08 America/New_York: 02:00 jumps to 03:00; 02:30 local does not exist.
+    # 2026-03-07 02:30 EST = 07:30Z; next valid slot is 2026-03-09 02:30 EDT = 06:30Z.
+    clock = FakeClock(datetime(2026, 3, 7, 7, 30, tzinfo=UTC))
+    schedule = make_schedule(
+        repo,
+        next_run_at=clock.now(),
+        cron_expr="30 2 * * *",
+        timezone="America/New_York",
+    )
+    queue = RecordingQueue()
+    scheduler = make_scheduler(engine, clock, queue)
+
+    with caplog.at_level("WARNING", logger="agent_platform.scheduler"):
+        first = scheduler.tick()
+    assert len(first.created) == 1
+    after_first = repo.get_schedule(schedule.id)
+    assert after_first.last_slot_utc == datetime(2026, 3, 7, 7, 30, tzinfo=UTC)
+    assert after_first.next_run_at == datetime(2026, 3, 9, 6, 30, tzinfo=UTC)
+    warnings = [r.getMessage() for r in caplog.records if r.name == "agent_platform.scheduler"]
+    assert any(
+        "scheduler_skipped_nonexistent_local_slot" in msg
+        and schedule.id in msg
+        and "America/New_York" in msg
+        and "2026-03-08T02:30:00" in msg
+        for msg in warnings
+    ), warnings
+
+    # On the skipped DST day there is no due run.
+    clock.set(datetime(2026, 3, 8, 7, 30, tzinfo=UTC))  # 03:30 EDT
+    skipped_day = scheduler.tick()
+    assert skipped_day.due == 0 and skipped_day.created == ()
+    assert repo.list_runs(limit=10)[1] == 1
+
+    clock.set(datetime(2026, 3, 9, 6, 30, tzinfo=UTC))  # 02:30 EDT
+    next_day = scheduler.tick()
+    assert len(next_day.created) == 1
+    runs, total = repo.list_runs(limit=10)
+    assert total == 2
+    assert {run.trigger_key for run in runs} == {
+        cron_trigger_key(schedule.id, datetime(2026, 3, 7, 7, 30, tzinfo=UTC), "0.1.0"),
+        cron_trigger_key(schedule.id, datetime(2026, 3, 9, 6, 30, tzinfo=UTC), "0.1.0"),
+    }
 
 
 def test_scheduler_processes_due_schedules_in_batches(engine, repo):

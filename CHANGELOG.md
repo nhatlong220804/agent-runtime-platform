@@ -5,6 +5,26 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T03 DST-aware cron slots and skipped/missed-slot warnings (2026-12-20)
+
+- `scheduler/cron.py`: `next_cron_occurrence` evaluates `fold=0/1` with local round-trip
+  validation, returns both UTC slots for a repeated DST fall-back wall time in chronological
+  order, skips nonexistent spring-forward wall times and reports them via the optional
+  `on_skipped` callback.
+- `scheduler/loop.py`: logs `scheduler_skipped_nonexistent_local_slot` (schedule id, timezone,
+  local slot) and `scheduler_skipped_missed_slots` (due slot, first skipped slot, next run at)
+  when advancing due schedules.
+- Test isolation/logging: `migrations/env.py` keeps existing loggers enabled
+  (`disable_existing_loggers=False`); `test_migration_m3` truncates tables before seeding so
+  repeated full integration runs are clean (BUG-014/015).
+- Tests: DOM/DOW OR semantics, fall-back two slots + chronological minute ordering, skipped
+  spring-forward slot with callback, and real-PG scheduler tests for DST fall-back (2 runs),
+  spring-forward (0 runs on DST day + warning), overdue missed-slot warning. Local PG 16/Redis
+  7 + Docker sandbox: 46 integration passed twice consecutively; 243 non-integration (238 passed,
+  5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 3/17, total 38/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + scheduler pattern row, M3 session log, README/ROADMAP, bug log BUG-014/015.
+
 ### Added — M3-T02 PostgreSQL advisory-lock scheduler loop and slot trigger key (2026-12-20)
 
 - `scheduler/cron.py`: 5-field POSIX cron parser, IANA-timezone `next_cron_occurrence`, and

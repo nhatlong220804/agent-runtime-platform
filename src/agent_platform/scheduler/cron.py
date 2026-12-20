@@ -1,14 +1,19 @@
-"""Five-field POSIX cron parsing, slot math and deterministic cron trigger keys (M3-T02).
+"""Five-field POSIX cron parsing, slot math and deterministic cron trigger keys (M3-T02/T03).
 
 The scheduler evaluates a 5-field expression (`minute hour day-of-month month day-of-week`) in
 the schedule's IANA timezone. `next_cron_occurrence` returns the earliest UTC instant strictly
-after `after`. DST duplicate/skipped-hour handling and missed-slot warnings are completed in
-M3-T03.
+after `after`, with DST semantics from docs/adr/004:
+
+- a repeated local wall time (DST fall-back) yields two distinct UTC slots, emitted in
+  chronological UTC order;
+- a nonexistent local wall time (DST spring-forward) is skipped and reported through the
+  optional `on_skipped` callback so the scheduler can log a warning.
 """
 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -129,26 +134,70 @@ def _zone(name: str) -> ZoneInfo:
         raise CronExpressionError(f"unknown timezone: {name}") from exc
 
 
-def next_cron_occurrence(expression: str, timezone: str, after: datetime) -> datetime:
-    """Return the earliest matching UTC instant strictly after `after`."""
+def _day_candidates(
+    day: date,
+    spec: CronSpec,
+    tz: ZoneInfo,
+    *,
+    after_local_naive: datetime,
+    on_skipped: Callable[[datetime], None] | None,
+) -> list[datetime]:
+    """All valid UTC instants for matching local wall times on `day`, sorted chronologically."""
+    candidates: list[datetime] = []
+    for hour in spec.hours:
+        for minute in spec.minutes:
+            wall = datetime(day.year, day.month, day.day, hour, minute)
+            valid = False
+            seen: set[datetime] = set()
+            for fold in (0, 1):
+                aware = wall.replace(tzinfo=tz, fold=fold)
+                instant = aware.astimezone(UTC)
+                roundtrip = instant.astimezone(tz)
+                if roundtrip.replace(tzinfo=None) == wall:
+                    valid = True
+                    if instant not in seen:
+                        seen.add(instant)
+                        candidates.append(instant)
+            if not valid and on_skipped is not None and wall > after_local_naive:
+                on_skipped(wall)
+    candidates.sort()
+    return candidates
+
+
+def next_cron_occurrence(
+    expression: str,
+    timezone: str,
+    after: datetime,
+    *,
+    on_skipped: Callable[[datetime], None] | None = None,
+) -> datetime:
+    """Return the earliest matching UTC instant strictly after `after`.
+
+    `on_skipped`, when given, receives each naive local wall time that matched the expression but
+    did not exist because of a DST spring-forward transition (and was after the local `after`).
+    """
     if after.tzinfo is None:
         raise CronExpressionError("after must be timezone-aware")
     spec = parse_cron(expression)
     tz = _zone(timezone)
     after_utc = after.astimezone(UTC)
     local_after = after_utc.astimezone(tz)
+    after_local_naive = local_after.replace(tzinfo=None)
     start_date = local_after.date()
     max_days = 366 * 5 + 1
     for offset in range(max_days):
         day = start_date + timedelta(days=offset)
         if not spec.matches_day(day):
             continue
-        for hour in spec.hours:
-            for minute in spec.minutes:
-                local_dt = datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz)
-                candidate = local_dt.astimezone(UTC)
-                if candidate > after_utc:
-                    return candidate
+        for instant in _day_candidates(
+            day,
+            spec,
+            tz,
+            after_local_naive=after_local_naive,
+            on_skipped=on_skipped,
+        ):
+            if instant > after_utc:
+                return instant
     raise CronExpressionError("cron expression has no occurrence within 5 years")
 
 

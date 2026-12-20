@@ -44,6 +44,10 @@ def test_m3_migration_upgrade_downgrade_is_clean_on_postgres():
     engine = create_engine(_database_url(), pool_pre_ping=True, future=True)
     try:
         command.upgrade(cfg, "head")
+        with engine.begin() as conn:
+            conn.execute(
+                text("TRUNCATE TABLE run_events, runs, schedules RESTART IDENTITY CASCADE")
+            )
         insp = inspect(engine)
         assert "schedules" in insp.get_table_names()
 

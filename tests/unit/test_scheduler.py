@@ -117,6 +117,66 @@ def test_next_cron_occurrence_rejects_impossible_expression_and_unknown_timezone
         )
 
 
+def test_next_cron_occurrence_combines_dom_and_dow_with_or_semantics():
+    # Both day-of-month and day-of-week are restricted: POSIX matches either field.
+    assert next_cron_occurrence(
+        "0 0 1 * 1", "UTC", datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    ) == datetime(2026, 1, 5, 0, 0, tzinfo=UTC)  # first Monday
+    assert next_cron_occurrence(
+        "0 0 1 * 1", "UTC", datetime(2026, 1, 31, 0, 0, tzinfo=UTC)
+    ) == datetime(2026, 2, 1, 0, 0, tzinfo=UTC)  # first day of month
+    # Only one field restricted: the other is ignored.
+    assert next_cron_occurrence(
+        "0 0 15 * *", "UTC", datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    ) == datetime(2026, 1, 15, 0, 0, tzinfo=UTC)
+    assert next_cron_occurrence(
+        "0 0 * * 1", "UTC", datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    ) == datetime(2026, 1, 5, 0, 0, tzinfo=UTC)
+
+
+def test_next_cron_occurrence_emits_both_fall_back_slots_in_order():
+    # America/New_York 2026-11-01: clocks go back at 02:00 EDT; 01:30 local happens twice:
+    # 05:30Z (EDT) and 06:30Z (EST).
+    after_first = datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+    first = next_cron_occurrence(
+        "30 1 * * *", "America/New_York", datetime(2026, 11, 1, 4, 0, tzinfo=UTC)
+    )
+    assert first == after_first
+    second = next_cron_occurrence("30 1 * * *", "America/New_York", first)
+    assert second == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+    third = next_cron_occurrence("30 1 * * *", "America/New_York", second)
+    assert third == datetime(2026, 11, 2, 6, 30, tzinfo=UTC)  # 01:30 EST next day
+
+
+def test_next_cron_occurrence_orders_minutes_across_repeated_hour():
+    # 01:00, 01:30 in EDT then 01:00, 01:30 in EST (chronological UTC order).
+    spec = "0,30 1 * * *"
+    tz = "America/New_York"
+    assert next_cron_occurrence(spec, tz, datetime(2026, 11, 1, 5, 15, tzinfo=UTC)) == (
+        datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+    )
+    assert next_cron_occurrence(spec, tz, datetime(2026, 11, 1, 5, 30, tzinfo=UTC)) == (
+        datetime(2026, 11, 1, 6, 0, tzinfo=UTC)
+    )
+    assert next_cron_occurrence(spec, tz, datetime(2026, 11, 1, 6, 0, tzinfo=UTC)) == (
+        datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+    )
+
+
+def test_next_cron_occurrence_skips_nonexistent_spring_forward_slot_and_reports_it():
+    # America/New_York 2026-03-08: 02:00 jumps to 03:00, so 02:30 local does not exist.
+    # 2026-03-07 02:30 EST = 07:30Z; next valid slot is 2026-03-09 02:30 EDT = 06:30Z.
+    skipped: list[datetime] = []
+    result = next_cron_occurrence(
+        "30 2 * * *",
+        "America/New_York",
+        datetime(2026, 3, 7, 7, 30, tzinfo=UTC),
+        on_skipped=skipped.append,
+    )
+    assert result == datetime(2026, 3, 9, 6, 30, tzinfo=UTC)
+    assert skipped == [datetime(2026, 3, 8, 2, 30)]  # naive local wall time
+
+
 class _FakeStop:
     def __init__(self, remaining_waits: int) -> None:
         self.remaining = remaining_waits

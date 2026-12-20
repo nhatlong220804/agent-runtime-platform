@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select, text
@@ -92,7 +93,7 @@ class Scheduler:
                 logger.exception("scheduler tick failed")
             stop.wait(self.tick_seconds)
 
-    def _process_batch(self, now: Any) -> TickReport:
+    def _process_batch(self, now: datetime) -> TickReport:
         with self._session_factory() as session:
             rows = (
                 session.execute(
@@ -143,10 +144,35 @@ class Scheduler:
                         session.add(event_row_from_domain(event, seq))
                     created.append(run.id)
 
-                row.last_slot_utc = due_slot
-                row.next_run_at = next_cron_occurrence(
-                    row.cron_expr, row.timezone, after=now
+                skipped_local: list[datetime] = []
+                next_run = next_cron_occurrence(
+                    row.cron_expr,
+                    row.timezone,
+                    after=now,
+                    on_skipped=skipped_local.append,
                 )
+                for wall in skipped_local:
+                    logger.warning(
+                        "scheduler_skipped_nonexistent_local_slot "
+                        "schedule_id=%s timezone=%s slot_local=%s",
+                        row.id,
+                        row.timezone,
+                        wall.isoformat(),
+                    )
+                first_after_due = next_cron_occurrence(
+                    row.cron_expr, row.timezone, after=due_slot
+                )
+                if first_after_due < next_run:
+                    logger.warning(
+                        "scheduler_skipped_missed_slots schedule_id=%s due_slot=%s "
+                        "first_skipped_slot=%s next_run_at=%s",
+                        row.id,
+                        due_slot.isoformat(),
+                        first_after_due.isoformat(),
+                        next_run.isoformat(),
+                    )
+                row.last_slot_utc = due_slot
+                row.next_run_at = next_run
                 row.updated_at = now
 
             session.commit()
