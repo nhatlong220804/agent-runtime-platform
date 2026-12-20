@@ -138,8 +138,8 @@ def test_patch_schedule_validation_and_unknown_id():
 def test_list_schedules_filters_by_enabled():
     service, _, clock = make_service()
     first = service.create_schedule(**BASE)
-    clock.advance(60)
-    second = service.create_schedule(**BASE)
+    clock.advance(300)  # 09:05: first */5 slot is 09:10 as well, so give second a later slot
+    second = service.create_schedule(**{**BASE, "cron_expr": "*/10 * * * *"})
     service.patch_schedule(second.id, changes={"enabled": False})
     all_items = service.list_schedules()
     assert [s.id for s in all_items] == [first.id, second.id]
