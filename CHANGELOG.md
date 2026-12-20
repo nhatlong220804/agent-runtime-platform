@@ -5,6 +5,22 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T14 100k-event query benchmark, EXPLAIN ANALYZE plans and event_query report (2026-12-20)
+
+- `scripts/seed_events.py`: deterministic bulk seeding of runs/events (default 5,000 runs and
+  100,000 events, optional 20,000-event heavy run, status distribution, `--reset`, chunked
+  inserts, summary JSON); helper unit tests.
+- `scripts/bench_event_query.py`: HTTP latency scenarios for first page, cursor page, deep
+  offset vs deep cursor, filtered run lists; nearest-rank p95 target evaluation; captures
+  `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` plans for history/count/list SQL and extracts
+  nodes/index names; raw JSON output; helper unit tests.
+- `reports/event_query.md` complete (7/15 reports): all six scenarios p95 6.9-11.6 ms < 200 ms
+  target met with 0 errors; deep offset 11.61 ms vs deep cursor 6.96 ms; EXPLAIN uses
+  `ix_run_events_run_seq` and `ix_runs_status_lease_expires`; no index migration needed;
+  raw JSON `reports/local/event_query.json`.
+- Docs: TASK_BOARD (M3 14/17, total 49/95), STATUS (reports 7/15), M3 milestone/design status,
+  design_notes Vietnamese log, M3 session log, README/ROADMAP, reports index.
+
 ### Added — M3-T13 load harness, 30/50 concurrent load report and SSE terminal-drain fix (2026-12-20)
 
 - `scripts/load_test.py`: asyncio + httpx burst POST /runs harness with SSE terminal waits (no

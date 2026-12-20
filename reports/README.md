@@ -4,8 +4,9 @@ Every report answers the same four questions in the same order: **Measured / Wor
 Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
 measurements yet is `in progress`, not passed. Numbers in the README or docs must link to a report here.
 
-**Status (2026-12-20): 6 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
-`snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`); all other reports `not started`.**
+**Status (2026-12-20): 7 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
+`snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`,
+`event_query.md`); all other reports `not started`.**
 
 ## Milestone gate reports
 
@@ -17,7 +18,7 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 | [sandbox_security.md](sandbox_security.md) | M2 | Are isolation controls and path/integrity invariants verified? | complete | 21 Docker integration tests (isolation controls incl per-attempt bind workspace; fact mapping; bounded output; signals; workspace restore/snapshot + escaping symlink rejection) + manifest/blob store/restore/fixture suites (34+21+23 cases) + M1 integration under RUNNER=sandbox in CI |
 | [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | complete — 30/50 concurrent (M3-T13) | Compose stack, 0 errors, 30/30 + 50/50 succeeded: GET /runs p95 16.26/26.16 ms, GET /runs/{id} p95 13.61/23.27 ms (met <=150-200 ms); POST /runs p95 469.31/695.40 ms **missed**; queue wait p95 8.84/14.82 s, e2e p95 9.12/15.10 s single worker; SSE terminal-drain race fixed (BUG-017) |
 | [chaos.md](chaos.md) | M3 | How long is recovery after worker kill; do zombie/Redis/duplicate-scheduler cases behave as designed? | not started | — |
-| [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | not started | — |
+| [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | complete — 100k events (M3-T14) | 5,000 runs / 100,000 events; all six HTTP scenarios p95 6.9–11.6 ms (< 200 ms met); deep offset 11.61 ms vs deep cursor 6.96 ms; EXPLAIN plans use `ix_run_events_run_seq` and `ix_runs_status_lease_expires`; no index migration needed |
 | [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | complete — telemetry sanity (M3-T10..T12) | Span tree `run.create`→`queue.enqueue`→`worker.claim`→`sandbox.execute`→`worker.complete` with run_id/attempt attrs + RQ job meta traceparent + `runs.trace_id`; 10 metric names with bounded labels, `/metrics` sample 64 lines (<=350 test bound), forbidden labels absent; scripted event taxonomy incl. reaper recovery; JSON log sample redacted |
 | [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | not started | — |
 | [model_cost.md](model_cost.md) | M4 | Are per-run budgets pre-checked, post-accounted, versioned and honest about unknown? | not started | — |

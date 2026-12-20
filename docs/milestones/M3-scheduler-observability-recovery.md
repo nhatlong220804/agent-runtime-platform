@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T13 complete (13/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; observability; 30/50 concurrent load measured (`reports/load_test.md` complete, POST p95 target missed) |
+| Status | in progress — M3-T01..T14 complete (14/17 tasks); observability + load measured; 100k-event query bench/EXPLAIN complete (`reports/event_query.md`, all p95 < 200 ms met) |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |
 | Design | [003-scheduler-observability-recovery.md](../design/003-scheduler-observability-recovery.md) |
 | ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
-| Reports | `reports/load_test.md`, `reports/m3-observability.md` complete; `reports/chaos.md`, `reports/event_query.md` not started |
+| Reports | `reports/load_test.md`, `reports/m3-observability.md`, `reports/event_query.md` complete; `reports/chaos.md` not started |
 | Effort | 6-9 focused sessions; load/chaos harnesses written before measuring |
 
 ## 1. Why this slice
