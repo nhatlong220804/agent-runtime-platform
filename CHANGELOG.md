@@ -5,6 +5,21 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T09 zombie-worker rejection logging and two-worker integration test (2026-12-20)
+
+- `worker/worker.py` logs `stale_worker_rejected` (run_id, attempt, worker_id, stage) when a
+  token-guarded heartbeat or any finish transition guard returns 0 rows, and emits no terminal
+  event (outcome stays `stale`).
+- Tests: unit lost-token-before-finish at the same row_version and lost-heartbeat logging with
+  no terminal event; real-PostgreSQL two-worker zombie test (worker A stalls on attempt 1 with
+  no heartbeat → lease expires → reaper requeues → worker B succeeds attempt 2 → worker A's
+  late finish is rejected, logs `stale_worker_rejected`, final row stays succeeded attempt 2
+  with one `run.succeeded` and no failed/timed_out). Local PG 16/Redis 7 + Docker sandbox:
+  57 integration passed; 324 non-integration (319 passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 9/17, total 44/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + zombie pattern row, M3 session log (incl. blocking-runner heartbeat
+  limitation note), README/ROADMAP.
+
 ### Added — M3-T08 lease-expiry reaper with backoff/fail/cancel branches (2026-12-20)
 
 - `service/reaper.py`: `Reaper.tick` selects running runs with `lease_expires_at < now -

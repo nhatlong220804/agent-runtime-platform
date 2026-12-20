@@ -7,6 +7,7 @@ second terminal state.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -25,6 +26,8 @@ from .runner import (
     RunnerTimeout,
     RunnerTransientError,
 )
+
+logger = logging.getLogger("agent_platform.worker")
 
 
 @dataclass(frozen=True)
@@ -68,13 +71,14 @@ class Worker:
             return WorkerOutcome("skipped", run_id)
 
         last_heartbeat = self.clock.now()
+        heartbeat_lost_logged = False
 
         def should_cancel() -> bool:
             current = self.repo.get_run(run_id)
             return bool(current is not None and current.cancel_requested)
 
         def check_continue() -> None:
-            nonlocal last_heartbeat
+            nonlocal last_heartbeat, heartbeat_lost_logged
             current = self.repo.get_run(run_id)
             if current is not None and current.cancel_requested:
                 raise RunnerCancelled()
@@ -82,7 +86,14 @@ class Worker:
             if run.deadline_at is not None and now > run.deadline_at:
                 raise RunnerTimeout()
             if (now - last_heartbeat).total_seconds() >= self.settings.heartbeat_seconds:
-                self.service.heartbeat(run)
+                if not self.service.heartbeat(run) and not heartbeat_lost_logged:
+                    logger.warning(
+                        "stale_worker_rejected run_id=%s attempt=%s worker_id=%s stage=heartbeat",
+                        run.id,
+                        run.attempt,
+                        self.worker_id,
+                    )
+                    heartbeat_lost_logged = True
                 last_heartbeat = now
 
         ctx = RunContext(run=run, clock=self.clock, check_continue=check_continue)
@@ -108,22 +119,36 @@ class Worker:
         if run.deadline_at is not None and self.clock.now() > run.deadline_at:
             return self._finish_timeout(run)
 
-        ok = self.service.complete_success(run, output)
-        return WorkerOutcome("succeeded" if ok else "stale", run_id)
+        if not self.service.complete_success(run, output):
+            return self._stale(run, "complete_success")
+        return WorkerOutcome("succeeded", run_id)
 
     # -- outcome helpers ---------------------------------------------------
 
+    def _stale(self, run: Run, stage: str) -> WorkerOutcome:
+        logger.warning(
+            "stale_worker_rejected run_id=%s attempt=%s worker_id=%s stage=%s",
+            run.id,
+            run.attempt,
+            self.worker_id,
+            stage,
+        )
+        return WorkerOutcome("stale", run.id)
+
     def _finish_cancel(self, run: Run) -> WorkerOutcome:
-        ok = self.service.finish_cancelled(run)
-        return WorkerOutcome("cancelled" if ok else "stale", run.id)
+        if not self.service.finish_cancelled(run):
+            return self._stale(run, "finish_cancelled")
+        return WorkerOutcome("cancelled", run.id)
 
     def _finish_timeout(self, run: Run) -> WorkerOutcome:
-        ok = self.service.complete_timeout(run)
-        return WorkerOutcome("timed_out" if ok else "stale", run.id)
+        if not self.service.complete_timeout(run):
+            return self._stale(run, "complete_timeout")
+        return WorkerOutcome("timed_out", run.id)
 
     def _finish_failure(self, run: Run, code: str, message: str) -> WorkerOutcome:
-        ok = self.service.complete_failure(run, code, message)
-        return WorkerOutcome("failed" if ok else "stale", run.id)
+        if not self.service.complete_failure(run, code, message):
+            return self._stale(run, "complete_failure")
+        return WorkerOutcome("failed", run.id)
 
     def _handle_transient(self, run: Run, exc: RunnerTransientError) -> WorkerOutcome:
         if run.attempt < run.max_attempts:
@@ -141,5 +166,5 @@ class Worker:
             )
             if ok:
                 return WorkerOutcome("retry_scheduled", run.id, retry_delay=delay)
-            return WorkerOutcome("stale", run.id)
+            return self._stale(run, "schedule_retry")
         return self._finish_failure(run, "runner_exhausted", f"attempts exhausted: {exc}")

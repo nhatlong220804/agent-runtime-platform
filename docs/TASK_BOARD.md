@@ -67,7 +67,7 @@ or a report line.
 | M3-T06 | S2 Events | Cursor after_seq pagination + SSE replay/poll/close | T01 | done |
 | M3-T07 | S3 Recovery | Lease columns, attempt_token claim, heartbeat guard | T01 | done |
 | M3-T08 | S3 Recovery | Reaper: expired lease → requeue with backoff or fail | T07 | done |
-| M3-T09 | S3 Recovery | Zombie worker: stale write rejected, no terminal | T07 | todo |
+| M3-T09 | S3 Recovery | Zombie worker: stale write rejected, no terminal | T07 | done |
 | M3-T10 | S4 Obs | OTel traces + traceparent via RQ meta + in-memory test | T07 | todo |
 | M3-T11 | S4 Obs | Prometheus metrics + forbidden-label test | T07 | todo |
 | M3-T12 | S4 Obs | JSON logs + event taxonomy test | T07 | todo |
@@ -141,8 +141,8 @@ or a report line.
 |---|---|---|
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
-| M3 | 17 | 8 |
+| M3 | 17 | 9 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **43** |
+| **Total** | **95** | **44** |

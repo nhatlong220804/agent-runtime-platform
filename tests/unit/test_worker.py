@@ -227,6 +227,70 @@ def test_heartbeat_interval_comes_from_settings(env):
     assert final.heartbeat_at > final.started_at
 
 
+def test_zombie_worker_logs_stale_worker_rejected_and_emits_no_terminal(env, caplog):
+    run = create(env)
+
+    class LoseTokenBeforeFinish:
+        def run(self, ctx):
+            # Simulate a takeover that keeps row_version: only the fencing token changes.
+            env.repo.guarded_update(
+                ctx.run.id,
+                expected_row_version=ctx.run.row_version,
+                expected_status=RunStatus.RUNNING,
+                changes={"attempt_token": "99999999-9999-4999-8999-999999999999"},
+                events=[],
+                now=env.clock.now(),
+                bump_version=False,
+            )
+            return {"late": True}
+
+    with caplog.at_level("WARNING", logger="agent_platform.worker"):
+        outcome = worker_for(env, runner=LoseTokenBeforeFinish()).process_run(run.id)
+    assert outcome.outcome == "stale"
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "stale_worker_rejected" in msg
+        and run.id in msg
+        and "attempt=1" in msg
+        and "complete_success" in msg
+        for msg in messages
+    ), messages
+    final = env.repo.get_run(run.id)
+    assert final.status == RunStatus.RUNNING
+    assert final.attempt_token == "99999999-9999-4999-8999-999999999999"
+    assert event_types(env, run.id) == ["run.created", "run.queued", "run.started"]
+
+
+def test_lost_heartbeat_logs_stale_worker_rejected(env, caplog):
+    run = create(env)
+
+    class LoseTokenThenHeartbeat:
+        def run(self, ctx):
+            env.repo.guarded_update(
+                ctx.run.id,
+                expected_row_version=ctx.run.row_version,
+                expected_status=RunStatus.RUNNING,
+                changes={"attempt_token": "99999999-9999-4999-8999-999999999999"},
+                events=[],
+                now=env.clock.now(),
+                bump_version=False,
+            )
+            env.clock.advance(5)  # reach heartbeat interval
+            ctx.check_continue()
+            return {"late": True}
+
+    with caplog.at_level("WARNING", logger="agent_platform.worker"):
+        outcome = worker_for(env, runner=LoseTokenThenHeartbeat()).process_run(run.id)
+    assert outcome.outcome == "stale"
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("stale_worker_rejected" in msg and "heartbeat" in msg for msg in messages), (
+        messages
+    )
+    final = env.repo.get_run(run.id)
+    assert final.status == RunStatus.RUNNING
+    assert event_types(env, run.id) == ["run.created", "run.queued", "run.started"]
+
+
 class TransientThenOk:
     def __init__(self):
         self.calls = 0

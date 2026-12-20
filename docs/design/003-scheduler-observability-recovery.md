@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T08 implemented — triggers + schedules + cursor/SSE; lease/token fencing + guarded reaper; 8/17 tasks) |
+| Status | in progress (M3-T01..T09 implemented — triggers + schedules + cursor/SSE; lease/token fencing + guarded reaper + zombie-worker rejection; 9/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
 | Measured results | not measured yet; target `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` |
