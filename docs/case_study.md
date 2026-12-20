@@ -57,7 +57,11 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
   escapes, stale attempts, failure cleanup, concurrent snapshot/restore). T09 pilot adds a
   1,500-file / 30%-dupes candidate comparison (raw JSON, 3 reps, all restores verified): cold
   dedup/parallel and restore are slower than copy/tar on Windows/NTFS; incremental warm snapshot
-  beats copy but not tar. No speedup claim yet — full 20k–50k matrix is pending.
+  beats copy but not tar. T11 profiling on a 20k-file Linux container dataset showed pathlib
+  Path construction and repeated per-file `mkdir` dominating (hashing 2.2%/5.1%); caching
+  directories and using string paths in the hot path cut cProfile elapsed by about 2x
+  (snapshot 3.79→1.84 s, restore 3.42→1.69 s) with identical fail-closed checks; packing was
+  excluded from profile evidence. No final speedup claim yet — full 20k–50k matrix is pending.
 
 ## Trade-offs and open limitations
 
@@ -67,8 +71,9 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
   and stale recovery is a primitive without chaos measurement (M3).
 - The blob store, fail-closed restore, fixture/property suite and optimisation candidates
   (single-pass ingest, parallel jobs, incremental warm, parallel/direct-staging restore) are
-  implemented and unit-tested; a 1,500-file pilot comparison is recorded, while the full 20k–50k
-  benchmark/profile and `RUNNER=sandbox` wiring are next. No speedup is claimed yet.
+  implemented and unit-tested, profiled with pathlib/mkdir hotspots fixed (~2x cProfile
+  improvement on 20k container files); the full 20k–50k matrix and `RUNNER=sandbox` wiring are
+  next. No speedup is claimed yet.
 - The platform is not production-ready: no auth, triggers, observability, tool governance,
   console or high availability yet.
 

@@ -8,6 +8,7 @@ with an error naming the blob.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 import re
 import threading
@@ -63,12 +64,38 @@ class BlobStore:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
         self.blobs_dir = self.root / "blobs" / "sha256"
+        self._blobs_dir_str = str(self.blobs_dir)
+        self._tmp_dir = self.root / "tmp"
+        self._tmp_dir_str = str(self._tmp_dir)
+        self._tmp_ready = False
+        self._shards_ready: set[str] = set()
+        self._tmp_counter = itertools.count(1)
         self._locks_guard = threading.Lock()
         self._digest_locks: dict[str, threading.Lock] = {}
 
     def _lock_for(self, digest: str) -> threading.Lock:
         with self._locks_guard:
             return self._digest_locks.setdefault(digest, threading.Lock())
+
+    def _fast_path(self, sha256: str) -> str:
+        return os.path.join(self._blobs_dir_str, sha256[:2], sha256)
+
+    def _ensure_tmp_dir(self) -> None:
+        if self._tmp_ready:
+            return
+        with self._locks_guard:
+            if not self._tmp_ready:
+                os.makedirs(self._tmp_dir_str, exist_ok=True)
+                self._tmp_ready = True
+
+    def _ensure_shard(self, sha256: str) -> None:
+        prefix = sha256[:2]
+        if prefix in self._shards_ready:
+            return
+        with self._locks_guard:
+            if prefix not in self._shards_ready:
+                os.makedirs(os.path.join(self._blobs_dir_str, prefix), exist_ok=True)
+                self._shards_ready.add(prefix)
 
     def path_for(self, sha256: str) -> Path:
         if not isinstance(sha256, str) or not _SHA_RE.match(sha256):
@@ -124,7 +151,9 @@ class BlobStore:
         return digest
 
     def has_blob(self, sha256: str) -> bool:
-        return self.path_for(sha256).is_file()
+        if not isinstance(sha256, str) or not _SHA_RE.match(sha256):
+            raise ValueError(f"invalid sha256 digest: {sha256!r}")
+        return os.path.isfile(self._fast_path(sha256))
 
     def ingest_file(self, src: str | Path) -> tuple[str, int]:
         """Hash and store a source file in one streaming pass (temp file + os.replace).
@@ -132,14 +161,16 @@ class BlobStore:
         If the content-addressed blob already exists, the streamed temp file is discarded:
         a present blob is reused (dedup). Integrity of existing blobs is verified on read.
         """
-        source = Path(src)
-        tmp_dir = self.root / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        tmp = tmp_dir / f"ingest-{uuid.uuid4().hex}.tmp"
+        source = os.fspath(src)
+        self._ensure_tmp_dir()
+        tmp = os.path.join(
+            self._tmp_dir_str,
+            f"ingest-{os.getpid()}-{next(self._tmp_counter)}.tmp",
+        )
         digest = hashlib.sha256()
         size = 0
         try:
-            with source.open("rb") as inp, tmp.open("wb") as out:
+            with open(source, "rb") as inp, open(tmp, "wb") as out:
                 while True:
                     chunk = inp.read(CHUNK_SIZE)
                     if not chunk:
@@ -147,36 +178,37 @@ class BlobStore:
                     digest.update(chunk)
                     out.write(chunk)
                     size += len(chunk)
-                out.flush()
             hexdigest = digest.hexdigest()
-            dest = self.path_for(hexdigest)
+            dest = self._fast_path(hexdigest)
             with self._lock_for(hexdigest):
-                if dest.is_file():
-                    tmp.unlink(missing_ok=True)
+                if os.path.isfile(dest):
+                    os.unlink(tmp)
                     return hexdigest, size
-                dest.parent.mkdir(parents=True, exist_ok=True)
+                self._ensure_shard(hexdigest)
                 try:
                     os.replace(tmp, dest)
                 except OSError:
-                    if dest.is_file():
-                        tmp.unlink(missing_ok=True)
+                    if os.path.isfile(dest):
+                        os.unlink(tmp)
                         return hexdigest, size
                     raise
             return hexdigest, size
         finally:
-            if tmp.exists():
-                tmp.unlink(missing_ok=True)
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
     def get_bytes(self, sha256: str, expected_size: int | None = None) -> bytes:
         return self.read_verified(sha256, expected_size)
 
     def verify(self, sha256: str, expected_size: int | None = None) -> None:
-        path = self.path_for(sha256)
-        if not path.is_file():
+        if not isinstance(sha256, str) or not _SHA_RE.match(sha256):
+            raise ValueError(f"invalid sha256 digest: {sha256!r}")
+        path = self._fast_path(sha256)
+        if not os.path.isfile(path):
             raise BlobMissingError(f"blob missing: {sha256}")
         digest = hashlib.sha256()
         size = 0
-        with path.open("rb") as handle:
+        with open(path, "rb") as handle:
             while True:
                 chunk = handle.read(CHUNK_SIZE)
                 if not chunk:
@@ -191,10 +223,13 @@ class BlobStore:
             raise BlobCorruptError(f"blob corrupt: {sha256} (sha256 mismatch)")
 
     def read_verified(self, sha256: str, expected_size: int | None = None) -> bytes:
-        path = self.path_for(sha256)
-        if not path.is_file():
+        if not isinstance(sha256, str) or not _SHA_RE.match(sha256):
+            raise ValueError(f"invalid sha256 digest: {sha256!r}")
+        path = self._fast_path(sha256)
+        if not os.path.isfile(path):
             raise BlobMissingError(f"blob missing: {sha256}")
-        data = path.read_bytes()
+        with open(path, "rb") as handle:
+            data = handle.read()
         if expected_size is not None and len(data) != expected_size:
             raise BlobCorruptError(
                 f"blob corrupt: {sha256} (size {len(data)} != expected {expected_size})"

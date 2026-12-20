@@ -108,23 +108,24 @@ def snapshot_workspace(
     return manifest
 
 
-def _write_restored_file(store: BlobStore, staging: Path, entry: ManifestEntry) -> None:
+def _write_restored_file(store: BlobStore, staging_str: str, entry: ManifestEntry) -> None:
     path = entry.path
     sha256 = entry.sha256
     size = entry.size
     mode = entry.mode
     if sha256 is None or size is None:
         raise ManifestError(f"file entry missing sha256/size: {path}")
-    target = staging / path
+    target = os.path.join(staging_str, *path.split("/"))
     data = store.read_verified(sha256, expected_size=size)
     # Staging is private and only swapped into the destination after every file is verified,
     # so writing the staging file directly (no per-file temp + replace) is safe and much faster
     # on Windows/NTFS; a failure removes the whole staging directory.
-    with target.open("wb") as handle:
+    with open(target, "wb") as handle:
         handle.write(data)
     if os.name == "posix":
         os.chmod(target, int(mode or "0644", 8))
-    written = target.read_bytes()
+    with open(target, "rb") as handle:
+        written = handle.read()
     if len(written) != size or hashlib.sha256(written).hexdigest() != sha256:
         raise BlobCorruptError(f"restored file failed verification: {path} ({sha256})")
 
@@ -156,30 +157,38 @@ def restore_workspace(
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     staging = dest_path.parent / f".{dest_path.name}.tmp-{uuid.uuid4().hex}"
     staging.mkdir()
+    staging_str = str(staging)
     try:
+        created_dirs: set[str] = {staging_str}
         for entry in manifest.entries:
-            target = staging / entry.path
             if entry.type == "dir":
-                target.mkdir(parents=True, exist_ok=True)
+                target = os.path.join(staging_str, *entry.path.split("/"))
+                os.makedirs(target, exist_ok=True)
+                created_dirs.add(target)
             else:
-                target.parent.mkdir(parents=True, exist_ok=True)
+                parent_rel = entry.path.rpartition("/")[0]
+                if parent_rel:
+                    parent = os.path.join(staging_str, *parent_rel.split("/"))
+                    if parent not in created_dirs:
+                        os.makedirs(parent, exist_ok=True)
+                        created_dirs.add(parent)
 
         file_entries = [entry for entry in manifest.entries if entry.type == "file"]
         if jobs == 1:
             for entry in file_entries:
-                _write_restored_file(store, staging, entry)
+                _write_restored_file(store, staging_str, entry)
         else:
             with ThreadPoolExecutor(max_workers=jobs) as pool:
                 list(
                     pool.map(
-                        lambda entry: _write_restored_file(store, staging, entry),
+                        lambda entry: _write_restored_file(store, staging_str, entry),
                         file_entries,
                     )
                 )
 
         for entry in manifest.entries:
             if entry.type == "symlink":
-                os.symlink(entry.target, staging / entry.path)
+                os.symlink(entry.target, os.path.join(staging_str, *entry.path.split("/")))
 
         if dest_path.exists():
             dest_path.rmdir()

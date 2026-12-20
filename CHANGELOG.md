@@ -5,6 +5,25 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T11 cProfile + py-spy profiling and profile-driven path optimisation (2026-12-20)
+
+- `scripts/profile_workspace.py`: cProfile/py-spy target for snapshot or restore on a
+  deterministic dataset; cProfile wraps only the selected operation and writes `.prof` +
+  `.txt` top cumulative/tottime stats.
+- Profile-driven optimisation in the shared workspace hot path: cached tmp/shard/parent dirs
+  and cached string paths/builtin open instead of per-file pathlib + repeated `mkdir` in
+  `BlobStore.ingest_file`/`verify`/`read_verified`/`has_blob` and restore writes; fail-closed
+  size/SHA-256 checks and post-write verification unchanged.
+- Measured (20,000 files / 30% dupes / seed 42, Linux container inside Docker Desktop WSL2,
+  cProfile around only the target): snapshot **3.793→1.839 s** (2.06x), calls 5.28M→1.76M;
+  restore **3.423→1.687 s** (2.03x), calls 5.67M→1.95M; hashing share 4.2% snapshot / 9.4%
+  restore after change. py-spy 0.4.4 artifacts: 698 snapshot / 720 restore samples. Packing
+  excluded from profile evidence; no final speedup claim yet.
+- `reports/snapshot_benchmark.md` updated with profiling section, commands, tables and
+  artifacts; `reports/README.md`, `STATUS`/`TASK_BOARD` (M2 11/14, total 32/95), M2 milestone,
+  design 002/ADR 002 Spec vs reality, `design_notes.md` Vietnamese log, case study, session
+  log, README/ROADMAP updated. Tests 206 collected (201 passed, 5 skipped locally).
+
 ### Added — M2-T10 full-matrix benchmark harness and commands (2026-12-19)
 
 - `scripts/bench_workspace.py`: configurable `--warmup` (default 1), `--verify {every,first}`

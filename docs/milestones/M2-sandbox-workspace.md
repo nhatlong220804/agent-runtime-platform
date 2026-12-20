@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M2-T01..T10 complete (10/14 tasks); generator/harness + full-matrix commands ready; full 20k–50k matrix run/profile next (T11-T12) |
+| Status | in progress — M2-T01..T11 complete (11/14 tasks); profile-driven path optimisation done (packing excluded from profile); full 20k–50k matrix run + final report next (T12) |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (manifest v1 + blob store + fail-closed restore + fixtures implemented in M2-T06..T08; optimisation candidates + T09 pilot measured; full 20k–50k benchmark, profile and acceptance pending) |
+| Status | proposed (manifest v1 + blob store + fail-closed restore + fixtures implemented in M2-T06..T08; optimisation + T09 pilot + T10 harness + T11 profile-driven path fix; full 20k–50k matrix and acceptance pending) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |
@@ -68,5 +68,5 @@ Partially filled during M2-T06..T09; remaining rows after the full benchmark (M2
 | Manifest v1, content-addressed blobs, fail-closed restore | Implemented and tested (M2-T06..T08); restore writes staging files directly and swaps the directory atomically, keeping blob-on-read and post-write hash verification |
 | Restore writes use temp file + `os.replace` per blob; staging is private until swap | Per-file temp+replace inside staging was very slow on NTFS in T09 pilot; direct staging write keeps fail-closed behavior and removes overhead. Blob *store* writes still use temp+replace |
 | Incremental snapshot needs parent manifest id? | Present-blob check chosen: incremental warm snapshot hashes files and reuses existing blobs without rewriting; restore verifies integrity |
-| Packing if profiling shows it matters | Deferred to M2-T11 profile evidence; T09 pilot excludes packing and records why |
+| Packing if profiling shows it matters | M2-T11 profile on 20k container files: hashing 4.2%/9.4%; remaining cost per-file I/O + verify; pathlib/mkdir fix gave ~2x; packing excluded from M2 (revisit only on 50k metadata-dominated workload) |
 | Speedup vs copy/tar target depends on workload and is reported, not promised | T09 pilot (1,500 files, 30% dupes, 3 reps): cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms snapshot/restore are slower than `copy` 710/656 ms and `tar` 126/428 ms on this Windows host; `incremental_warm` snapshot 437 ms beats copy but not tar; all 3/3 restores per method byte-equivalent. Full 20k–50k matrix pending |

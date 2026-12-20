@@ -8,11 +8,12 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete and verified; M2 in progress** (M2-T01..T10: environment record, sandbox
+> Status: **M1 complete and verified; M2 in progress** (M2-T01..T11: environment record, sandbox
 > contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace
 > manifest v1, content-addressed blob store + fail-closed restore, restore fixture/property
-> suite, optimisation candidates + T09 pilot, benchmark generator/harness + full-matrix
-> commands). Full 20k–50k matrix/profile and M3–M6 are not started. Every number below is measured and links to the report
+> suite, optimisation candidates + pilot, benchmark generator/harness + full-matrix commands,
+> cProfile/py-spy profiling + profile-driven path optimisation). Full 20k–50k matrix run and
+> M3–M6 are not started. Every number below is measured and links to the report
 > that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
@@ -68,6 +69,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2 workspace blob store + restore | **21 new tests** (content addressing, atomic writes, concurrent put, byte-equivalent roundtrip, corrupt/missing blob fail-closed, unsafe manifest/destination rejection) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | M2 restore fixture/property suite | **23 cases** (20 passed, 3 skipped locally on Windows-only skips; duplicated content, empty files/dirs, Unicode/spaces/long names, 5 MiB file, seeded random trees, symlink escape, traversal/absolute entries, stale attempt guard, failure cleanup, concurrent snapshot/restore) | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
+| M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | Non-integration test suite | **206 collected** (201 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"` |
 | Snapshot/restore benchmark | Pilot measured (1,500 files, 30% dupes, 3 reps): cold dedup/restore slower than copy/tar; `incremental_warm` snapshot beats copy but not tar; no speedup claim yet — full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
@@ -218,7 +220,7 @@ src/agent_platform/
   workspace/    manifest v1, content-addressed blob store, snapshot + fail-closed restore
 migrations/     Alembic env + 0001_initial (runs, run_events)
 tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox)
-scripts/        smoke.py, gen_workspace.py, bench_workspace.py, run_bench_matrix.py
+scripts/        smoke.py, gen_workspace.py, bench_workspace.py, run_bench_matrix.py, profile_workspace.py
 docs/           designs, ADRs, milestones, working docs, threat model, runbook
 reports/        measured reports + evidence index (m1-verification, m2-environment, sandbox_security)
 Dockerfile      python:3.12-slim, non-root uid 10001
@@ -233,10 +235,11 @@ CONTRIBUTING.md
 - **M2 is in progress.** The sandbox runs containers with isolation controls and maps outcomes;
   the workspace has a deterministic manifest v1, content-addressed blob store and fail-closed
   restore, plus the restore fixture/property suite and optimisation candidates in a 1,500-file
-  pilot; harness + full-matrix commands are ready (M2-T10). Full 20k–50k matrix + profiling
-  (M2-T11..T12) and `RUNNER=sandbox` worker wiring (M2-T13) are not done. Pilot shows cold CAS
-  dedup/restore are slower than copy/tar on this Windows host, while incremental warm snapshot
-  beats copy but not tar; no speedup is claimed yet.
+  pilot; harness + full-matrix commands (M2-T10) and cProfile/py-spy profiling + profile-driven
+  ~2x path fix (M2-T11) are done. Full 20k–50k matrix run + final report (M2-T12) and
+  `RUNNER=sandbox` worker wiring (M2-T13) are not done. Pilot shows cold CAS dedup/restore are
+  slower than copy/tar on this Windows host, while incremental warm snapshot beats copy but not
+  tar; no final speedup is claimed yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

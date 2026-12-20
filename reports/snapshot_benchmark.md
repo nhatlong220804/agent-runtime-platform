@@ -4,7 +4,7 @@
 |---|---|
 | Report | `snapshot_benchmark` |
 | Milestone | M2 — snapshot/restore candidate comparison + benchmark |
-| Status | in progress — pilot comparison measured (M2-T09); generator/harness + full-matrix commands ready (M2-T10); full 20k–50k matrix run, profiling and final report pending (M2-T11..T12) |
+| Status | in progress — pilot comparison measured (M2-T09); generator/harness + full-matrix commands ready (M2-T10); cProfile + py-spy profiling and profile-driven optimisation done (M2-T11); full 20k–50k matrix run + final report pending (M2-T12) |
 | Date | 2026-12-17 |
 | Commit | M2-T09 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host (`SUBIN`), Python 3.12.10, 16 logical CPUs visible, NTFS NVMe; Docker Desktop environment record in `reports/m2-environment.md` (benchmark ran host-side, not inside a container) |
@@ -54,9 +54,10 @@
   this Windows/NTFS pilot; `incremental_warm` beats `copy` on snapshot (p50) but not `tar`, and
   restores are verification-heavy and slower than both baselines. These are the workloads where
   the current CAS approach is **not** faster.
-- Excluded at this stage: `packing` was not implemented before profiling; the decision is
-  deferred to M2-T11 profile evidence (ADR 002 / design 002 open question). It is recorded under
-  `failed_or_excluded` in the raw JSON.
+- Excluded at this stage: `packing` was not implemented; after M2-T11 profiling (hashing 4.2% /
+  9.4%, remaining cost per-file I/O + verification, pathlib/mkdir fixed for ~2x) the decision is
+  to keep it excluded and revisit only if the full 50k matrix shows per-file metadata dominating.
+  It is recorded under `failed_or_excluded` in the raw JSON.
 
 ## Benchmark commands (M2-T10)
 
@@ -93,6 +94,83 @@ x86_64, Python 3.12.16, 16 logical CPUs, overlayfs inside the Docker Desktop 4.1
 29.10.2 WSL2 VM (16 CPUs / 15.54 GiB RAM visible to the VM), `python:3.12-slim` image; full
 host/Docker details in `reports/m2-environment.md`.
 
+## 1a. Profiling and profile-driven change (M2-T11)
+
+Environment: Linux `python:3.12-slim` container inside Docker Desktop WSL2 (Python 3.12.16,
+overlayfs, 16 logical CPUs, see Benchmark commands above; container environment facts also in
+`reports/m2-environment.md`). Dataset: **20,000 files, 30% dupes, seed 42** (14,000 unique blobs,
+77,319,797 logical bytes / 53,628,459 unique bytes). Selected path: the shared snapshot/restore
+core (`snapshot_workspace`/`restore_workspace` with `jobs=1`: single-pass `ingest_file`,
+fail-closed verify/restore; parallel workers call the same functions). cProfile wraps only the
+target operation; dataset generation/preparation is outside the profiled region. py-spy 0.4.4
+samples the same operation after the change at 500 Hz with the dataset pre-generated outside the
+sampled process.
+
+```bash
+# cProfile (container)
+docker run --rm -v "$PWD:/repo" -e PYTHONPATH=/repo/src -w /repo python:3.12-slim sh -c \
+  "python /repo/scripts/profile_workspace.py --operation snapshot --files 20000 --dupes 0.3 \
+     --seed 42 --dataset-dir /tmp/prof-ds --store-dir /tmp/prof-work/store \
+     --dest /tmp/prof-work/restored --jobs 1 \
+     --cprofile-out /repo/reports/local/profile-20k-snapshot-after.prof && \
+   python /repo/scripts/profile_workspace.py --operation restore --source /tmp/prof-ds \
+     --store-dir /tmp/prof-work/store --dest /tmp/prof-work/restored --jobs 1 \
+     --cprofile-out /repo/reports/local/profile-20k-restore-after.prof"
+# py-spy (container, dataset generated before the sampled process)
+# pip install py-spy && py-spy record --rate 500 --format raw --output ... -- \
+#   python scripts/profile_workspace.py --operation snapshot|restore --source /tmp/prof-ds ...
+```
+
+Before the change (cProfile, 20,000 files):
+
+| Run | cProfile elapsed | Calls | Top cumulative functions | Top self-time functions | hashlib share |
+|---|---|---|---|---|---|
+| snapshot | **3.793 s** | 5,283,998 | `ingest_file` 90.8%, pathlib `__fspath__` 27.3%, `open` 21.9%, `drive` 20.4%, `stat` 16.1% | `_io.open` 10.3%, `posix.stat` 6.1%, `ingest_file` 5.4%, pathlib `_parse_path` 5.0%, pathlib `__init__` 4.0% | 2.2% |
+| restore | **3.423 s** | 5,665,571 | `_write_restored_file` 60.5%, `read_verified` 25.8%, pathlib `__fspath__` 23.8%, pathlib `open` 21.6%, `stat` 19.6% | `_io.open` 12.9%, `_io` `__exit__` 5.7%, pathlib `_parse_path` 5.4%, `posixpath.join` 4.6%, `posix.stat` 4.1% | 5.1% |
+
+What the profile pointed to: **path construction and repeated `mkdir` calls**, not hashing or
+packing. `ingest_file` called `tmp_dir.mkdir(parents=True, exist_ok=True)` for every file
+(20,000 calls) and `dest.parent.mkdir` for every new blob (14,000 calls); restore called
+`parent.mkdir` per file (20,000 calls) and constructed `Path` objects for every open/stat.
+
+What changed (M2-T11):
+
+- `BlobStore.ingest_file`: create the temp directory once, create each of the 256 blob shard
+  directories once (cached set), use a per-process temp-name counter and `os.path` strings for the
+  hot open/write/replace path; hash-on-stream and temp+`os.replace` semantics unchanged.
+- `BlobStore.verify` / `read_verified` / `has_blob`: use a cached string blob path and builtin
+  `open`/`os.path.isfile` instead of constructing `Path` objects per call; digest validation and
+  size/SHA-256 fail-closed errors unchanged.
+- `restore_workspace`: pre-create each unique parent directory once before writing files (20,000
+  `mkdir` calls down to a few hundred), and `_write_restored_file` uses string paths/builtin open
+  for blob read, staging write and post-write read-back hash verification.
+
+After the change (same container, same 20,000-file dataset, same cProfile setup):
+
+| Run | cProfile elapsed | Calls | Top cumulative functions | Top self-time functions | hashlib share |
+|---|---|---|---|---|---|
+| snapshot | **1.839 s** (2.06x faster) | 1,758,280 | `ingest_file` 82.8%, `_io.open` 15.5%, pathlib `__fspath__` 12.5%, `scan_tree` 10.1%, `visit` 10.1% | `_io.open` 15.5%, `ingest_file` 8.0%, `posix.stat` 7.6%, `_io` `__exit__` 7.2%, `posix.replace` 5.9%, `read` 4.4% | 4.2% |
+| restore | **1.687 s** (2.03x faster) | 1,954,468 | `_write_restored_file` 66.6%, `read_verified` 22.3%, `_io.open` 21.9%, `verify` 15.3%, `from_dict` 10.7% | `_io.open` 21.9%, `_io` `__exit__` 9.8%, `_io` `read` 6.9%, `posixpath.join` 6.7%, `_hashlib.openssl_sha256` 6.0%, `_write_restored_file` 5.4% | 9.4% |
+
+py-spy artifacts (post-change, raw collapsed stacks, local `reports/local/`):
+`profile-20k-snapshot-after.pyspy.raw` (**698 samples**) and
+`profile-20k-restore-after.pyspy.raw` (**720 samples**). Top leaf frames confirm the same picture:
+snapshot `BlobStore.ingest_file` inner read/write/open line frames (~31% top leaf), `isfile`/
+`os.replace`/`scan_tree`; restore `_write_restored_file` write/open/read-back frames (~24% top
+leaf), `read_verified`, `verify`, `isfile`, `makedirs`. cProfile artifacts:
+`reports/local/profile-20k-snapshot.prof.txt` / `profile-20k-restore.prof.txt` (before) and
+`profile-20k-snapshot-after.prof.txt` / `profile-20k-restore-after.prof.txt` (after), plus `.prof`
+files (all local/git-ignored).
+
+**Packing decision from profile evidence:** not implemented in M2. Hashing is only **4.2%**
+(snapshot) / **9.4%** (restore) of cumulative cProfile time; the remaining cost is required
+per-file open/stat/read/write/replace I/O plus manifest validation and post-write integrity
+verification. The profile's headline win was eliminating pathlib/repeated-mkdir overhead (≈2x),
+not inode packing; a packed-blob format would change the manifest/blob contract and add
+complexity without addressing the measured remaining hotspots. Keep packing as a documented
+excluded experiment; revisit only if the full 50k matrix shows per-file metadata dominating
+after this change.
+
 ## 2. Worse than expected
 
 - Cold content-addressed snapshot/restore is **much slower** than `copy`/`tar` at 1,500 files on
@@ -123,10 +201,10 @@ host/Docker details in `reports/m2-environment.md`.
   correctness guarantees; **do not claim a speedup yet**. The full M2-T10..T12 matrix must measure
   20k/50k × dupes 0/30/70 with >= 5 reps, record p50/p95, peak/CPU where practical, profile the
   selected path (cProfile + py-spy), and report workloads where it loses.
-- Retain the candidates measured here: `copy`, `tar`, `dedup_seq`, `dedup_parallel`,
-  `incremental_warm` (parallel jobs for warm hash/missing-copy and restore). Add a combined
-  selected candidate only if the full matrix/profile justifies it; decide `packing` from profile
-  evidence, not intuition.
+- Retain the candidates `copy`, `tar`, `dedup_seq`, `dedup_parallel`, `incremental_warm`;
+  keep the M2-T11 profile-driven path optimisation (cached dirs/string paths, unique
+  parent dirs once). `packing` stays excluded from M2 based on profile evidence; revisit
+  only on a 50k metadata-dominated workload with a new ADR/format change.
 - Use direct staging writes for restore (no per-file temp+replace) with blob read verification,
   written-file verification and atomic staging-directory swap; document this in design 002 Spec vs
   reality.
@@ -135,13 +213,12 @@ host/Docker details in `reports/m2-environment.md`.
 
 ## 4. Next
 
-1. M2-T11 — profile the selected path with cProfile and py-spy on the selected dataset; record
-   hot functions and share; decide packing based on that profile.
-2. M2-T12 — run the full 20k/50k × dupes 0/30/70% matrix with the documented commands (>=5 reps,
+1. M2-T12 — run the full 20k/50k × dupes 0/30/70% matrix with the documented commands (>=5 reps,
    warm-up, raw JSON retained; use `--verify first` only if disclosed and still verify each method
    at warm-up/first timed rep) and complete this report with baseline/candidate tables, p50/p95,
    bytes stored/read, cold/warm labels, losses, hardware line and raw paths.
-3. M2-T13 — wire `RUNNER=sandbox` into the worker/API lifecycle.
+2. M2-T13 — wire `RUNNER=sandbox` into the worker/API lifecycle with workspace restore/snapshot.
+3. M2-T14 — accept ADR 002/003, finish Spec vs reality and close the M2 gate.
 
 ## 5. Limitations
 
@@ -152,7 +229,8 @@ host/Docker details in `reports/m2-environment.md`.
 - Stored bytes for `incremental_warm` is "no new blob bytes" (existing store reused); exact store
   size is `dedup_*` stored bytes.
 - No peak RSS or CPU time is recorded in the pilot raw JSON yet; add to the full harness/report.
-- No packing candidate was run; no final speedup claim is made.
+- No packing candidate was run and packing is excluded based on the M2-T11 profile; no final
+  speedup claim is made until the full 20k–50k matrix is complete.
 
 ## 6. Gate checklist (from milestone doc)
 
@@ -160,7 +238,9 @@ host/Docker details in `reports/m2-environment.md`.
 - [ ] >= 20,000 files in the full benchmark; raw data retained — pending M2-T10/T12 (pilot 1,500 only)
 - [ ] copy and tar baselines compared fairly (same data, cache conditions, hardware) — pilot has
   same dataset/randomised order/warm cache label; full matrix pending
-- [ ] profiling points to optimised hot path; no intuition-only optimisation — pending M2-T11
+- [x] profiling points to optimised hot path; no intuition-only optimisation — M2-T11 cProfile +
+  py-spy on 20k files found pathlib/repeated-mkdir hotspots; fixed for ~2.06x snapshot /
+  ~2.03x restore; packing excluded from profile evidence
 - [ ] conclusion includes workloads where the selected approach is not better — pilot already
   reports losses (cold dedup slower than copy/tar); final conclusion pending
 - [x] manifest determinism / restore hash-equivalence verified before timing counts — generator
