@@ -21,6 +21,7 @@ from ..domain.errors import (
     InvalidRequest,
     InvalidTransition,
     RunNotFound,
+    TriggerKeyExists,
 )
 from ..domain.fingerprint import request_fingerprint
 from ..domain.models import (
@@ -38,6 +39,7 @@ from ..domain.models import (
     new_event,
     new_run,
     validate_create_request,
+    validate_trigger_identity,
 )
 from ..domain.retry import deadline_for
 from ..domain.status import RunStatus, is_terminal
@@ -66,6 +68,9 @@ class RunService:
         idempotency_key: str,
         timeout_seconds: int | None = None,
         max_attempts: int | None = None,
+        trigger_type: str = "api",
+        trigger_key: str | None = None,
+        schedule_id: str | None = None,
     ) -> CreateRunResult:
         timeout = (
             timeout_seconds
@@ -84,10 +89,35 @@ class RunService:
             idempotency_key=idempotency_key,
             max_input_bytes=self.settings.run_input_max_bytes,
         )
+        validate_trigger_identity(
+            trigger_type=trigger_type, trigger_key=trigger_key, schedule_id=schedule_id
+        )
 
+        if trigger_key is not None:
+            existing = self.repo.find_by_trigger_key(trigger_key)
+            if existing is not None:
+                return self._replay(
+                    existing,
+                    agent_name,
+                    agent_version,
+                    input,
+                    timeout,
+                    attempts,
+                    trigger_type=trigger_type,
+                    trigger_key=trigger_key,
+                )
         existing = self.repo.find_by_idempotency(agent_name, idempotency_key)
         if existing is not None:
-            return self._replay(existing, agent_name, agent_version, input, timeout, attempts)
+            return self._replay(
+                existing,
+                agent_name,
+                agent_version,
+                input,
+                timeout,
+                attempts,
+                trigger_type=trigger_type,
+                trigger_key=trigger_key,
+            )
 
         now = self.clock.now()
         run, events = new_run(
@@ -98,6 +128,9 @@ class RunService:
             max_attempts=attempts,
             idempotency_key=idempotency_key,
             now=now,
+            trigger_type=trigger_type,
+            trigger_key=trigger_key,
+            schedule_id=schedule_id,
         )
         try:
             created = self.repo.create_run(run, events)
@@ -107,7 +140,34 @@ class RunService:
             existing = self.repo.find_by_idempotency(agent_name, idempotency_key)
             if existing is None:
                 raise
-            return self._replay(existing, agent_name, agent_version, input, timeout, attempts)
+            return self._replay(
+                existing,
+                agent_name,
+                agent_version,
+                input,
+                timeout,
+                attempts,
+                trigger_type=trigger_type,
+                trigger_key=trigger_key,
+            )
+        except TriggerKeyExists:
+            existing = (
+                self.repo.find_by_trigger_key(trigger_key)
+                if trigger_key is not None
+                else None
+            )
+            if existing is None:
+                raise
+            return self._replay(
+                existing,
+                agent_name,
+                agent_version,
+                input,
+                timeout,
+                attempts,
+                trigger_type=trigger_type,
+                trigger_key=trigger_key,
+            )
 
     def _replay(
         self,
@@ -117,6 +177,9 @@ class RunService:
         input: dict[str, Any],
         timeout_seconds: int,
         max_attempts: int,
+        *,
+        trigger_type: str = "api",
+        trigger_key: str | None = None,
     ) -> CreateRunResult:
         fingerprint = request_fingerprint(
             agent_name=agent_name,
@@ -125,7 +188,11 @@ class RunService:
             timeout_seconds=timeout_seconds,
             max_attempts=max_attempts,
         )
-        if existing.request_hash != fingerprint:
+        if (
+            existing.request_hash != fingerprint
+            or existing.trigger_type != trigger_type
+            or (trigger_key is not None and existing.trigger_key != trigger_key)
+        ):
             raise IdempotencyConflict(
                 "Idempotency-Key was already used for a different request body"
             )

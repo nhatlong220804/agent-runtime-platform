@@ -68,6 +68,40 @@ def test_same_key_for_another_agent_is_a_new_run(env):
     assert second.run.id != first.run.id
 
 
+def test_trigger_key_create_replays_same_trigger_and_conflicts_on_mismatch(env):
+    svc = make_service(env)
+    first = svc.create_run(**BASE, trigger_type="webhook", trigger_key="delivery-0001")
+    assert first.created is True
+    assert first.run.trigger_type == "webhook"
+    assert first.run.trigger_key == "delivery-0001"
+
+    replay = svc.create_run(
+        **{**BASE, "idempotency_key": "key-other-0001"},
+        trigger_type="webhook",
+        trigger_key="delivery-0001",
+    )
+    assert replay.created is False and replay.run.id == first.run.id
+
+    with pytest.raises(IdempotencyConflict):
+        svc.create_run(
+            **{**BASE, "input": {"message": "different"}},
+            trigger_type="webhook",
+            trigger_key="delivery-0001",
+        )
+    with pytest.raises(IdempotencyConflict):
+        svc.create_run(**BASE, trigger_type="api", trigger_key="delivery-0001")
+
+
+def test_create_run_validates_trigger_identity(env):
+    svc = make_service(env)
+    with pytest.raises(InvalidRequest):
+        svc.create_run(**BASE, trigger_type="manual")
+    with pytest.raises(InvalidRequest):
+        svc.create_run(**BASE, trigger_type="webhook", trigger_key="")
+    with pytest.raises(InvalidRequest):
+        svc.create_run(**BASE, trigger_type="cron", trigger_key="k" * 129)
+
+
 def test_get_unknown_run_raises(env):
     svc = make_service(env)
     with pytest.raises(RunNotFound):

@@ -6,8 +6,9 @@ dependency is needed for a handful of values.
 
 from __future__ import annotations
 
+import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://agent:agent@localhost:5432/agent_platform"
 DEFAULT_REDIS_URL = "redis://localhost:6379/0"
@@ -35,6 +36,29 @@ def _bool(name: str, default: bool) -> bool:
     raise ValueError(f"{name} must be a boolean (got {raw!r})")
 
 
+def _webhook_secrets() -> dict[str, str]:
+    raw = os.environ.get("WEBHOOK_SECRETS")
+    if raw is None or raw.strip() == "":
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            "WEBHOOK_SECRETS must be a JSON object mapping source to secret"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("WEBHOOK_SECRETS must be a JSON object mapping source to secret")
+    for source, secret in parsed.items():
+        if (
+            not isinstance(source, str)
+            or not source
+            or not isinstance(secret, str)
+            or not secret
+        ):
+            raise ValueError("WEBHOOK_SECRETS keys and values must be non-empty strings")
+    return dict(parsed)
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = DEFAULT_DATABASE_URL
@@ -56,6 +80,7 @@ class Settings:
 
     scheduler_enabled: bool = False
     scheduler_tick_seconds: float = 1.0
+    webhook_secrets: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -75,4 +100,5 @@ class Settings:
             store_dir=os.environ.get("STORE_DIR") or "store",
             scheduler_enabled=_bool("SCHEDULER_ENABLED", False),
             scheduler_tick_seconds=_float("SCHEDULER_TICK_SECONDS", 1.0),
+            webhook_secrets=_webhook_secrets(),
         )

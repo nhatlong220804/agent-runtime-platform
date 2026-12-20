@@ -43,12 +43,14 @@ affected milestone.
 | `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
 | Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
 
-## M3 scheduler defaults
+## M3 trigger defaults
 
 | Setting | Default | Notes |
 |---|---:|---|
 | `SCHEDULER_ENABLED` | `false` | worker starts the scheduler thread; compose sets `true` |
 | `SCHEDULER_TICK_SECONDS` | `1` | scheduler tick interval; lock id is a code constant |
+| `WEBHOOK_SECRETS` | `{}` (empty) | JSON object mapping source -> HMAC secret; empty means every source returns 404 |
+| Webhook timestamp skew | ±300 s | fixed code constant (`WEBHOOK_TIMESTAMP_SKEW_SECONDS`) |
 
 ## Security
 

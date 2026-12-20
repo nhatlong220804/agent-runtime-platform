@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from agent_platform.config import Settings
 
 
@@ -18,3 +20,16 @@ def test_settings_scheduler_defaults_and_env_parsing(monkeypatch):
 
     monkeypatch.setenv("SCHEDULER_ENABLED", "0")
     assert Settings.from_env().scheduler_enabled is False
+
+
+def test_settings_webhook_secrets_env_parsing(monkeypatch):
+    monkeypatch.delenv("WEBHOOK_SECRETS", raising=False)
+    assert Settings.from_env().webhook_secrets == {}
+
+    monkeypatch.setenv("WEBHOOK_SECRETS", '{"github": "s1", "stripe": "s2"}')
+    assert Settings.from_env().webhook_secrets == {"github": "s1", "stripe": "s2"}
+
+    for raw in ("not-json", '["github"]', '{"github": ""}', '{"github": 123}'):
+        monkeypatch.setenv("WEBHOOK_SECRETS", raw)
+        with pytest.raises(ValueError):
+            Settings.from_env()

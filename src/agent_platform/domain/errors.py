@@ -47,6 +47,21 @@ class InvalidRequest(DomainError):
     http_status = 422
 
 
+class WebhookSourceNotFound(DomainError):
+    code = "webhook_source_not_found"
+    http_status = 404
+
+
+class WebhookSignatureInvalid(DomainError):
+    code = "webhook_signature_invalid"
+    http_status = 401
+
+
+class WebhookTimestampSkew(DomainError):
+    code = "webhook_timestamp_skew"
+    http_status = 401
+
+
 class IdempotencyKeyExists(Exception):
     """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
 

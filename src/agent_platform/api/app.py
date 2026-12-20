@@ -29,6 +29,7 @@ from .schemas import (
     to_event_out,
     to_run_out,
 )
+from .webhooks import build_webhook_router
 
 SQL_UNAVAILABLE = "database_unavailable"
 
@@ -164,6 +165,10 @@ def create_app(
     @app.post("/runs/{run_id}/cancel", response_model=RunOut)
     def cancel_run(run_id: str) -> RunOut:
         return to_run_out(service.cancel_run(_require_uuid(run_id)))
+
+    app.include_router(
+        build_webhook_router(service=service, queue=queue, clock=clock, settings=settings)
+    )
 
     # -- health ------------------------------------------------------------
 

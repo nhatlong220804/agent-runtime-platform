@@ -5,6 +5,27 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T04 signed webhook trigger with HMAC skew window and delivery-id dedupe (2026-12-20)
+
+- `api/webhooks.py`: `POST /webhooks/{source}` verifies
+  `X-Signature: sha256=<HMAC_SHA256(secret, timestamp + "." + raw_body)>` with
+  `hmac.compare_digest`, a ±300 s `X-Timestamp` window and source secrets from the
+  `WEBHOOK_SECRETS` JSON object; unknown source 404 before auth; bad signature/skew 401.
+  Body is the run-create JSON payload (signed invalid body 422). Trigger key is
+  `X-Delivery-Id` (1..128 chars) or `sha256("webhook|" + source + "|" + raw_body)`; identical
+  deliveries replay 200, conflicting body 409; created runs are `trigger_type="webhook"`.
+- `Settings.webhook_secrets` from `WEBHOOK_SECRETS`; `RunService.create_run` accepts
+  `trigger_type`/`trigger_key`/`schedule_id`, resolves replay/conflict by trigger key and
+  handles `TriggerKeyExists` races; `api/app.py` mounts the webhook router; `.env.example`
+  documents `WEBHOOK_SECRETS`.
+- Tests: unit (trigger key, HMAC, 300 s boundaries, constant-time compare, config parsing),
+  API contract (201/200/401/404/409/422/503 durable queue failure), real-PG duplicate + race
+  webhook tests. Local PG 16/Redis 7 + Docker sandbox: 48 integration passed; 265 non-integration
+  (260 passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 4/17, total 39/95), STATUS, M3 milestone/design status + design 003
+  webhook body/source contract, design_notes Vietnamese log + webhook pattern row, M3 session
+  log, README/ROADMAP, CONSTRAINTS trigger defaults.
+
 ### Added — M3-T03 DST-aware cron slots and skipped/missed-slot warnings (2026-12-20)
 
 - `scheduler/cron.py`: `next_cron_occurrence` evaluates `fold=0/1` with local round-trip

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T03 implemented — trigger identity migration, advisory-lock scheduler loop, DST/timezone cron slots + skipped/missed-slot warnings; 3/17 tasks) |
+| Status | in progress (M3-T01..T04 implemented — trigger identity migration, advisory-lock scheduler loop, DST/timezone cron slots + warnings, signed webhook trigger with delivery-id dedupe; 4/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
 | Measured results | not measured yet; target `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` |
@@ -109,8 +109,11 @@ POST /runs                              (M1 contract, unchanged; trigger_type in
 POST /webhooks/{source}
   Headers: X-Signature: sha256=<hex(HMAC_SHA256(secret, timestamp + "." + raw_body))>
            X-Timestamp: unix seconds (|now - ts| <= 300)
-  Body:    JSON object
-  Rules:   HMAC verified in constant time; unknown source → 404; bad signature → 401
+  Body:    JSON object with the same run-create fields as POST /runs (agent_name,
+           agent_version, input, timeout_seconds?, max_attempts?)
+  Rules:   HMAC verified in constant time; source secrets come from the WEBHOOK_SECRETS JSON
+           object (source -> secret); unknown source → 404; bad signature → 401;
+           missing/invalid/skewed timestamp → 401; signed body failing run validation → 422
            trigger_key defaults to sha256("webhook|" + source + "|" + raw_body) unless the
            source supplies a delivery id header (X-Delivery-Id) → dedupe on that
   Responses: 201 new | 200 replay of identical delivery | 409 idempotency_conflict

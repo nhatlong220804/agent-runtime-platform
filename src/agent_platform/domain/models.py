@@ -141,6 +141,21 @@ class RunEvent:
     created_at: datetime | None = None
 
 
+def validate_trigger_identity(
+    *, trigger_type: str, trigger_key: str | None, schedule_id: str | None
+) -> None:
+    if trigger_type not in TRIGGER_TYPES:
+        raise InvalidRequest(f"unknown trigger_type: {trigger_type}")
+    if trigger_key is not None and (
+        not isinstance(trigger_key, str) or not (1 <= len(trigger_key) <= TRIGGER_KEY_MAX)
+    ):
+        raise InvalidRequest(
+            f"trigger_key must be a string of 1..{TRIGGER_KEY_MAX} characters"
+        )
+    if schedule_id is not None and not isinstance(schedule_id, str):
+        raise InvalidRequest("schedule_id must be a string")
+
+
 def new_run(
     *,
     agent_name: str,
@@ -155,16 +170,9 @@ def new_run(
     schedule_id: str | None = None,
 ) -> tuple[Run, list[RunEvent]]:
     """Build a brand-new queued run and its two initial events (created, queued)."""
-    if trigger_type not in TRIGGER_TYPES:
-        raise InvalidRequest(f"unknown trigger_type: {trigger_type}")
-    if trigger_key is not None and (
-        not isinstance(trigger_key, str) or not (1 <= len(trigger_key) <= TRIGGER_KEY_MAX)
-    ):
-        raise InvalidRequest(
-            f"trigger_key must be a string of 1..{TRIGGER_KEY_MAX} characters"
-        )
-    if schedule_id is not None and not isinstance(schedule_id, str):
-        raise InvalidRequest("schedule_id must be a string")
+    validate_trigger_identity(
+        trigger_type=trigger_type, trigger_key=trigger_key, schedule_id=schedule_id
+    )
     run_id = str(uuid.uuid4())
     fingerprint = request_fingerprint(
         agent_name=agent_name,
