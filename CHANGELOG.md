@@ -5,6 +5,26 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T01 trigger identity migration and schedules table (2026-12-20)
+
+- Alembic `0002_m3_triggers`: `runs.trigger_key` varchar(128) null with unique partial index
+  `ux_runs_trigger_key` (`WHERE trigger_key IS NOT NULL`), `runs.schedule_id` uuid null FK to
+  `schedules`, and `schedules` table (agent name/version, cron expression, timezone, input,
+  timeout/max attempts, enabled, `next_run_at`, `last_slot_utc`, timestamps) with index on
+  `(enabled, next_run_at)`. `alembic downgrade 0001_initial` removes only M3 objects and keeps
+  M1 run history.
+- `ScheduleRow` ORM model; `Run` gains `trigger_key`/`schedule_id`; `new_run` accepts
+  `trigger_type` (`api`/`cron`/`webhook`/`chat` validated) and trigger identity; repositories
+  add `find_by_trigger_key` and map duplicate non-null trigger keys to `TriggerKeyExists`
+  (in-memory enforces the same partial-uniqueness rule); `RunOut` exposes both fields.
+- Tests: PostgreSQL migration upgrade/downgrade + schema/index/FK checks, partial unique index
+  (duplicates rejected, NULLs coexist), schedules roundtrip + run link, in-memory uniqueness,
+  domain trigger validation, API response fields. Local PG 16/Redis 7 containers + Docker
+  sandbox: 36 integration passed; 214 non-integration (209 passed, 5 skipped local), ruff clean;
+  `alembic.ini` adds `path_separator = os`.
+- Docs: TASK_BOARD (M3 1/17, total 36/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + stale tmpfs wording fix, M3 session log, README/ROADMAP status.
+
 ### Added — M2-T13/T14 sandbox runner wiring, workspace restore/snapshot and M2 gate close (2026-12-20)
 
 - `Settings.store_dir` from `STORE_DIR`; `Worker` selects `SandboxTaskRunner(DockerSandboxRunner)`

@@ -45,6 +45,8 @@ class RunOut(BaseModel):
     agent_name: str
     agent_version: str
     trigger_type: str
+    trigger_key: str | None = None
+    schedule_id: str | None = None
     input: dict[str, Any]
     status: str
     attempt: int
@@ -98,6 +100,8 @@ def to_run_out(run: Run) -> RunOut:
         agent_name=run.agent_name,
         agent_version=run.agent_version,
         trigger_type=run.trigger_type,
+        trigger_key=run.trigger_key,
+        schedule_id=run.schedule_id,
         input=run.input,
         status=str(run.status),
         attempt=run.attempt,

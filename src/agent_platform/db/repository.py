@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..domain.errors import IdempotencyKeyExists
+from ..domain.errors import IdempotencyKeyExists, TriggerKeyExists
 from ..domain.models import Run, RunEvent
 from ..domain.status import RunStatus
 from .models import RunEventRow, RunRow
@@ -49,6 +49,8 @@ def row_to_run(row: RunRow) -> Run:
         error_message=row.error_message,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        trigger_key=row.trigger_key,
+        schedule_id=row.schedule_id,
     )
 
 
@@ -73,6 +75,8 @@ RUN_FIELDS = (
     "agent_name",
     "agent_version",
     "trigger_type",
+    "trigger_key",
+    "schedule_id",
     "input",
     "request_hash",
     "idempotency_key",
@@ -138,6 +142,13 @@ class SqlRepository:
                 select(RunRow).where(
                     RunRow.agent_name == agent_name, RunRow.idempotency_key == idempotency_key
                 )
+            ).scalar_one_or_none()
+            return row_to_run(row) if row is not None else None
+
+    def find_by_trigger_key(self, trigger_key: str) -> Run | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(RunRow).where(RunRow.trigger_key == trigger_key)
             ).scalar_one_or_none()
             return row_to_run(row) if row is not None else None
 
@@ -221,7 +232,15 @@ class SqlRepository:
                 session.commit()
             except IntegrityError as exc:
                 session.rollback()
-                raise IdempotencyKeyExists(str(exc.orig)) from exc
+                orig = exc.orig
+                diag = getattr(orig, "diag", None)
+                constraint = getattr(diag, "constraint_name", None) or ""
+                detail = f"{constraint} {orig}"
+                if "ux_runs_trigger_key" in detail:
+                    raise TriggerKeyExists(str(orig)) from exc
+                if "uq_runs_agent_idempotency" in detail:
+                    raise IdempotencyKeyExists(str(orig)) from exc
+                raise
             session.refresh(row)
             return row_to_run(row)
 

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import uuid
+from datetime import UTC, datetime
+
 import pytest
 
 from agent_platform.domain.errors import InvalidRequest, InvalidTransition
 from agent_platform.domain.fingerprint import canonical_json, request_fingerprint
-from agent_platform.domain.models import validate_create_request
+from agent_platform.domain.models import TRIGGER_TYPES, new_run, validate_create_request
 from agent_platform.domain.retry import compute_backoff, deadline_for, is_past_deadline
 from agent_platform.domain.status import (
     ALLOWED_TRANSITIONS,
@@ -156,3 +159,54 @@ def test_fake_clock_sleep_advances_virtual_time():
     start = clock.now()
     clock.sleep(2.5)
     assert (clock.now() - start).total_seconds() == 2.5
+
+
+def _new_run(**overrides):
+    kwargs = dict(
+        agent_name="echo",
+        agent_version="0.1.0",
+        input={"message": "hi"},
+        timeout_seconds=30,
+        max_attempts=3,
+        idempotency_key="abcdefgh",
+        now=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    kwargs.update(overrides)
+    return new_run(**kwargs)
+
+
+def test_new_run_defaults_to_api_trigger_without_trigger_identity():
+    run, _ = _new_run()
+    assert run.trigger_type == "api"
+    assert run.trigger_key is None
+    assert run.schedule_id is None
+
+
+def test_new_run_accepts_trigger_type_and_identity_fields():
+    schedule_id = str(uuid.uuid4())
+    run, _ = _new_run(
+        trigger_type="cron",
+        trigger_key=f"cron|{schedule_id}|2026-01-01T00:00:00Z",
+        schedule_id=schedule_id,
+    )
+    assert run.trigger_type == "cron"
+    assert run.trigger_key == f"cron|{schedule_id}|2026-01-01T00:00:00Z"
+    assert run.schedule_id == schedule_id
+    assert TRIGGER_TYPES == frozenset({"api", "cron", "webhook", "chat"})
+    for trigger_type in TRIGGER_TYPES:
+        candidate, _ = _new_run(trigger_type=trigger_type)
+        assert candidate.trigger_type == trigger_type
+
+
+def test_new_run_rejects_unknown_trigger_type():
+    with pytest.raises(InvalidRequest):
+        _new_run(trigger_type="manual")
+
+
+def test_new_run_rejects_invalid_trigger_key():
+    for trigger_key in ("", "k" * 129):
+        with pytest.raises(InvalidRequest):
+            _new_run(trigger_key=trigger_key)
+    # 128 characters is the column bound and must be accepted
+    run, _ = _new_run(trigger_key="k" * 128)
+    assert len(run.trigger_key) == 128

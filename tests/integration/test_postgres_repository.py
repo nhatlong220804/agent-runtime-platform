@@ -17,9 +17,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from agent_platform.config import Settings
+from agent_platform.db.models import ScheduleRow
 from agent_platform.db.repository import SqlRepository
 from agent_platform.domain.clock import FakeClock
-from agent_platform.domain.errors import IdempotencyKeyExists, InvalidTransition
+from agent_platform.domain.errors import IdempotencyKeyExists, InvalidTransition, TriggerKeyExists
 from agent_platform.domain.models import new_run
 from agent_platform.domain.status import RunStatus
 from agent_platform.service.runs import RunService
@@ -262,3 +263,107 @@ def test_recover_stale_runs_on_postgres(repo):
     assert after.attempt == 1
     events, _ = repo.list_events(run.id)
     assert [e.type for e in events][-2:] == ["run.recovered", "run.retry_scheduled"]
+
+
+def create_with_trigger(repo, clock, *, trigger_key, trigger_type="cron", **over):
+    now = clock.now()
+    payload = dict(
+        agent_name="echo",
+        agent_version="0.1.0",
+        input={"message": "hi"},
+        timeout_seconds=30,
+        max_attempts=3,
+        idempotency_key=f"key-{uuid.uuid4().hex[:12]}",
+        now=now,
+        trigger_type=trigger_type,
+        trigger_key=trigger_key,
+    )
+    payload.update(over)
+    run, events = new_run(**payload)
+    return repo.create_run(run, events)
+
+
+def test_trigger_key_unique_partial_index_on_postgres(repo):
+    clock = FakeClock()
+    # M1-style api runs have no trigger_key and may coexist (partial unique index).
+    first_api = create(repo, clock, idempotency_key="key-null-1").run
+    second_api = create(repo, clock, idempotency_key="key-null-2").run
+    assert first_api.trigger_key is None and second_api.trigger_key is None
+    assert first_api.schedule_id is None and second_api.schedule_id is None
+
+    trigger_key = "cron|schedule-1|2026-01-01T00:00:00Z"
+    first = create_with_trigger(repo, clock, trigger_key=trigger_key)
+    assert first.trigger_type == "cron" and first.trigger_key == trigger_key
+    assert repo.find_by_trigger_key(trigger_key).id == first.id
+    assert repo.find_by_trigger_key("trigger-key-missing") is None
+
+    with pytest.raises(TriggerKeyExists):
+        create_with_trigger(repo, clock, trigger_key=trigger_key)
+
+    assert repo.find_by_trigger_key(trigger_key).id == first.id
+    runs, total = repo.list_runs(limit=100)
+    assert total == 3
+    events, event_total = repo.list_events(first.id)
+    assert event_total == 2  # rejected duplicate wrote no events
+
+    other = create_with_trigger(
+        repo, clock, trigger_key="cron|schedule-1|2026-01-01T00:05:00Z"
+    )
+    assert other.id != first.id
+    assert repo.find_by_trigger_key(other.trigger_key).id == other.id
+
+
+def test_schedules_table_roundtrip_and_run_link(engine, repo):
+    clock = FakeClock()
+    now = clock.now()
+    schedule_id = str(uuid.uuid4())
+    Session = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    try:
+        with Session() as session:
+            session.add(
+                ScheduleRow(
+                    id=schedule_id,
+                    agent_name="echo",
+                    agent_version="0.1.0",
+                    cron_expr="*/5 * * * *",
+                    timezone="UTC",
+                    input={"message": "hi"},
+                    timeout_seconds=30,
+                    max_attempts=3,
+                    enabled=True,
+                    next_run_at=now,
+                    last_slot_utc=None,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            session.commit()
+            row = session.get(ScheduleRow, schedule_id)
+            assert row is not None
+            assert row.cron_expr == "*/5 * * * *" and row.timezone == "UTC"
+            assert row.input == {"message": "hi"}
+            assert row.enabled is True and row.enabled is not None
+            assert row.last_slot_utc is None and row.next_run_at == now
+
+        trigger_key = f"cron|{schedule_id}|2026-01-01T00:05:00Z"
+        run, events = new_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "hi"},
+            timeout_seconds=30,
+            max_attempts=3,
+            idempotency_key=f"key-{uuid.uuid4().hex[:12]}",
+            now=now,
+            trigger_type="cron",
+            trigger_key=trigger_key,
+            schedule_id=schedule_id,
+        )
+        stored = repo.create_run(run, events)
+        fetched = repo.get_run(stored.id)
+        assert fetched.trigger_type == "cron"
+        assert fetched.trigger_key == trigger_key
+        assert fetched.schedule_id == schedule_id
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("TRUNCATE TABLE run_events, runs RESTART IDENTITY CASCADE"))
+            conn.execute(text("DELETE FROM schedules"))

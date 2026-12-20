@@ -8,13 +8,17 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete; M2 complete — gate passed (2026-12-20).** M2 delivers the sandbox
-> runner + isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace manifest v1,
-> content-addressed blob store + fail-closed restore, fixtures, optimisation candidates +
-> profile-driven path fix, full 20k–50k benchmark report, and `RUNNER=sandbox` worker/API wiring
-> with workspace restore before / snapshot after (manifest ref in the run output). M3–M6 are not
-> started. Every number below is measured and links to the report
-> that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
+> Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 in progress (M3-T01
+> complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
+> restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
+> report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
+> (manifest ref in the run output). M3-T01 adds the trigger identity migration
+> (`runs.trigger_key` partial unique index, `runs.schedule_id` FK, `schedules` table) verified
+> with upgrade/downgrade + unique-constraint tests on PostgreSQL 16. Scheduler loop,
+> triggers/events, fencing/reaper, observability, load/chaos reports and M4–M6 are not started.
+> Every number below is measured and links to the report that produced it; see
+> [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
 [Architecture](docs/architecture.md) ·
@@ -233,16 +237,15 @@ CONTRIBUTING.md
 
 ## Limitations and next steps
 
-- **M2 is in progress.** The sandbox runs containers with isolation controls and maps outcomes;
-  the workspace has a deterministic manifest v1, content-addressed blob store and fail-closed
-  restore, plus the restore fixture/property suite and optimisation candidates in a 1,500-file
-  pilot; harness + full-matrix commands (M2-T10) and cProfile/py-spy profiling + profile-driven
-  ~2x path fix (M2-T11), and the full 20k–50k benchmark matrix + report (M2-T12) are done.
-  Benchmark result: tar is the fastest baseline; incremental warm snapshot is ~31–35% faster
-  than copy but slower than tar; cold CAS/restore and parallel threads are slower; the >=40–60%
-  target is not met, so **no speedup is claimed**; CAS is kept for integrity/dedup/manifest.
-  M2 is complete; remaining roadmap work is M3–M6 (triggers/observability/recovery, MCP gateway,
-  version diff + console, delivery).
+- **M3 is in progress (M3-T01 complete).** M2 closed with the Docker sandbox, deterministic
+  workspace manifest v1, CAS store + fail-closed restore and `RUNNER=sandbox` wiring; the
+  benchmark report records tar as the fastest baseline, incremental warm snapshot ~31–35%
+  faster than copy but slower than tar, cold CAS/restore + parallel threads slower, and the
+  >=40–60% target not met, so **no speedup is claimed** (CAS kept for integrity/dedup/manifest).
+  M3-T01 adds the trigger identity migration (`runs.trigger_key` partial unique index,
+  `runs.schedule_id`, `schedules` table) with PostgreSQL upgrade/downgrade + unique-constraint
+  tests; scheduler loop, triggers/events, fencing/reaper, observability, load/chaos reports and
+  M4–M6 are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

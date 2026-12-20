@@ -3,7 +3,7 @@
 | Field | Giá trị |
 |---|---|
 | Trạng thái | living document — cập nhật liên tục khi có số đo, bài học hoặc thay đổi quyết định |
-| Cập nhật lần cuối | 2026-12-17 |
+| Cập nhật lần cuối | 2026-12-20 |
 | Phạm vi | Vì sao hệ thống được tổ chức như hiện tại, điểm nào chịu được áp lực production, phần nào còn planned, phần nào chưa được verified |
 | Liên quan | [architecture.md](architecture.md) · [design/001](design/001-runtime.md) · [design/002](design/002-sandbox-workspace.md) · [design/003](design/003-scheduler-observability-recovery.md) · [ADRs](adr/) · [bug_log.md](bug_log.md) |
 
@@ -56,8 +56,9 @@ immunity** đầy đủ vẫn cần attempt token + tests của M3.
 
 Mỗi attempt được cấp một Docker container **mới** thay vì tái sử dụng container sống lâu dài. Nhờ
 đó agent không thể thừa hưởng file, environment hay in-memory state từ attempt trước hoặc từ run
-khác: workspace là tmpfs `/work` mới, root filesystem là **read-only**, và container bị remove sau
-attempt. Kết hợp với uid `10001:10001`, `--cap-drop ALL`, `no-new-privileges`, `network none`,
+khác: workspace là bind mount thư mục staging riêng theo attempt dưới `STORE_DIR/tmp/ws-*` (chỉ host
+path được expose, cleanup sau snapshot; helper chown trước/sau trên Linux), root filesystem là
+**read-only**, và container bị remove sau attempt. Kết hợp với uid `10001:10001`, `--cap-drop ALL`, `no-new-privileges`, `network none`,
 pids/memory/CPU/wall limits và **không bao giờ** mount Docker socket, cách này giữ rủi ro
 **state leak** (rò rỉ trạng thái) và **cross-run contamination** (nhiễm chéo giữa các run) ở mức
 thấp. Trade-off là startup latency và overhead mỗi attempt — xem §2.1.
@@ -68,7 +69,8 @@ Một workload nói nhiều hoặc độc hại không được làm cạn memor
 Cả hai pipe được **drain** (đọc xả liên tục) bởi reader threads, trong khi chỉ `output_bytes` đầu
 tiên được persist; phần overflow được báo qua **truncation flags** trên output của run thay vì bị
 giấu đi. Wall-clock expiry dùng **SIGTERM → grace period → SIGKILL** cho workload bỏ qua tín hiệu;
-pids, memory, CPU và tmpfs workspace giới hạn phần còn lại của container.
+pids, memory, CPU và wall-clock giới hạn phần còn lại của container (workspace là thư mục host
+riêng theo attempt, không giới hạn bằng tmpfs size).
 
 Workspace state dùng **manifest schema** tất định với `schema_version` tường minh; version lạ,
 entry không sorted/duplicate, path không an toàn và symlink target escape đều **fail closed**.
@@ -101,7 +103,7 @@ Không có mục nào trong section này là claim rằng repo hiện tại đã
 | Concern | Hiện trạng | Cần tăng cường gì cho real deployment | Trigger / tài liệu liên quan |
 |---|---|---|---|
 | Cold start latency | một Docker container mới mỗi attempt; latency khởi tạo container mỗi run **chưa đo (not measured)** trong repo này (không quote số tới khi có report) | benchmark startup vs execution vs workspace restore; cân nhắc warm container pool hoặc microVM (ví dụ Firecracker) nếu short-run latency bị startup dominate; cân nhắc chi phí isolation/reset của warm pool | M2/M3 benchmarks; revisit trigger trong [adr/003](adr/003-sandbox-isolation.md) |
-| Docker isolation depth | default Docker container boundary với uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs `/work`, network none, limits; Docker daemon là trusted và chỉ worker nói chuyện với daemon | Docker chia sẻ host kernel. Với code hoàn toàn untrusted hoặc multi-tenant, chạy workload dưới hardened runtime như gVisor hoặc Kata Containers (hoặc microVM), thêm container-escape review và công bố threat model | [adr/003](adr/003-sandbox-isolation.md), [THREAT_MODEL.md](THREAT_MODEL.md) |
+| Docker isolation depth | default Docker container boundary với uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, per-attempt bind workspace `/work`, network none, limits; Docker daemon là trusted và chỉ worker nói chuyện với daemon | Docker chia sẻ host kernel. Với code hoàn toàn untrusted hoặc multi-tenant, chạy workload dưới hardened runtime như gVisor hoặc Kata Containers (hoặc microVM), thêm container-escape review và công bố threat model | [adr/003](adr/003-sandbox-isolation.md), [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Observability scope | bảng `run_events` + `/health/live`/`/health/ready`; chưa có OpenTelemetry, Prometheus hay structured logs | instrument **tất cả các tier**, không chỉ API: FastAPI control plane, worker, Redis/RQ queue, PostgreSQL, Docker sandbox và workspace store; propagate `traceparent` qua RQ job metadata và correlate spans/logs/metrics theo `run_id` + `attempt`; phân biệt queue wait, container start, restore, execution, kill, snapshot và completion; Prometheus labels phải low-cardinality; redact secrets và coi tool output là untrusted khi ghi log | M3 ([design/003](design/003-scheduler-observability-recovery.md), [adr/007](adr/007-observability-standard.md)); đường dashed observability trong [architecture.md](architecture.md) chỉ là sketch, không phải final instrumentation scope |
 
 ### 2.1 Cold start latency
@@ -176,6 +178,7 @@ nhất và chưa có claim nào về OTel/Prometheus/JSON-log.
 | 2026-12-20 | Ghi nhận profile M2-T11 (20.000 file, 30% dupes trong container Linux; cProfile + py-spy 0.4.4): hot path là pathlib + gọi `mkdir` lặp lại theo từng file (hashlib chỉ ~2,2%/5,1% cumulative), không phải hashing; đã cache tmp/shard/parent dirs và dùng string path trong `BlobStore.ingest_file`/verify/restore → cProfile snapshot 3,793→1,839 s (2,06x), restore 3,423→1,687 s (2,03x); hashing sau đó 4,2%/9,4%; packing **không adopt** trong M2 vì profile chỉ ra per-file I/O + verify/manifest validation chứ không phải inode metadata; chỉ xem lại nếu full 50k matrix cho thấy metadata chiếm ưu thế | Artifact local `reports/local/profile-20k-*.prof.txt`, `profile-20k-*-after.pyspy.raw`; báo cáo `reports/snapshot_benchmark.md` |
 | 2026-12-20 | Ghi nhận full benchmark M2-T12 (20k/50k × dupes 0/30/70%, 5 reps, container Linux overlayfs): `tar` nhanh nhất cả snapshot lẫn restore; `incremental_warm` snapshot nhanh hơn `copy` ~31–35% nhưng chậm hơn `tar` ~4–5x; cold `dedup_*`/restore và parallel threads (chậm 2–2,5x) thua copy/tar; dedup bytes = unique bytes (giảm 70,5% so với copy ở 70% dupes/50k); **không đạt target 40–60% và không claim speedup** — giữ CAS vì integrity/dedup/manifest deterministic, packing vẫn excluded | Raw JSON `reports/local/bench-matrix/`; báo cáo `reports/snapshot_benchmark.md` (complete); cadence `verify first` được ghi rõ trong raw JSON + report |
 | 2026-12-20 | Ghi nhận M2-T13/T14: `/work` chuyển từ tmpfs sang bind mount thư mục workspace riêng theo attempt (`STORE_DIR/tmp/ws-*`, chỉ host path được expose, cleanup sau snapshot; helper chown trước/sau trên Linux) để workspace sống sót sau container exit; `RUNNER=sandbox` nối vào Worker/API, manifest ref lưu ở `runs.output.workspace_out` (không cần migration); M1 integration suite chạy với `RUNNER=sandbox` trong CI; ADR 002/003 accepted; **M2 gate passed 14/14 tasks, 9/9 checks** | `src/agent_platform/sandbox/docker.py`, `worker/worker.py`, `api/schemas.py`, `tests/integration/test_sandbox_workspace.py`, `reports/sandbox_security.md`; 21 Docker integration + 209 non-integration tests local |
+| 2026-12-20 | Ghi nhận M3-T01: migration `0002_m3_triggers` thêm `runs.trigger_key` (unique partial index `WHERE trigger_key IS NOT NULL`), `runs.schedule_id` FK tới bảng `schedules` mới (design 003 §5.3), `ScheduleRow` + domain `Run.trigger_key/schedule_id` + `TRIGGER_TYPES`, repo `find_by_trigger_key`/`TriggerKeyExists`; kiểm chứng upgrade/downgrade sạch trên PostgreSQL 16 (giữ nguyên run M1), unique partial index và schedules roundtrip; đồng thời sửa mô tả cũ `tmpfs /work` ở §1.3/§2 sang per-attempt bind workspace theo M2-T13 | `migrations/versions/0002_m3_triggers.py`, `tests/integration/test_migration_m3.py`, `tests/integration/test_postgres_repository.py`; local 36 integration + 214 non-integration tests |
 
 ### Cách cập nhật file này
 

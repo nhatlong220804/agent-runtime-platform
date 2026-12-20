@@ -59,7 +59,7 @@ or a report line.
 
 | ID | Slice | Task | Depends | Status |
 |---|---|---|---|---|
-| M3-T01 | S1 Triggers | Migration: trigger columns, trigger_key unique, schedules | M2 gate | todo |
+| M3-T01 | S1 Triggers | Migration: trigger columns, trigger_key unique, schedules | M2 gate | done |
 | M3-T02 | S1 Triggers | Scheduler loop: advisory lock + due select + slot key | T01 | todo |
 | M3-T03 | S1 Triggers | Cron eval in tz + DST + missed-slot warn | T02 | todo |
 | M3-T04 | S1 Triggers | Webhook: HMAC, timestamp skew, delivery id dedupe | T01 | todo |
@@ -141,8 +141,8 @@ or a report line.
 |---|---|---|
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
-| M3 | 17 | 0 |
+| M3 | 17 | 1 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **35** |
+| **Total** | **95** | **36** |

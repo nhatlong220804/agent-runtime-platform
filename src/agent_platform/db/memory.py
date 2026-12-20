@@ -14,7 +14,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from ..domain.errors import IdempotencyKeyExists
+from ..domain.errors import IdempotencyKeyExists, TriggerKeyExists
 from ..domain.models import Run, RunEvent
 from ..domain.status import RunStatus
 
@@ -42,6 +42,13 @@ class InMemoryRepository:
         with self._lock:
             for run in self._runs.values():
                 if run.agent_name == agent_name and run.idempotency_key == idempotency_key:
+                    return _clone_run(run)
+        return None
+
+    def find_by_trigger_key(self, trigger_key: str) -> Run | None:
+        with self._lock:
+            for run in self._runs.values():
+                if run.trigger_key == trigger_key:
                     return _clone_run(run)
         return None
 
@@ -93,6 +100,8 @@ class InMemoryRepository:
                     and existing.idempotency_key == run.idempotency_key
                 ):
                     raise IdempotencyKeyExists("duplicate (agent_name, idempotency_key)")
+                if run.trigger_key is not None and existing.trigger_key == run.trigger_key:
+                    raise TriggerKeyExists("duplicate trigger_key")
             stored = _clone_run(run)
             self._runs[stored.id] = stored
             self._events[stored.id] = [

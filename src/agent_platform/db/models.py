@@ -14,6 +14,8 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -32,6 +34,12 @@ class RunRow(Base):
     agent_name: Mapped[str] = mapped_column(String(100), nullable=False)
     agent_version: Mapped[str] = mapped_column(String(64), nullable=False)
     trigger_type: Mapped[str] = mapped_column(String(16), nullable=False, default="api")
+    trigger_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    schedule_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("schedules.id", name="fk_runs_schedule_id_schedules"),
+        nullable=True,
+    )
     input: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -54,9 +62,37 @@ class RunRow(Base):
 
     __table_args__ = (
         UniqueConstraint("agent_name", "idempotency_key", name="uq_runs_agent_idempotency"),
+        Index(
+            "ux_runs_trigger_key",
+            "trigger_key",
+            unique=True,
+            postgresql_where=text("trigger_key IS NOT NULL"),
+        ),
         Index("ix_runs_created_at_id", "created_at", "id"),
         Index("ix_runs_status", "status"),
         Index("ix_runs_agent_created", "agent_name", "created_at", "id"),
+    )
+
+
+class ScheduleRow(Base):
+    __tablename__ = "schedules"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    agent_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    agent_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    cron_expr: Mapped[str] = mapped_column(String(64), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    input: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_slot_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        Index("ix_schedules_enabled_next_run_at", "enabled", "next_run_at"),
     )
 
 

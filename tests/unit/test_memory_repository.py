@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from agent_platform.domain.errors import IdempotencyKeyExists
+from agent_platform.domain.errors import IdempotencyKeyExists, TriggerKeyExists
 from agent_platform.domain.models import new_event, new_run
 from agent_platform.domain.status import RunStatus
 
@@ -234,3 +234,42 @@ def test_ping(repo):
     assert repo.ping() is True
     repo.healthy = False
     assert repo.ping() is False
+
+
+def test_trigger_key_is_unique_among_non_null_values(repo):
+    from datetime import UTC, datetime
+
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def make(*, key, trigger_key=None, trigger_type="api"):
+        run, events = new_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "hi"},
+            timeout_seconds=30,
+            max_attempts=3,
+            idempotency_key=key,
+            now=t0,
+            trigger_type=trigger_type,
+            trigger_key=trigger_key,
+        )
+        return run, events
+
+    first, first_events = make(key="key-0001", trigger_key="cron|s|slot-1", trigger_type="cron")
+    stored = repo.create_run(first, first_events)
+    assert stored.trigger_key == "cron|s|slot-1"
+    assert repo.find_by_trigger_key("cron|s|slot-1").id == stored.id
+    assert repo.find_by_trigger_key("missing-trigger-key") is None
+
+    # NULL trigger keys are not deduplicated (partial unique index semantics on PostgreSQL).
+    for key in ("key-0002", "key-0003"):
+        run, events = make(key=key)
+        repo.create_run(run, events)
+
+    duplicate, duplicate_events = make(
+        key="key-0004", trigger_key="cron|s|slot-1", trigger_type="cron"
+    )
+    with pytest.raises(TriggerKeyExists):
+        repo.create_run(duplicate, duplicate_events)
+    _, total = repo.list_runs(limit=100)
+    assert total == 3

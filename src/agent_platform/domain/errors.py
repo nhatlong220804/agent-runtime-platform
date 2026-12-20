@@ -51,5 +51,9 @@ class IdempotencyKeyExists(Exception):
     """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
 
 
+class TriggerKeyExists(Exception):
+    """Internal: raised by a repository when a non-null trigger_key already exists."""
+
+
 class RepositoryUnavailable(Exception):
     """Internal: raised when the database cannot be reached."""

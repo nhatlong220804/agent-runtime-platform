@@ -17,6 +17,8 @@ AGENT_VERSION_MIN, AGENT_VERSION_MAX = 1, 64
 IDEMPOTENCY_KEY_MIN, IDEMPOTENCY_KEY_MAX = 8, 128
 TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX = 1, 3600
 MAX_ATTEMPTS_MIN, MAX_ATTEMPTS_MAX = 1, 10
+TRIGGER_KEY_MAX = 128
+TRIGGER_TYPES = frozenset({"api", "cron", "webhook", "chat"})
 ERROR_MESSAGE_MAX = 500
 EVENT_MESSAGE_MAX = 500
 
@@ -103,6 +105,8 @@ class Run:
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    trigger_key: str | None = None
+    schedule_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,8 +133,21 @@ def new_run(
     max_attempts: int,
     idempotency_key: str,
     now: datetime,
+    trigger_type: str = "api",
+    trigger_key: str | None = None,
+    schedule_id: str | None = None,
 ) -> tuple[Run, list[RunEvent]]:
     """Build a brand-new queued run and its two initial events (created, queued)."""
+    if trigger_type not in TRIGGER_TYPES:
+        raise InvalidRequest(f"unknown trigger_type: {trigger_type}")
+    if trigger_key is not None and (
+        not isinstance(trigger_key, str) or not (1 <= len(trigger_key) <= TRIGGER_KEY_MAX)
+    ):
+        raise InvalidRequest(
+            f"trigger_key must be a string of 1..{TRIGGER_KEY_MAX} characters"
+        )
+    if schedule_id is not None and not isinstance(schedule_id, str):
+        raise InvalidRequest("schedule_id must be a string")
     run_id = str(uuid.uuid4())
     fingerprint = request_fingerprint(
         agent_name=agent_name,
@@ -143,7 +160,7 @@ def new_run(
         id=run_id,
         agent_name=agent_name,
         agent_version=agent_version,
-        trigger_type="api",
+        trigger_type=trigger_type,
         input=input,
         request_hash=fingerprint,
         idempotency_key=idempotency_key,
@@ -163,6 +180,8 @@ def new_run(
         error_message=None,
         created_at=now,
         updated_at=now,
+        trigger_key=trigger_key,
+        schedule_id=schedule_id,
     )
     events = [
         new_event(

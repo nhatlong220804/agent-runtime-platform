@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | not started; depends on M1/M2 |
+| Status | in progress — M3-T01 complete (1/17 tasks); trigger identity migration + `schedules` table verified on PostgreSQL 16 |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

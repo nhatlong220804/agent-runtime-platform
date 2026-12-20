@@ -26,7 +26,7 @@ with evidence. The live board is [`docs/STATUS.md`](docs/STATUS.md) and the task
 |---|---|---|---|
 | [M1 — Durable run foundation](docs/milestones/M1-foundation.md) | Idempotent run API → PostgreSQL → Redis/RQ → worker lifecycle | 80 unit/API + 12 integration tests, compose smoke, [`m1-verification.md`](reports/m1-verification.md) | **complete** |
 | [M2 - Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution and a fast, correct content-addressed workspace store | 21 Docker integration tests (isolation, mapping, output, signals, workspace restore/snapshot), manifest/blob store/restore/fixtures, profile-driven path fix, full 20k–50k matrix + complete [`snapshot_benchmark.md`](reports/snapshot_benchmark.md) (tar fastest; incremental warm snapshot 31–35% faster than copy but slower than tar; target not met, no speedup claim), M1 integration under `RUNNER=sandbox` in CI | **complete — gate passed** (14/14 tasks, 9/9 gates, 2026-12-20) |
-| [M3 — Triggers, observability, recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics/logs, attempt-token fencing and crash recovery | load, chaos and event-query reports | not started |
+| [M3 — Triggers, observability, recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics/logs, attempt-token fencing and crash recovery | M3-T01 trigger identity migration + schedules table verified on PG 16 (upgrade/downgrade, partial unique index); load, chaos and event-query reports pending | **in progress** (1/17 tasks) |
 | [M4 — MCP gateway, policy, budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed tool calls with deny-by-default policy, one-time approvals and token/cost budgets | adversarial matrix, audit sample, cost report | not started |
 | [M5 — Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired comparison of two agent versions and a read-only React/TypeScript console | golden-set diff and Playwright report | not started |
 | [M6 — Delivery and operations](docs/milestones/M6-production-delivery.md) | Reproducible deployment, SLO, runbook, rollback drill and release evidence | clean-start, final verification and release review reports | not started |
@@ -38,8 +38,9 @@ content-addressed blob store + fail-closed restore, fixtures, profiling + full 2
 and `RUNNER=sandbox` worker/API wiring with workspace restore/snapshot (manifest ref in run
 output). ADR 002/003 accepted; M2 gate passed 14/14 tasks, 9/9 checks.
 
-Next: M3-T01/T02 triggers migration + scheduler loop, then recovery fencing, observability and
-load/chaos reports.
+M3-T01 is done: trigger identity columns (`trigger_key` partial unique index, `schedule_id` FK)
+and `schedules` table. Next: M3-T02 scheduler loop (advisory lock + due-select + slot trigger
+key), then triggers/events, recovery fencing, observability and load/chaos reports.
 
 ## Non-goals
 

@@ -1,19 +1,19 @@
 # Project Status
 
 > Single source of truth for progress. Updated at the end of every session. Status changes only
-> with evidence. Last updated: **2026-12-20** (**M2 complete — gate passed** 14/14 tasks, 9/9 gates; sandbox runner + workspace integration wired).
+> with evidence. Last updated: **2026-12-20** (M3 in progress — **M3-T01 complete**: trigger identity migration, partial unique `trigger_key`, `schedules` table; 1/17 tasks).
 
 ## Snapshot
 
 | Item | Value |
 |---|---|
-| Phase | M1 **complete**; **M2 complete** (gate passed); next is M3 |
+| Phase | M1 **complete**; **M2 complete**; **M3 in progress** (M3-T01 done, next M3-T02) |
 | Repository | Public GitHub repo `nhatlong220804/agent-runtime-platform`, branch `main`, CI green |
-| Code written | M1 run foundation + M2 `sandbox/` contract, `DockerSandboxRunner` (isolation controls, bounded stdout/stderr capture to `STORE_DIR`, SIGTERM→grace→SIGKILL timeout, OOM/image facts), `SandboxTaskRunner` worker adapter, `workspace/manifest.py` (schema v1), `workspace/blobs.py` (content-addressed blob store + stale-attempt guard) and `workspace/snapshot.py` (snapshot + fail-closed restore with single-pass ingest, parallel jobs, incremental/warm snapshot, direct staging restore writes + final-swap retry), plus `scripts/gen_workspace.py`, `scripts/bench_workspace.py`, `scripts/run_bench_matrix.py`, `scripts/profile_workspace.py`; workspace restore/snapshot via per-attempt bind mount, `RUNNER=sandbox` worker/API wiring, `runs.output.workspace_out` manifest ref; full 20k/50k matrix raw JSON in `reports/local/bench-matrix/` |
-| Tests | 206 non-integration tests (201 passed, 5 skipped locally - Windows symlink/POSIX-mode skips; CI Linux runs them), 17 Docker sandbox integration tests (local; CI), 12 PostgreSQL/Redis integration tests (CI), compose smoke (CI + local) |
+| Code written | M1 run foundation + M2 `sandbox/` contract, `DockerSandboxRunner` (isolation controls, bounded stdout/stderr capture to `STORE_DIR`, SIGTERM→grace→SIGKILL timeout, OOM/image facts), `SandboxTaskRunner` worker adapter, `workspace/manifest.py` (schema v1), `workspace/blobs.py` (content-addressed blob store + stale-attempt guard) and `workspace/snapshot.py` (snapshot + fail-closed restore with single-pass ingest, parallel jobs, incremental/warm snapshot, direct staging restore writes + final-swap retry), plus `scripts/gen_workspace.py`, `scripts/bench_workspace.py`, `scripts/run_bench_matrix.py`, `scripts/profile_workspace.py`; workspace restore/snapshot via per-attempt bind mount, `RUNNER=sandbox` worker/API wiring, `runs.output.workspace_out` manifest ref; full 20k/50k matrix raw JSON in `reports/local/bench-matrix/`; M3-T01 `migrations/versions/0002_m3_triggers.py` (`runs.trigger_key` partial unique index, `runs.schedule_id` FK, `schedules` table), `ScheduleRow`, domain/repo trigger identity support (`TRIGGER_TYPES`, `find_by_trigger_key`, `TriggerKeyExists`), API `RunOut` trigger fields |
+| Tests | 214 non-integration tests (209 passed, 5 skipped locally - Windows symlink/POSIX-mode skips; CI Linux runs them); 36 integration tests (local: 10 PostgreSQL repo incl. trigger unique + schedules, 1 M3 migration upgrade/downgrade, 4 Redis/RQ, 21 Docker sandbox; CI); `RUNNER=sandbox` PG/Redis step 14 passed; compose smoke (CI + local) |
 | Reports complete | 4 of 15 planned (`reports/m1-verification.md`, `reports/m2-environment.md`, `reports/snapshot_benchmark.md`, `reports/sandbox_security.md`) |
 | Milestone gates passed | 2 of 6 (M1, M2) |
-| Next action | M3-T01: migration for trigger columns/`trigger_key`/schedules (M3 starts after M2 gate) |
+| Next action | M3-T02: scheduler loop with `pg_try_advisory_lock`, due-select `FOR UPDATE SKIP LOCKED`, slot → deterministic `trigger_key` |
 
 ## Milestones
 
@@ -21,7 +21,7 @@
 |---|---|---|---|---|---|
 | M1 Foundation | implemented and verified | 21 / 21 | 8 / 8 passed | complete — `reports/m1-verification.md` | CI run 50032044745: `lint-test`, `integration`, `compose-smoke` all green |
 | M2 Sandbox + workspace | implemented and verified | 14 / 14 | 9 / 9 passed | complete — `reports/m2-environment.md`, `sandbox_security.md`, `snapshot_benchmark.md` | CI green after sandbox-runner integration; 21 Docker integration + 209 non-integration tests local; benchmark: tar fastest, incremental snapshot 31–35% faster than copy but slower than tar, target not met (honest) |
-| M3 Triggers + observability + recovery | draft (design complete) | 0 / 17 | 0 / 8 | not started | blocked by M2 |
+| M3 Triggers + observability + recovery | in progress | 1 / 17 | 0 / 8 | M3-T01 complete — trigger identity migration (`runs.trigger_key` partial unique index, `runs.schedule_id` FK, `schedules` table), PG upgrade/downgrade + unique constraint + schedules roundtrip tests | local 36 integration (temporary PG 16/Redis 7 containers + Docker sandbox) + 214 non-integration tests |
 | M4 MCP gateway + policy + budgets | draft (design complete) | 0 / 17 | 0 / 7 | not started | blocked by M3 |
 | M5 Version diff + console | draft (design complete) | 0 / 13 | 0 / 8 | not started | blocked by M4 |
 | M6 Delivery + operations | draft (design complete) | 0 / 13 | 0 / 10 | not started | blocked by M5 |
@@ -30,19 +30,19 @@
 
 | Field | Value |
 |---|---|
-| Task | M2 complete; next is M3-T01 |
-| Blocked by | none for M3 start |
-| Decisions open | none blocking M3 start; ADR 002/003 accepted in M2, ADRs 004-010 remain proposed for M3-M6 |
+| Task | M3-T01 complete; next is M3-T02 |
+| Blocked by | none for M3 |
+| Decisions open | none blocking M3-T02; ADR 002/003 accepted, ADRs 004-010 remain proposed (004/005/007 accepted at M3 close) |
 | Environment | Windows 11 Pro, Python 3.12.10, Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2, cgroup v2, overlayfs), 16 vCPU / 15.54 GiB Docker VM on i5-13400F / 31.8 GiB host, NTFS NVMe; GitHub Actions `ubuntu-latest` for CI |
 
 ## Next three actions
 
-1. M3-T01/T02 — migration for trigger columns/`trigger_key`/schedules; scheduler loop with advisory
-   lock + deterministic slot key.
-2. M3-T03..T06 — cron evaluation with timezone/DST, signed webhook delivery dedupe, schedule CRUD,
-   cursor/SSE event stream.
-3. M3-T07..T10 — lease columns/attempt-token claim, reaper, zombie-writer rejection, OTel traces
-   with `traceparent` through RQ metadata.
+1. M3-T02 — scheduler loop with `pg_try_advisory_lock`, due-select `FOR UPDATE SKIP LOCKED`,
+   deterministic slot `trigger_key`; two scheduler instances → one run per slot.
+2. M3-T03..T06 — cron evaluation in IANA timezone with DST/missed-slot warning; signed webhook
+   delivery dedupe; `/schedules` CRUD + `trigger_type=chat`; cursor pagination + SSE replay.
+3. M3-T07..T12 — lease columns/attempt-token claim, reaper, zombie-writer rejection, OTel traces
+   with `traceparent` through RQ metadata, Prometheus metrics, JSON logs.
 
 ## Evidence counters (proof inventory)
 
@@ -55,6 +55,7 @@
 | Snapshot speedup + profile | `reports/snapshot_benchmark.md` | complete (full 20k–50k matrix + cProfile/py-spy; speedup target not met, losses documented) |
 | M1 integration under sandbox runner | CI `RUNNER=sandbox` step (`test_postgres_repository.py`, `test_redis_rq.py`) | complete in M2-T13 (CI run at push) |
 | Sandbox security | `reports/sandbox_security.md` | complete |
+| M3 schema (trigger identity + schedules) | `tests/integration/test_migration_m3.py`, `tests/integration/test_postgres_repository.py` | complete (M3-T01: upgrade/downgrade clean on PG 16, partial unique index, schedules roundtrip) |
 | Load + recovery | `reports/load_test.md`, `reports/chaos.md` | not started |
 | Event query | `reports/event_query.md` | not started |
 | Policy + approval safety | `reports/policy_adversarial.md` | not started |
@@ -87,3 +88,4 @@
 | 2026-12-20 | M2-T11 implemented: `scripts/profile_workspace.py`; cProfile + py-spy 0.4.4 on 20k files/30% dupes in Linux container found pathlib/repeated-mkdir hotspots (snapshot 3.79s, restore 3.42s; hashing 2.2%/5.1%); cached tmp/shard/parent dirs + string paths in `BlobStore` hot path and restore → cProfile snapshot 1.84s (2.06x), restore 1.69s (2.03x); hashing 4.2%/9.4%; py-spy 698/720 samples. Packing excluded based on profile evidence. 206 tests unchanged (201 passed, 5 skipped local). | `src/agent_platform/workspace/blobs.py`, `snapshot.py`, `scripts/profile_workspace.py`, `reports/snapshot_benchmark.md` | M2-T12 |
 | 2026-12-20 | M2-T12 implemented: full matrix 20k/50k × dupes 0/30/70% (jobs=2, verify first, 5 reps + warm-up, Linux container overlayfs) with raw JSON in `reports/local/bench-matrix/`. Results: tar fastest baseline; incremental_warm snapshot ~31–35% faster than copy but slower than tar; cold CAS snapshot/restore and parallel (2.0–2.5x slower) lose; dedup stored bytes = unique bytes (70.5% less than copy at 70% dupes/50k); ≥40–60% target not met; no speedup claim. `reports/snapshot_benchmark.md` complete; chunked parallel workers + harness dataset metadata enrichment; tests 206 (201 passed, 5 skipped local). | `reports/snapshot_benchmark.md`, `reports/local/bench-matrix/` | M2-T13 |
 | 2026-12-20 | M2-T13/T14 complete: `RUNNER=sandbox` wired into Worker (`Settings.runner/store_dir`), sandbox API input schema, `SandboxTaskRunner.workspace_in`, per-attempt bind-mount `/work` workspace with restore before + snapshot after (manifest ref in `runs.output.workspace_out`), Linux ownership helper; 3 new workspace integration + 2 API + 1 unit test; 21 Docker integration tests + 209 non-integration (204 passed, 5 skipped local); ADR 002/003 accepted, reports/milestone checks complete, M2 gate passed 14/14, 9/9. | `src/agent_platform/sandbox/docker.py`, `worker/worker.py`, `api/schemas.py`, `tests/integration/test_sandbox_workspace.py`, `reports/sandbox_security.md` | M3-T01 |
+| 2026-12-20 | M3-T01 implemented: Alembic `0002_m3_triggers` adds `runs.trigger_key` (unique partial index `WHERE trigger_key IS NOT NULL`), `runs.schedule_id` FK -> `schedules`, `schedules` table (design 003 §5.3); `ScheduleRow` ORM; domain `Run` trigger fields + `TRIGGER_TYPES` validation; repos `find_by_trigger_key` + `TriggerKeyExists` (in-memory partial uniqueness); API `RunOut` exposes `trigger_key`/`schedule_id`. Local PG 16-alpine/Redis 7-alpine containers + Docker sandbox: 36 integration passed (migration upgrade/downgrade clean preserving M1 rows, unique index, schedules roundtrip + run FK, `RUNNER=sandbox` step 14); 214 non-integration (209 passed, 5 skipped local); ruff clean. | `migrations/versions/0002_m3_triggers.py`, `tests/integration/test_migration_m3.py`, `tests/integration/test_postgres_repository.py`, `alembic.ini` | M3-T02 |

@@ -19,6 +19,8 @@ def test_create_run_returns_201_queued_and_enqueues_once(env):
     body = resp.json()
     assert body["status"] == "queued"
     assert body["agent_name"] == "echo"
+    assert body["trigger_type"] == "api"
+    assert body["trigger_key"] is None and body["schedule_id"] is None
     assert body["attempt"] == 0 and body["max_attempts"] == 3
     assert body["request_hash" if False else "id"]
     assert env.queue.enqueued == [(body["id"], 0.0)]
