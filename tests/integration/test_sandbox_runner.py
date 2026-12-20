@@ -28,10 +28,18 @@ pytestmark = pytest.mark.integration
 
 IMAGE = "python:3.12-slim"
 MISSING_IMAGE = "agent-platform-missing-image:0000"
-# Write to the container's /dev/shm tmpfs (default 64 MiB) under a 32 MiB cgroup limit so the
-# page charge fails and the kernel OOM-kills dd (exit 137, OOMKilled=true). A Python allocation
-# loop can raise MemoryError (exit 1) on some kernels instead of being OOM-killed.
-OOM_COMMAND = ["dd", "if=/dev/zero", "of=/dev/shm/blob", "bs=1M", "count=256"]
+# Touch one byte per 4 KiB page of a 256 MiB anonymous mapping under a 32 MiB cgroup limit: the
+# kernel OOM-kills the process on page fault (exit 137, OOMKilled=true). This avoids the Python
+# allocation MemoryError (exit 1) and /dev/shm tmpfs ENOSPC (exit 1) failure modes seen with a
+# Python bytearray loop and `dd` to /dev/shm on some hosts.
+OOM_COMMAND = [
+    "python",
+    "-c",
+    "import mmap\n"
+    "m = mmap.mmap(-1, 256 * 1024 * 1024)\n"
+    "for i in range(0, 256 * 1024 * 1024, 4096):\n"
+    "    m[i] = 1",
+]
 
 
 @pytest.fixture(scope="session")
