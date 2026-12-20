@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (all M2 format/store/restore/profiling implemented; full 20k–50k matrix measured — speedup target not met, CAS retained for integrity/dedup; acceptance pending M2-T14) |
+| Status | accepted (M2-T14) — format/store/restore/profiling/matrix implemented; speedup target not met, CAS retained for integrity/dedup/deterministic manifests |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |

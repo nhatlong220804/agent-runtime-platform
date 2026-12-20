@@ -48,7 +48,19 @@ class Worker:
         self.repo = repository
         self.clock = clock
         self.settings = settings or Settings()
-        self.runner = runner or EchoRunner()
+        if runner is not None:
+            self.runner = runner
+        elif self.settings.runner == "sandbox":
+            from ..sandbox.docker import DockerSandboxRunner
+            from .sandbox_runner import SandboxTaskRunner
+
+            self.runner = SandboxTaskRunner(
+                DockerSandboxRunner(store_dir=self.settings.store_dir)
+            )
+        elif self.settings.runner == "echo":
+            self.runner = EchoRunner()
+        else:
+            raise ValueError(f"unsupported RUNNER: {self.settings.runner!r}")
         self.worker_id = worker_id or self.settings.worker_id
         self.service = RunService(self.repo, self.clock, self.settings)
 

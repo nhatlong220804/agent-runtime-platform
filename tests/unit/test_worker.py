@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
+
+import pytest
 
 from agent_platform.domain.status import RunStatus
 from agent_platform.worker.runner import (
@@ -228,3 +231,9 @@ def test_custom_runner_transient_then_success(env):
     env.clock.advance(1.0)
     assert worker.process_run(run.id).outcome == "succeeded"
     assert env.repo.get_run(run.id).output == {"calls": 2}
+
+
+def test_unknown_runner_config_is_rejected(env):
+    settings = replace(env.settings, runner="unknown-runner")
+    with pytest.raises(ValueError, match="unsupported RUNNER"):
+        Worker(env.repo, env.clock, settings)

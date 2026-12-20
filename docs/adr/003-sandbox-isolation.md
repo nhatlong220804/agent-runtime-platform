@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (isolation controls implemented and tested in M2-T03; acceptance at M2-T14) |
+| Status | accepted (M2-T14) — isolation controls + per-attempt workspace bind mount implemented and tested |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/002-sandbox-workspace.md |
@@ -59,4 +59,10 @@ evaluate gVisor/microVM or a worker-per-node isolation model.
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M2.
+Implemented and verified in M2 (gate passed 2026-12-20; see `reports/sandbox_security.md`).
+
+| Spec said | Reality was |
+|---|---|
+| Non-root uid 10001, cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs or bind workspace, pids/mem/cpu/wall limits, network none, no socket | All controls implemented and asserted from `docker inspect`; workspace is a per-attempt bind mount of a dedicated host directory (`/work`) so workspace files survive for post-run snapshot (tmpfs would disappear on exit). Only that directory is exposed; helper chown before/after on Linux; no Docker socket/other binds/devices/ports |
+| Sandbox returns facts; worker writes terminal state | Implemented; `SandboxResult` includes workspace_out manifest ref; worker maps exit/timeout/OOM/image-missing/daemon-down to distinct lifecycle outcomes; no duplicate terminal event |
+| Signals: SIGTERM -> grace -> SIGKILL | Implemented (`grace_seconds` default 5 s); cooperative handler exits 143 before grace, trap-ignoring fixture SIGKILLed after grace (137) |

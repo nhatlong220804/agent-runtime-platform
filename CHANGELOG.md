@@ -5,6 +5,28 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T13/T14 sandbox runner wiring, workspace restore/snapshot and M2 gate close (2026-12-20)
+
+- `Settings.store_dir` from `STORE_DIR`; `Worker` selects `SandboxTaskRunner(DockerSandboxRunner)`
+  when `RUNNER=sandbox`, `EchoRunner` for `echo`, rejects unknown runners. API schema accepts
+  `EchoInput | SandboxInput` (`image`, `command`, optional `workspace_in`).
+- `DockerSandboxRunner`: per-attempt bind-mounted workspace at `/work` (dedicated staged dir
+  under `STORE_DIR/tmp/ws-*`; only host path exposed; no Docker socket/other binds; rootfs
+  still read-only, uid 10001, cap-drop ALL, no-new-privileges, network none, limits), restores
+  `workspace_in` manifest before container start, snapshots `/work` to CAS manifest after run,
+  returns `workspace_out = manifests/<run>/<attempt>.json`; Linux helper chowns workspace
+  pre/post run, Windows skips helper; escaping symlink snapshot fails closed (`sandbox_failed`).
+  Workspace manifest ref stored on the run in `runs.output.workspace_out` (no schema migration).
+- Tests: 3 workspace integration tests, RUNNER=sandbox worker integration test, 2 API schema
+  tests, unknown-runner unit test; isolation inspect test updated (single bind mount `/work`);
+  runner-aware PG/Redis lifecycle test + CI step running M1 integration with `RUNNER=sandbox`.
+  Local: 21 Docker integration tests pass; 209 non-integration collected (204 passed, 5 skipped
+  local), ruff clean.
+- T14: ADR 002/003 accepted, Spec vs reality filled; `reports/sandbox_security.md` complete;
+  design 002 implemented/verified; reports 4/15 complete; M2 gate passed (14/14 tasks, 9/9
+  checks; milestone gates 2/6); STATUS/TASK_BOARD (35/95)/README/ROADMAP/design_notes VI log/
+  case study/bug log (BUG-012)/M2 session log updated.
+
 ### Added — M2-T12 full 20k/50k benchmark matrix and completed snapshot_benchmark report (2026-12-20)
 
 - Ran full matrix 20k/50k × dupes 0%/30%/70% (seed 42, 1 warm-up + 5 reps, jobs=2, `verify first`

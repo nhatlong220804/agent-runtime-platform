@@ -25,7 +25,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | Milestone | Work log | Status |
 |---|---|---|
 | M1 Durable run foundation | [sessions/M1.md](sessions/M1.md) | complete (gate passed) |
-| M2 Sandbox + workspace | [sessions/M2.md](sessions/M2.md) | in progress (12/14 tasks) |
+| M2 Sandbox + workspace | [sessions/M2.md](sessions/M2.md) | complete (gate passed, 14/14) |
 | M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | not started |
 | M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | not started |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | not started |
@@ -68,7 +68,7 @@ not renumbered or rewritten when later sessions change the picture.
 |---|---|---|
 | [design/000-design-template.md](design/000-design-template.md) | template | - |
 | [design/001-runtime.md](design/001-runtime.md) | M1 | implemented and verified |
-| [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | in progress (M2-T01..T12 implemented) |
+| [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | implemented and verified (gate passed) |
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | draft (design complete) |
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | draft (design complete) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | draft (design complete) |
@@ -79,8 +79,8 @@ not renumbered or rewritten when later sessions change the picture.
 | ADR | Status | Decision |
 |---|---|---|
 | [001-foundation-stack](adr/001-foundation-stack.md) | accepted | PostgreSQL authoritative; Redis/RQ dispatch only |
-| [002-content-addressed-workspace](adr/002-content-addressed-workspace.md) | proposed | Content-addressed blobs + versioned manifest; copy/tar as baselines |
-| [003-sandbox-isolation](adr/003-sandbox-isolation.md) | proposed (isolation controls implemented in M2-T03) | Per-run non-root Docker container; socket never exposed to agents |
+| [002-content-addressed-workspace](adr/002-content-addressed-workspace.md) | accepted (M2) | Content-addressed blobs + versioned manifest; copy/tar baselines |
+| [003-sandbox-isolation](adr/003-sandbox-isolation.md) | accepted (M2) | Per-run non-root Docker container; per-attempt bind workspace; socket never exposed to agents |
 | [004-trigger-identity-and-schedule](adr/004-trigger-identity-and-schedule.md) | proposed | Advisory lock + deterministic trigger key; missed slots skipped |
 | [005-recovery-fencing](adr/005-recovery-fencing.md) | proposed | Per-attempt lease token guards every write |
 | [006-policy-and-approval](adr/006-policy-and-approval.md) | proposed | Deterministic policy order; attempt-bound one-time approvals; budgets |

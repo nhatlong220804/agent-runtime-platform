@@ -110,16 +110,17 @@ def test_isolation_controls_asserted_via_docker_inspect(docker_bin, runner):
         assert host["Memory"] == 64 * 1024 * 1024
         assert host["MemorySwap"] == 64 * 1024 * 1024
         assert host["NanoCpus"] == 500_000_000
-        assert not host.get("Binds")
         assert not (host.get("Devices") or [])
         assert not (host.get("PortBindings") or {})
-        assert all("docker.sock" not in str(m) for m in (info.get("Mounts") or []))
-        tmpfs = host.get("Tmpfs") or {}
-        assert "/work" in tmpfs
-        tokens = set(tmpfs["/work"].split(","))
-        assert {"rw", "noexec", "nosuid", "nodev"} <= tokens
-        assert "uid=10001" in tokens and "gid=10001" in tokens
-        assert f"size={64}m" in tokens
+        mounts = info.get("Mounts") or []
+        assert all("docker.sock" not in str(m) for m in mounts)
+        work_mounts = [m for m in mounts if m.get("Destination") == "/work"]
+        assert len(work_mounts) == 1
+        assert len(mounts) == 1  # the per-attempt workspace is the only host path exposed
+        assert work_mounts[0]["Type"] == "bind"
+        assert work_mounts[0]["RW"] is True
+        assert "ws-" in work_mounts[0]["Source"]
+        assert "/work" not in (host.get("Tmpfs") or {})
         assert info["State"]["Running"] is True
     finally:
         subprocess.run([docker_bin, "kill", name], capture_output=True)

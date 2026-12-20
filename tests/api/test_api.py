@@ -208,3 +208,29 @@ def test_status_enum_serialises_as_string(env):
     body = env.client.get(f"/runs/{run_id}").json()
     assert body["status"] == str(RunStatus.QUEUED)
     assert isinstance(body["status"], str)
+
+
+def test_sandbox_input_is_accepted_by_schema(env):
+    payload = run_payload(
+        agent_name="sandbox",
+        input={
+            "image": "python:3.12-slim",
+            "command": ["python", "-c", "print('hi')"],
+            "workspace_in": "manifests/seed/1.json",
+        },
+    )
+    resp = post_run(env, payload=payload, key="key-sandbox-0001")
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["agent_name"] == "sandbox"
+    assert body["input"]["image"] == "python:3.12-slim"
+    assert body["input"]["workspace_in"] == "manifests/seed/1.json"
+
+
+def test_invalid_sandbox_input_returns_422(env):
+    payload = run_payload(
+        agent_name="sandbox",
+        input={"image": "python:3.12-slim", "command": []},
+    )
+    resp = post_run(env, payload=payload, key="key-sandbox-0002")
+    assert resp.status_code == 422

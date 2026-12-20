@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M2-T01..T12 complete (12/14 tasks); full 20k–50k benchmark + report complete; remaining M2-T13 integration and M2-T14 gate close |
+| Status | complete — M2-T01..T14 complete (14/14 tasks, 9/9 gates passed); gate closed 2026-12-20 |
 | Milestone | M2 of 6 |
 | Objective | Isolate agent execution and make workspace save/restore both correct and measurably faster |
 | Dependencies | M1 acceptance gate passed |
 | Design | [002-sandbox-workspace.md](../design/002-sandbox-workspace.md) |
 | ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Reports | `reports/m2-environment.md` (complete); `reports/sandbox_security.md` (in progress - isolation, output, signals, manifest, blob store/restore, fixtures measured); `reports/snapshot_benchmark.md` (complete - full 20k–50k matrix + profile) |
+| Reports | `reports/m2-environment.md`, `reports/sandbox_security.md`, `reports/snapshot_benchmark.md` (all complete) |
 | Effort | 6-9 focused sessions (environment check first; benchmark last) |
 
 ## 1. Why this slice
@@ -127,7 +127,7 @@ privileged Docker socket is never described as a sandbox or exposed to agent con
 - [x] copy and tar baselines compared fairly (same data, cache conditions, hardware);
 - [x] profiling points to the optimised hot path; no optimisation chosen from intuition alone (cProfile + py-spy -> pathlib/mkdir fix ~2x);
 - [x] conclusion includes workloads where the selected approach is not better (tar fastest; cold CAS/restore slower; incremental ~31–35% vs copy below target);
-- [ ] M1 integration still passes with the real runner.
+- [x] M1 integration still passes with the real runner — CI `RUNNER=sandbox` step runs PostgreSQL/Redis lifecycle suite; sandbox workspace/runner tests pass.
 
 ## 9. Evidence to publish
 

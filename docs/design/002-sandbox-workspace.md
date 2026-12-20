@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M2-T01..T12 implemented; full benchmark complete, worker wiring T13 and gate close T14 pending) |
+| Status | implemented and verified in M2 — gate passed 2026-12-20 |
 | Milestone | [M2](../milestones/M2-sandbox-workspace.md) |
 | Related ADRs | [002-content-addressed-workspace](../adr/002-content-addressed-workspace.md), [003-sandbox-isolation](../adr/003-sandbox-isolation.md) |
-| Measured results | isolation, output capture, signal path, manifest v1, blob store, fail-closed restore and fixtures in `reports/sandbox_security.md`; full 20k/50k × dupes 0/30/70% benchmark + cProfile/py-spy + losses in `reports/snapshot_benchmark.md` (complete) |
+| Measured results | isolation, output capture, signal path, manifest v1, blob store, fail-closed restore, fixtures and workspace restore/snapshot in `reports/sandbox_security.md`; full 20k/50k × dupes 0/30/70% benchmark + cProfile/py-spy + losses in `reports/snapshot_benchmark.md` — all complete |
 
 ## 1. Problem and why now
 
@@ -275,6 +275,8 @@ benchmark land (M2-T14).
 | Incremental snapshot: parent manifest id or present-blob check? | `snapshot_workspace(incremental=True)` hashes files and reuses blobs already present in the store (presence check; no rewrite); integrity is verified on read/restore | Default per open question; pilot `incremental_warm` 437 ms vs cold `dedup_seq` 1,999 ms at 1,500 files | 002 |
 | Packing only if profiling shows it matters | Not implemented; T11 profile (20k files container) shows hashing only 4.2%/9.4% while per-file open/stat/read/write/verify dominates; pathlib/repeated-mkdir fix gave ~2x instead. Packing stays excluded, revisit only if the 50k matrix shows metadata dominating | Recorded under `failed_or_excluded`; profile artifacts in `reports/snapshot_benchmark.md` | 002 |
 | Hot path avoids per-file pathlib construction and repeated mkdir | T11 cProfile found per-file `tmp_dir.mkdir`/`parent.mkdir` and Path construction dominating; changed to cached dirs/string paths in `BlobStore.ingest_file`/`verify`/`read_verified` and restore, preserving fail-closed hash checks | cProfile 20k container: snapshot 3.793→1.839 s, restore 3.423→1.687 s; tests unchanged | 002 |
+| Workspace mount is tmpfs per isolation table | M2-T13 needs workspace files to survive container exit for post-run snapshot: `/work` is a per-attempt bind mount of a dedicated host directory under `STORE_DIR/tmp/ws-<run>-<attempt>-*` (only host path exposed; cleaned after snapshot; no Docker socket/other binds); pre/post ownership helper on Linux | Isolation inspect test updated; escaping symlink snapshot fails closed (`sandbox_failed`) | 003 |
+| Manifest column `workspace_manifest` optional migration | Manifest ref stored in `runs.output.workspace_out` (`manifests/<run_id>/<attempt>.json`); no schema migration needed in M2 | Worker success output carries workspace_out; API exposes output; nullable column deferred until a query/filter need exists | 002 |
 | Target >= 40–60% speedup vs naive copy on 20k+ files | Full matrix 20k/50k × dupes 0/30/70%, 5 reps in Linux container: tar fastest baseline; incremental_warm snapshot ~31–35% faster than copy but ~4–5x slower than tar; cold dedup/parallel and all CAS restore paths slower than copy/tar; parallel threads lose on Linux overlayfs; dedup bytes = unique (70.5% less than copy at 70% dupes/50k) | Speedup target not met and no speedup claimed; CAS retained for integrity/dedup/manifest determinism; profile-driven path fix kept (~2x); packing excluded; full numbers/losses in `reports/snapshot_benchmark.md` | 002 |
 | Wall-clock kill uses SIGTERM, grace, SIGKILL | `grace_seconds` defaults to 5.0 s on the runner; cooperative agents exit on SIGTERM before the grace expires | Signal tests cover handler exit (143) and trap-ignoring fixture (137 after grace) | 003 |
 | Local Docker verified before M2 | Docker Desktop 4.103.0 (WSL2, cgroup v2, overlayfs) installed and recorded; real-symlink unit test skips on a Windows user without symlink permission and runs in CI Linux | `reports/m2-environment.md`, CI | 003 |

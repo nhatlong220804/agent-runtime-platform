@@ -77,13 +77,14 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
 - The blob store, fail-closed restore, fixture/property suite and optimisation candidates
   (single-pass ingest, parallel jobs, incremental warm, parallel/direct-staging restore) are
   implemented and unit-tested, profiled with pathlib/mkdir hotspots fixed (~2x cProfile
-  improvement on 20k container files), and measured in the full 20k–50k matrix with honest
-  losses; `RUNNER=sandbox` wiring and the M2 gate close are next. No speedup is claimed.
+  improvement on 20k container files), measured in the full 20k–50k matrix, and wired into the
+  M1 worker/API behind `RUNNER=sandbox` with per-attempt workspace restore before and snapshot
+  after (manifest ref in `runs.output.workspace_out`). M2 gate passed (14/14 tasks, 9/9
+  checks); no speedup is claimed.
 - The platform is not production-ready: no auth, triggers, observability, tool governance,
   console or high availability yet.
 
 ## Next
 
-Wire the sandbox runner into the worker behind `RUNNER=sandbox` with workspace restore/snapshot
-on the run, accept ADR 002/003 and close the M2 gate; then continue with M3 triggers,
-observability and recovery.
+Continue with M3 triggers, observability and crash recovery (migration/trigger keys, scheduler
+loop, lease-token fencing/reaper, OTel/Prometheus/JSON logs, load/chaos reports).

@@ -42,15 +42,21 @@ class SandboxTaskRunner:
         data = run.input or {}
         image = data.get("image")
         command = data.get("command")
+        workspace_in = data.get("workspace_in")
         if (
             not isinstance(image, str)
             or not image
             or not isinstance(command, list)
             or not command
             or any(not isinstance(part, str) or not part for part in command)
+            or (
+                workspace_in is not None
+                and (not isinstance(workspace_in, str) or not workspace_in)
+            )
         ):
             raise RunnerPermanentError(
-                "sandbox input requires image (non-empty str) and command (non-empty list[str])",
+                "sandbox input requires image (non-empty str), command (non-empty list[str]) "
+                "and optional workspace_in (non-empty str)",
                 code="sandbox_invalid_spec",
             )
         try:
@@ -60,6 +66,7 @@ class SandboxTaskRunner:
                 attempt_token=f"{run.id}:{run.attempt}",
                 image=image,
                 command=list(command),
+                workspace_in=workspace_in,
                 limits=self.limits_factory(run),
             )
         except ValueError as exc:

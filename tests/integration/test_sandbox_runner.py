@@ -22,6 +22,7 @@ from agent_platform.sandbox.docker import DockerSandboxRunner
 from agent_platform.service.runs import RunService
 from agent_platform.worker.sandbox_runner import SandboxTaskRunner
 from agent_platform.worker.worker import Worker
+from agent_platform.workspace import BlobStore, restore_workspace
 
 pytestmark = pytest.mark.integration
 
@@ -299,3 +300,46 @@ def test_worker_missing_image_maps_to_failed_once(env, docker_bin):
     types = event_types(env, run.id)
     assert types.count("run.failed") == 1
     assert types.count("run.retry_scheduled") == 0
+
+
+def test_runner_config_sandbox_uses_docker_and_stores_workspace_manifest(
+    env, docker_bin, tmp_path
+):
+    settings = Settings(
+        runner="sandbox",
+        store_dir=str(tmp_path / "sandbox-store"),
+        run_default_timeout_seconds=15,
+        run_retry_base_seconds=1.0,
+        run_retry_cap_seconds=60.0,
+    )
+    repo = InMemoryRepository()
+    clock = FakeClock()
+    service = RunService(repo, clock, settings)
+    run = service.create_run(
+        agent_name="sandbox",
+        agent_version="0.1.0",
+        input={
+            "image": IMAGE,
+            "command": [
+                "python",
+                "-c",
+                "from pathlib import Path; Path('/work/result.txt').write_text('42')",
+            ],
+        },
+        idempotency_key=f"key-{uuid.uuid4().hex[:12]}",
+        timeout_seconds=15,
+        max_attempts=2,
+    ).run
+    worker = Worker(repo, clock, settings)  # runner=None -> chosen from settings.runner
+    outcome = worker.process_run(run.id)
+    assert outcome.outcome == "succeeded"
+    final = repo.get_run(run.id)
+    assert final.status == RunStatus.SUCCEEDED
+    assert final.output["exit_code"] == 0
+    assert final.output["workspace_out"] == f"manifests/{run.id}/1.json"
+
+    store = BlobStore(tmp_path / "sandbox-store")
+    manifest = store.load_manifest(run.id, 1)
+    dest = tmp_path / "restored"
+    restore_workspace(manifest, store, dest)
+    assert (dest / "result.txt").read_text() == "42"

@@ -1,10 +1,12 @@
 """Docker CLI sandbox runner (M2).
 
 Runs one container per attempt and returns facts: exit code, timeout, OOM kill, bounded
-stdout/stderr refs and infra error. Only the worker maps those facts onto the M1 run lifecycle.
-The container runs as uid 10001 with --cap-drop ALL, no-new-privileges, read-only rootfs, tmpfs
-/work, network none, pids/cpu/memory limits (M2-T03), drained/capped output capture (T04), and
-SIGTERM -> grace -> SIGKILL timeout handling (T05).
+stdout/stderr refs, workspace manifest ref and infra error. Only the worker maps those facts
+onto the M1 run lifecycle. The container runs as uid 10001 with --cap-drop ALL,
+no-new-privileges, read-only rootfs, a per-attempt bind-mounted workspace at /work (the only host
+path exposed; no other binds, no Docker socket), network none, pids/cpu/memory limits (M2-T03),
+drained/capped output capture (T04), SIGTERM -> grace -> SIGKILL timeout handling (T05), and
+workspace restore before / snapshot after the run (T13).
 """
 
 from __future__ import annotations
@@ -12,17 +14,22 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from ..workspace import BlobStore, Manifest, ManifestError, restore_workspace, snapshot_workspace
 from .contract import SandboxResult, SandboxSpec
 from .outputs import OutputStore
 
 _DOCKER_TIMEOUT_SECONDS = 15.0
 _READER_JOIN_SECONDS = 10.0
+_WORKSPACE_TIMEOUT_SECONDS = 120.0
 
 
 def _is_daemon_error(text: str) -> bool:
@@ -49,7 +56,9 @@ class DockerSandboxRunner:
             raise ValueError("grace_seconds must be >= 0")
         self.docker_bin = docker_bin
         root = store_dir if store_dir is not None else os.environ.get("STORE_DIR", "store")
+        self.root = Path(root)
         self.outputs = OutputStore(root)
+        self.workspaces = BlobStore(root)
         self.grace_seconds = grace_seconds
 
     def run(self, spec: SandboxSpec) -> SandboxResult:
@@ -69,11 +78,17 @@ class DockerSandboxRunner:
 
         # Remove a leftover container from a crashed earlier run with the same name.
         self._cleanup(name)
+        workspace_dir = self.root / "tmp" / f"ws-{spec.run_id}-{spec.attempt}-{uuid.uuid4().hex}"
+        try:
+            init_error = self._prepare_workspace_dir(spec, workspace_dir)
+        except Exception:
+            shutil.rmtree(workspace_dir, ignore_errors=True)
+            return self._result(started, error="sandbox_failed")
+        if init_error is not None:
+            shutil.rmtree(workspace_dir, ignore_errors=True)
+            return self._result(started, error=init_error)
 
-        workspace_opts = (
-            "rw,noexec,nosuid,nodev,"
-            f"size={spec.limits.memory_mb}m,uid=10001,gid=10001,mode=1777"
-        )
+        source = str(workspace_dir.resolve()).replace("\\", "/")
         command = [
             self.docker_bin,
             "run",
@@ -102,8 +117,8 @@ class DockerSandboxRunner:
             str(spec.limits.cpus),
             "--workdir",
             "/work",
-            "--tmpfs",
-            f"/work:{workspace_opts}",
+            "--mount",
+            f"type=bind,source={source},target=/work",
             "--env",
             "HOME=/work",
             "--env",
@@ -120,6 +135,7 @@ class DockerSandboxRunner:
                 stderr=subprocess.PIPE,
             )
         except OSError:
+            shutil.rmtree(workspace_dir, ignore_errors=True)
             return self._result(started, error="daemon_unavailable")
 
         captures: dict[str, tuple[str, bool]] = {}
@@ -167,9 +183,34 @@ class DockerSandboxRunner:
         state = self._inspect_state(name)
         self._cleanup(name)
 
+        workspace_out: str | None = None
+        post_error: str | None = None
+        if state is not None:
+            if os.name == "posix":
+                owner = f"{os.getuid()}:{os.getgid()}"
+                restored_owner = self._chown_workspace(spec, workspace_dir, owner)
+            else:
+                restored_owner = True
+            if restored_owner:
+                try:
+                    workspace_out = self._snapshot_workspace_dir(spec, workspace_dir)
+                except Exception:
+                    post_error = "sandbox_failed"
+            else:
+                post_error = "sandbox_failed"
+        shutil.rmtree(workspace_dir, ignore_errors=True)
+
         stdout_ref, stdout_truncated = captures.get("stdout", ("", False))
         stderr_ref, stderr_truncated = captures.get("stderr", ("", False))
         duration_ms = self._ms(started)
+        common = dict(
+            duration_ms=duration_ms,
+            stdout_ref=stdout_ref,
+            stderr_ref=stderr_ref,
+            stdout_truncated=stdout_truncated,
+            stderr_truncated=stderr_truncated,
+            workspace_out=workspace_out,
+        )
 
         if timed_out:
             exit_code = state.get("ExitCode") if state else None
@@ -177,36 +218,89 @@ class DockerSandboxRunner:
                 exit_code=exit_code,
                 timed_out=True,
                 oom_killed=False,
-                duration_ms=duration_ms,
-                stdout_ref=stdout_ref,
-                stderr_ref=stderr_ref,
-                stdout_truncated=stdout_truncated,
-                stderr_truncated=stderr_truncated,
-                error=None,
+                error=post_error,
+                **common,
             )
         if state is None:
             error = "sandbox_failed"
             if proc.returncode == 125 and self._daemon_unreachable():
                 error = "daemon_unavailable"
-            return SandboxResult(
-                duration_ms=duration_ms,
-                stdout_ref=stdout_ref,
-                stderr_ref=stderr_ref,
-                stdout_truncated=stdout_truncated,
-                stderr_truncated=stderr_truncated,
-                error=error,
-            )
+            return SandboxResult(error=error, **common)
         return SandboxResult(
             exit_code=state.get("ExitCode"),
             timed_out=False,
             oom_killed=bool(state.get("OOMKilled", False)),
-            duration_ms=duration_ms,
-            stdout_ref=stdout_ref,
-            stderr_ref=stderr_ref,
-            stdout_truncated=stdout_truncated,
-            stderr_truncated=stderr_truncated,
-            error=None,
+            error=post_error,
+            **common,
         )
+
+    # -- workspace ---------------------------------------------------------
+
+    def _prepare_workspace_dir(self, spec: SandboxSpec, workspace_dir: Path) -> str | None:
+        workspace_dir.parent.mkdir(parents=True, exist_ok=True)
+        if spec.workspace_in is not None:
+            manifest = self._load_workspace_manifest(spec.workspace_in)
+            restore_workspace(manifest, self.workspaces, workspace_dir)
+        else:
+            workspace_dir.mkdir(parents=True, exist_ok=True)
+        # On Windows Docker Desktop bind mounts are writable by the container uid already; on
+        # Linux the workspace directory/files belong to the worker user and must be handed to
+        # 10001 by a trusted helper container (the bind mount is the only host path exposed).
+        if os.name == "nt":
+            return None
+        if self._chown_workspace(spec, workspace_dir, "10001:10001"):
+            return None
+        return "sandbox_failed"
+
+    def _chown_workspace(
+        self, spec: SandboxSpec, workspace_dir: Path, owner: str
+    ) -> bool:
+        if os.name == "nt":
+            return True
+        source = str(workspace_dir.resolve()).replace("\\", "/")
+        command = [
+            self.docker_bin,
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--mount",
+            f"type=bind,source={source},target=/work",
+            spec.image,
+            "chown",
+            "-R",
+            "-h",
+            owner,
+            "/work",
+        ]
+        try:
+            proc = subprocess.run(
+                command, capture_output=True, timeout=_WORKSPACE_TIMEOUT_SECONDS
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return proc.returncode == 0
+
+    def _load_workspace_manifest(self, ref: str) -> Manifest:
+        root = self.workspaces.root.resolve()
+        candidate = (root / ref).resolve()
+        if candidate == root or root not in candidate.parents:
+            raise ManifestError(f"workspace_in must stay inside the store: {ref!r}")
+        if not candidate.is_file():
+            raise ManifestError(f"workspace_in manifest missing: {ref!r}")
+        return Manifest.from_bytes(candidate.read_bytes())
+
+    def _snapshot_workspace_dir(self, spec: SandboxSpec, workspace_dir: Path) -> str:
+        created_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        snapshot_workspace(
+            workspace_dir,
+            self.workspaces,
+            run_id=spec.run_id,
+            attempt=spec.attempt,
+            created_at=created_at,
+        )
+        path = self.workspaces.manifest_path(spec.run_id, spec.attempt)
+        return path.relative_to(self.workspaces.root).as_posix()
 
     # -- helpers -----------------------------------------------------------
 

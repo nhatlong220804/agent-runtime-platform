@@ -4,11 +4,11 @@
 |---|---|
 | Report | `sandbox_security` |
 | Milestone | M2 — Sandbox isolation + integrity |
-| Status | in progress (isolation controls, fact mapping, bounded output, SIGTERM→grace→SIGKILL, manifest v1, blob store/fail-closed restore and restore fixture/property suite measured; snapshot optimization/benchmark and M1 integration under sandbox runner pending) |
-| Date | 2026-12-17 |
+| Status | complete — isolation controls, fact mapping, bounded output, signals, manifest v1, blob store/restore, fixture/property suite, workspace restore/snapshot and M1 integration under `RUNNER=sandbox` verified |
+| Date | 2026-12-20 |
 | Commit | M2-T03 commit on `main` (see `git log`) |
 | Environment | Windows 11 Pro host, Docker Desktop 4.103.0 / Engine 29.10.2, WSL2, cgroup v2, overlayfs — full details in `reports/m2-environment.md`; image `python:3.12-slim`; `python:3.12.10` venv for pytest |
-| Reproduce | `pytest -m integration tests/integration/test_sandbox_isolation.py tests/integration/test_sandbox_runner.py` (requires Docker daemon + image) |
+| Reproduce | `pytest -m integration tests/integration/test_sandbox_isolation.py tests/integration/test_sandbox_runner.py tests/integration/test_sandbox_signals.py tests/integration/test_sandbox_workspace.py` (Docker daemon + `python:3.12-slim`); `RUNNER=sandbox pytest -m integration tests/integration/test_postgres_repository.py tests/integration/test_redis_rq.py` (PostgreSQL + Redis) |
 | Raw data | pytest output; container state captured from `docker inspect` during the running container |
 
 ## 1. Measured
@@ -30,14 +30,20 @@ the test could inspect it live, then was killed and cleaned up).
 | pids limit | `.HostConfig.PidsLimit` | 64 | 64 | yes |
 | memory limit | `.HostConfig.Memory` / `.MemorySwap` | 64 MiB / 64 MiB | 67108864 / 67108864 | yes |
 | cpu limit | `.HostConfig.NanoCpus` | 0.5 CPU | 500000000 | yes |
-| tmpfs workspace | `.HostConfig.Tmpfs["/work"]` | `rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=1777` | same token set | yes |
+| workspace mount | `.Mounts` entry destination `/work` | per-attempt bind mount (only host path exposed) | one bind mount at `/work`, `RW=true`, source under store temp; no other mounts, no `/work` tmpfs | yes |
 | privileged | `.HostConfig.Privileged` | false | false | yes |
-| host binds / devices / ports | `.HostConfig.Binds`, `Devices`, `PortBindings` | none | empty | yes |
+| devices / ports | `.HostConfig.Devices`, `PortBindings` | none | empty | yes |
+| host binds | `.Mounts` must contain only the per-attempt `/work` workspace bind | workspace only | exactly one bind mount (`/work`); no other host paths | yes |
 | Docker socket exposure | `.Mounts` scan for `docker.sock` | never mounted | none | yes |
 | labels | `.Config.Labels` | `run_id`, `attempt` | present and equal | yes |
 
 The Docker socket boundary (ADR 003): the worker process is the only Docker daemon client; agent
-containers never receive `/var/run/docker.sock`, host binds, devices or published ports.
+containers never receive `/var/run/docker.sock`, other host binds, devices or published ports.
+The single host path exposed is the per-attempt workspace directory (`STORE_DIR/tmp/ws-<run>-<attempt>-*`)
+bind-mounted at `/work`; it is cleaned after the workspace snapshot. On Linux a trusted helper
+container chowns `/work` to uid 10001 before the run and back to the worker uid/gid after it so
+the snapshot can read/cleanup without losing isolation; on Windows Docker Desktop the bind mount
+is already writable and no helper chown is needed.
 
 ### Behavioural checks (same run)
 
@@ -150,6 +156,25 @@ locally; after M2-T09 optimisation tests it is **206 collected, 201 passed, 5 sk
 | Concurrent snapshots/restores | `test_concurrent_snapshots_and_restores_of_identical_content_are_safe` | two concurrent snapshots + two concurrent restores: blobs verify, manifests match, both destinations equivalent | yes |
 | Restore write failure cleanup | `test_restore_write_failure_cleans_staging_without_partial_dest` | simulated `os.replace` error leaves no destination and no staging dir | yes |
 
+### Workspace restore / snapshot integration (M2-T13)
+
+Tests: `tests/integration/test_sandbox_workspace.py` (3) and the `RUNNER=sandbox` worker test in
+`test_sandbox_runner.py`; M1 lifecycle integration runs under `RUNNER=sandbox` in CI.
+
+| Behaviour | Test | Observed | Pass? |
+|---|---|---|---|
+| Workspace manifest restored into container `/work` before start | `test_workspace_restored_before_and_snapshotted_after` | seeded `in.txt`, `sub/nested.txt` readable inside container; container writes `out.txt` (uppercased) and `new.txt` | yes |
+| Workspace snapshotted to manifest after run, ref stored on run | same test + `test_runner_config_sandbox_uses_docker_and_stores_workspace_manifest` | `result.workspace_out == manifests/<run>/1.json`; `runs.output.workspace_out` equals that ref; restored tree has original + new files | yes |
+| Host workspace cleaned after snapshot | same test | no `ws-*` host workspace dirs remain under store `tmp/` | yes |
+| `workspace_in` path escape rejected | `test_workspace_in_outside_store_rejected` | `../outside.json` -> `error=sandbox_failed`, container not started, no leftovers | yes |
+| Escaping symlink created by agent fails snapshot (fail closed) | `test_escaping_symlink_from_sandbox_fails_snapshot` | container creates `/work/escape -> ../../etc/passwd`; snapshot rejects (`ManifestError`) -> `error=sandbox_failed`, `workspace_out=None` | yes |
+| Sandbox input accepted by API schema | `tests/api/test_api.py::test_sandbox_input_is_accepted_by_schema`, `..._invalid_sandbox_input_returns_422` | `image` + `command` + optional `workspace_in` accepted (201); empty command rejected (422) | yes |
+
+The workspace is a per-attempt bind mount (tmpfs `/work` was replaced in M2-T13 so files survive
+after container exit for the post-run snapshot; only this dedicated directory is exposed, cleaned
+after snapshot, no Docker socket/other host paths). On Linux a trusted helper container chowns
+`/work` before/after; on Windows no helper is needed.
+
 ### Runner facts → M1 lifecycle mapping (M2-T02, re-run with hardened flags + bounded output)
 
 Test files: `tests/integration/test_sandbox_runner.py` (12 tests: 5 direct `DockerSandboxRunner`
@@ -236,7 +261,9 @@ facts + 2 bounded-output tests + 5 `Worker` mappings), `test_sandbox_isolation.p
   container-escape audit, no gVisor/microVM, no seccomp profile tuning beyond Docker default.
 - CPU/pids exhaustion behaviour is asserted from inspect limits, not measured under stress.
 - `python:3.12-slim` was used for tests; other images (with different users/tools) must keep the
-  numeric `10001:10001` user and writable tmpfs assumptions.
+  numeric `10001:10001` user and a writable `/work` workspace. The workspace bind mount path is
+  passed to the Docker daemon by the worker; on Linux ownership is handed to 10001 by a trusted
+  helper container before/after the run.
 - No secrets or egress allowlists exist yet (egress is `none` only).
 
 ## 6. Gate checklist (from milestone doc)

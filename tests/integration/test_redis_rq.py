@@ -7,6 +7,8 @@ environment, exactly like the compose worker.
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import uuid
 
 import pytest
@@ -19,11 +21,15 @@ from agent_platform.config import Settings
 from agent_platform.db.repository import SqlRepository
 from agent_platform.domain.clock import SystemClock
 from agent_platform.domain.status import RunStatus
+from agent_platform.sandbox.contract import SandboxResult
+from agent_platform.sandbox.docker import DockerSandboxRunner
 from agent_platform.service.queue import RQQueue
 from agent_platform.service.runs import RunService
 from agent_platform.worker.jobs import QUEUE_NAME
 
 pytestmark = pytest.mark.integration
+
+IMAGE = "python:3.12-slim"
 
 
 @pytest.fixture(scope="session")
@@ -34,9 +40,24 @@ def env_urls():
     return database_url, redis_url
 
 
+@pytest.fixture(scope="session", autouse=True)
+def sandbox_image_if_needed():
+    if Settings.from_env().runner != "sandbox":
+        return
+    docker_bin = shutil.which("docker")
+    if docker_bin is None:
+        pytest.skip("docker CLI not on PATH for RUNNER=sandbox")
+    inspect = subprocess.run([docker_bin, "image", "inspect", IMAGE], capture_output=True)
+    if inspect.returncode != 0:
+        pulled = subprocess.run([docker_bin, "pull", IMAGE], capture_output=True, timeout=300)
+        if pulled.returncode != 0:
+            pytest.skip(f"cannot pull {IMAGE} for RUNNER=sandbox")
+
+
 @pytest.fixture
-def ctx(env_urls):
+def ctx(env_urls, tmp_path, monkeypatch):
     database_url, redis_url = env_urls
+    monkeypatch.setenv("STORE_DIR", str(tmp_path / "store"))
     engine = create_engine(database_url, pool_pre_ping=True, future=True)
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE TABLE run_events, runs RESTART IDENTITY CASCADE"))
@@ -59,10 +80,15 @@ def ctx(env_urls):
 
 
 def create_run(ctx, **over):
+    is_sandbox = ctx["settings"].runner == "sandbox"
     payload = dict(
-        agent_name="echo",
+        agent_name="sandbox" if is_sandbox else "echo",
         agent_version="0.1.0",
-        input={"message": "hi"},
+        input=(
+            {"image": IMAGE, "command": ["python", "-c", "print('hi')"]}
+            if is_sandbox
+            else {"message": "hi"}
+        ),
         idempotency_key=f"key-{uuid.uuid4().hex[:12]}",
         timeout_seconds=30,
         max_attempts=3,
@@ -81,7 +107,12 @@ def test_enqueued_job_is_processed_by_a_real_rq_worker(ctx):
     final = ctx["repo"].get_run(run.id)
     assert final.status == RunStatus.SUCCEEDED
     assert final.attempt == 1
-    assert final.output == {"message": "hi", "echo": True, "work_seconds": 0.0}
+    if ctx["settings"].runner == "sandbox":
+        assert final.output["exit_code"] == 0
+        assert final.output["workspace_out"] == f"manifests/{run.id}/1.json"
+        assert (ctx["repo"].get_run(run.id).output["stdout_ref"]).startswith("outputs/")
+    else:
+        assert final.output == {"message": "hi", "echo": True, "work_seconds": 0.0}
     events, _ = ctx["repo"].list_events(run.id)
     assert [e.type for e in events][-2:] == ["run.started", "run.succeeded"]
 
@@ -103,8 +134,16 @@ def test_duplicate_enqueue_executes_once(ctx):
     assert types.count("run.succeeded") == 1
 
 
-def test_transient_failure_schedules_a_delayed_retry_job(ctx):
-    run = create_run(ctx, input={"message": "hi", "fail_times": 1}, max_attempts=3)
+def test_transient_failure_schedules_a_delayed_retry_job(ctx, monkeypatch):
+    if ctx["settings"].runner == "sandbox":
+        monkeypatch.setattr(
+            DockerSandboxRunner,
+            "run",
+            lambda self, spec: SandboxResult(error="daemon_unavailable"),
+        )
+        run = create_run(ctx, max_attempts=3)
+    else:
+        run = create_run(ctx, input={"message": "hi", "fail_times": 1}, max_attempts=3)
     ctx["queue"].enqueue(run.id)
 
     worker = SimpleWorker(

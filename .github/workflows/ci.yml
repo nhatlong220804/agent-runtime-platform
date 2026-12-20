@@ -62,6 +62,11 @@ jobs:
       - name: Integration tests
         run: pytest -m integration
 
+      - name: M1 integration with sandbox runner (RUNNER=sandbox)
+        env:
+          RUNNER: sandbox
+        run: pytest -m integration tests/integration/test_postgres_repository.py tests/integration/test_redis_rq.py
+
   compose-smoke:
     runs-on: ubuntu-latest
     steps:

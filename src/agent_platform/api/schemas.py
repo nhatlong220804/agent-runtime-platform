@@ -20,12 +20,22 @@ class EchoInput(BaseModel):
     fail_times: int = Field(default=0, ge=0, le=10)
 
 
+class SandboxInput(BaseModel):
+    """M2 sandbox workload input (image + command + optional workspace manifest ref)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image: str = Field(min_length=1, max_length=512)
+    command: list[str] = Field(min_length=1, max_length=128)
+    workspace_in: str | None = Field(default=None, min_length=1, max_length=512)
+
+
 class RunCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_name: str = Field(min_length=1, max_length=100)
     agent_version: str = Field(min_length=1, max_length=64)
-    input: EchoInput
+    input: EchoInput | SandboxInput
     timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
     max_attempts: int | None = Field(default=None, ge=1, le=10)
 

@@ -40,6 +40,7 @@ class Settings:
 
     worker_id: str = "worker-local"
     runner: str = "echo"
+    store_dir: str = "store"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -56,4 +57,5 @@ class Settings:
             run_input_max_bytes=_int("RUN_INPUT_MAX_BYTES", 16_384),
             worker_id=os.environ.get("WORKER_ID") or "worker-local",
             runner=os.environ.get("RUNNER") or "echo",
+            store_dir=os.environ.get("STORE_DIR") or "store",
         )
