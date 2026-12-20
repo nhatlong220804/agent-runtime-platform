@@ -230,7 +230,12 @@ class RunService:
         return items, total, effective_limit, offset
 
     def list_events(
-        self, run_id: str, *, limit: int | None = None, offset: int = 0
+        self,
+        run_id: str,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        after_seq: int | None = None,
     ) -> tuple[list[RunEvent], int, int, int]:
         self.get_run(run_id)  # 404 if the run does not exist
         effective_limit = self.settings.api_default_page_size if limit is None else limit
@@ -240,7 +245,14 @@ class RunService:
             raise InvalidRequest(f"limit must be <= {self.settings.api_max_page_size}")
         if offset < 0:
             raise InvalidRequest("offset must be >= 0")
-        items, total = self.repo.list_events(run_id, limit=effective_limit, offset=offset)
+        if after_seq is not None:
+            if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+                raise InvalidRequest("after_seq must be >= 0")
+            if offset != 0:
+                raise InvalidRequest("after_seq cannot be combined with offset")
+        items, total = self.repo.list_events(
+            run_id, limit=effective_limit, offset=offset, after_seq=after_seq
+        )
         return items, total, effective_limit, offset
 
     # -- cancel ------------------------------------------------------------

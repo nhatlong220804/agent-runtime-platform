@@ -221,6 +221,24 @@ def test_filters_pagination_and_event_order(repo):
     ]
 
 
+def test_events_after_seq_cursor_on_postgres(repo):
+    clock = FakeClock()
+    service = svc_for(repo, clock)
+    run = create(repo, clock).run
+    claimed = service.claim(run.id)
+    assert claimed is not None
+    assert service.complete_success(claimed, {"ok": True}) is True
+
+    page, total = repo.list_events(run.id, limit=2, after_seq=1)
+    assert [e.seq for e in page] == [2, 3] and total == 3
+    page2, total2 = repo.list_events(run.id, limit=2, after_seq=3)
+    assert [e.seq for e in page2] == [4] and total2 == 1
+    empty, empty_total = repo.list_events(run.id, limit=2, after_seq=4)
+    assert empty == [] and empty_total == 0
+    all_events, all_total = repo.list_events(run.id, after_seq=0)
+    assert [e.seq for e in all_events] == [1, 2, 3, 4] and all_total == 4
+
+
 def test_cancel_and_heartbeat_on_postgres(repo):
     clock = FakeClock()
     service = svc_for(repo, clock)

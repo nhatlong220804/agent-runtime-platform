@@ -128,6 +128,32 @@ def test_list_events_pagination_and_unknown_run(env):
         svc.list_events("00000000-0000-0000-0000-000000000000")
 
 
+def test_list_events_after_seq_cursor_and_validation(env):
+    svc = make_service(env)
+    run = svc.create_run(**BASE).run
+    claimed = svc.claim(run.id)
+    assert claimed is not None
+    assert svc.complete_success(claimed, {"ok": True}) is True
+
+    page, total, limit, offset = svc.list_events(run.id, limit=2, after_seq=1)
+    assert [e.seq for e in page] == [2, 3]
+    assert total == 3 and limit == 2 and offset == 0
+
+    page2, total2, _, _ = svc.list_events(run.id, limit=2, after_seq=3)
+    assert [e.seq for e in page2] == [4] and total2 == 1
+
+    empty, empty_total, _, _ = svc.list_events(run.id, after_seq=4)
+    assert empty == [] and empty_total == 0
+
+    all_events, all_total, _, _ = svc.list_events(run.id, after_seq=0)
+    assert [e.seq for e in all_events] == [1, 2, 3, 4] and all_total == 4
+
+    with pytest.raises(InvalidRequest):
+        svc.list_events(run.id, after_seq=-1)
+    with pytest.raises(InvalidRequest):
+        svc.list_events(run.id, after_seq=1, offset=1)
+
+
 def test_cancel_queued_moves_to_cancelled(env):
     svc = make_service(env)
     run = svc.create_run(**BASE).run

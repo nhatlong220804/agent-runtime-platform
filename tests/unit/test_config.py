@@ -33,3 +33,17 @@ def test_settings_webhook_secrets_env_parsing(monkeypatch):
         monkeypatch.setenv("WEBHOOK_SECRETS", raw)
         with pytest.raises(ValueError):
             Settings.from_env()
+
+
+def test_settings_sse_defaults_and_env_parsing(monkeypatch):
+    monkeypatch.delenv("SSE_POLL_MS", raising=False)
+    monkeypatch.delenv("SSE_HEARTBEAT_SECONDS", raising=False)
+    defaults = Settings.from_env()
+    assert defaults.sse_poll_ms == 300
+    assert defaults.sse_heartbeat_seconds == 15.0
+
+    monkeypatch.setenv("SSE_POLL_MS", "50")
+    monkeypatch.setenv("SSE_HEARTBEAT_SECONDS", "1.5")
+    overridden = Settings.from_env()
+    assert overridden.sse_poll_ms == 50
+    assert overridden.sse_heartbeat_seconds == 1.5

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T05 implemented — trigger identity migration, advisory-lock scheduler loop, DST/timezone cron slots + warnings, signed webhook trigger, schedules CRUD + chat trigger variant; 5/17 tasks) |
+| Status | in progress (M3-T01..T06 implemented — triggers + schedules CRUD + chat, DST-aware scheduler loop, signed webhook, cursor event history + SSE stream; 6/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
 | Measured results | not measured yet; target `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` |
@@ -126,9 +126,14 @@ GET  /schedules?enabled=true            {items, count} ordered by next_run_at, i
 PATCH /schedules/{id}                   partial {enabled?, cron_expr?, timezone?} → recompute
                                         next_run_at on expression/timezone change or enable;
                                         404 schedule_not_found; no-op patch is idempotent
-GET  /runs/{id}/events?after_seq=&limit=  paginated, ascending seq; after_seq exclusive
+GET  /runs/{id}/events?after_seq=&limit=  paginated, ascending seq; after_seq exclusive;
+                                        {items, limit, offset, count, after_seq}; offset stays for
+                                        M1 compatibility and cannot be combined with after_seq;
+                                        count = filtered total with seq > after_seq
 GET  /runs/{id}/events/stream           text/event-stream; replay from Last-Event-ID (seq);
-                                        heartbeats every 15s as `: ping`; ends after terminal event
+                                        polls DB every SSE_POLL_MS (300 ms); heartbeats every
+                                        SSE_HEARTBEAT_SECONDS (15 s) as `: ping`; ends after
+                                        terminal event or when run terminal with no events left
 GET  /metrics                           Prometheus text, low-cardinality labels only
 GET  /health/live, /health/ready        unchanged; ready = db + queue + (scheduler stale?) policy
 ```

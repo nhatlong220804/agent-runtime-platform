@@ -5,6 +5,28 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T06 cursor event pagination and SSE replay/poll/heartbeat/close (2026-12-20)
+
+- `GET /runs/{id}/events?after_seq=&limit=` supports an exclusive `seq` cursor (ascending),
+  echoes `after_seq`, and reports `count` as the filtered total; negative `after_seq` or
+  combining it with `offset` returns 422 `invalid_request`; M1 `offset` pagination stays.
+  Repositories accept `list_events(after_seq=...)` in SQL and memory.
+- `api/events.py`: SSE `GET /runs/{id}/events/stream` replays persisted events after
+  `Last-Event-ID` as `id: <seq>` + history JSON `data`, polls the DB every `SSE_POLL_MS`
+  (default 300 ms), emits `: ping` every `SSE_HEARTBEAT_SECONDS` (15 s), and closes after a
+  terminal event or when the run is terminal with no events left; validates unknown run 404
+  and invalid `Last-Event-ID` 422 before streaming; stream is a presentation view over the
+  durable `run_events` history.
+- `Settings.sse_poll_ms` / `sse_heartbeat_seconds`; `.env.example` documents SSE env names.
+- Tests: unit SSE formatting/cursor/generator replay + live follow/heartbeat with injected
+  sleep/monotonic; API cursor pages and SSE terminal replay, `Last-Event-ID` reconnect with
+  no skips/duplicates, error contracts; PostgreSQL after_seq cursor integration test. Local
+  PG 16/Redis 7 + Docker sandbox: 50 integration passed; 307 non-integration (302 passed,
+  5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 6/17, total 41/95), STATUS, M3 milestone/design status + design 003
+  event/SSE contract, design_notes Vietnamese log + SSE pattern row, M3 session log,
+  README/ROADMAP, CONSTRAINTS SSE defaults.
+
 ### Added — M3-T05 schedule CRUD API and chat trigger variant (2026-12-20)
 
 - `api/schedules.py` + `service/schedules.py`: `POST /schedules` (201, validates cron,

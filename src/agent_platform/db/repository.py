@@ -225,16 +225,23 @@ class SqlRepository:
             return [row_to_run(r) for r in rows], int(total)
 
     def list_events(
-        self, run_id: str, limit: int = 20, offset: int = 0
+        self,
+        run_id: str,
+        limit: int = 20,
+        offset: int = 0,
+        after_seq: int | None = None,
     ) -> tuple[list[RunEvent], int]:
+        conditions = [RunEventRow.run_id == run_id]
+        if after_seq is not None:
+            conditions.append(RunEventRow.seq > after_seq)
         with self._sf() as session:
             total = session.execute(
-                select(func.count()).select_from(RunEventRow).where(RunEventRow.run_id == run_id)
+                select(func.count()).select_from(RunEventRow).where(*conditions)
             ).scalar_one()
             rows = (
                 session.execute(
                     select(RunEventRow)
-                    .where(RunEventRow.run_id == run_id)
+                    .where(*conditions)
                     .order_by(RunEventRow.seq.asc())
                     .limit(limit)
                     .offset(offset)

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T05 complete (5/17 tasks); trigger identity migration + `schedules` table; advisory-lock scheduler loop; DST-aware cron slots + warnings; signed HMAC webhook trigger; `/schedules` CRUD + `POST /runs?trigger_type=chat` |
+| Status | in progress — M3-T01..T06 complete (6/17 tasks); triggers (cron/webhook/chat/API), schedules CRUD, cursor event history `after_seq` + SSE replay/poll/heartbeat/close |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

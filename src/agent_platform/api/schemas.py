@@ -92,6 +92,7 @@ class RunEventListOut(BaseModel):
     limit: int
     offset: int
     count: int
+    after_seq: int | None = None
 
 
 class ScheduleCreateRequest(BaseModel):

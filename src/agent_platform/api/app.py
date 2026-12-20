@@ -23,6 +23,7 @@ from ..domain.models import chat_trigger_key
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
+from .events import build_events_router
 from .schedules import build_schedule_router
 from .schemas import (
     RunCreateRequest,
@@ -165,16 +166,18 @@ def create_app(
         run_id: str,
         limit: int | None = Query(default=None, ge=1),
         offset: int = Query(default=0, ge=0),
+        after_seq: int | None = Query(default=None, ge=0),
     ) -> RunEventListOut:
         run = _require_uuid(run_id)
         items, total, effective_limit, effective_offset = service.list_events(
-            run, limit=limit, offset=offset
+            run, limit=limit, offset=offset, after_seq=after_seq
         )
         return RunEventListOut(
             items=[to_event_out(e) for e in items],
             limit=effective_limit,
             offset=effective_offset,
             count=total,
+            after_seq=after_seq,
         )
 
     @app.post("/runs/{run_id}/cancel", response_model=RunOut)
@@ -182,6 +185,7 @@ def create_app(
         return to_run_out(service.cancel_run(_require_uuid(run_id)))
 
     app.include_router(build_schedule_router(service=schedule_service))
+    app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(
         build_webhook_router(service=service, queue=queue, clock=clock, settings=settings)
     )

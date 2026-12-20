@@ -43,7 +43,7 @@ affected milestone.
 | `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
 | Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
 
-## M3 trigger defaults
+## M3 trigger and stream defaults
 
 | Setting | Default | Notes |
 |---|---:|---|
@@ -51,6 +51,8 @@ affected milestone.
 | `SCHEDULER_TICK_SECONDS` | `1` | scheduler tick interval; lock id is a code constant |
 | `WEBHOOK_SECRETS` | `{}` (empty) | JSON object mapping source -> HMAC secret; empty means every source returns 404 |
 | Webhook timestamp skew | ±300 s | fixed code constant (`WEBHOOK_TIMESTAMP_SKEW_SECONDS`) |
+| `SSE_POLL_MS` | `300` | SSE DB poll interval |
+| `SSE_HEARTBEAT_SECONDS` | `15` | `: ping` comment heartbeat interval |
 
 ## Security
 

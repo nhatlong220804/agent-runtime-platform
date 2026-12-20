@@ -73,10 +73,16 @@ class InMemoryRepository:
             return [_clone_run(r) for r in page], total
 
     def list_events(
-        self, run_id: str, limit: int = 20, offset: int = 0
+        self,
+        run_id: str,
+        limit: int = 20,
+        offset: int = 0,
+        after_seq: int | None = None,
     ) -> tuple[list[RunEvent], int]:
         with self._lock:
             events = sorted(self._events.get(run_id, []), key=lambda e: e.seq or 0)
+            if after_seq is not None:
+                events = [e for e in events if (e.seq or 0) > after_seq]
             total = len(events)
             page = events[offset : offset + limit]
             return [copy.deepcopy(e) for e in page], total

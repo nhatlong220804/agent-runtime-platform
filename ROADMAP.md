@@ -26,7 +26,7 @@ with evidence. The live board is [`docs/STATUS.md`](docs/STATUS.md) and the task
 |---|---|---|---|
 | [M1 — Durable run foundation](docs/milestones/M1-foundation.md) | Idempotent run API → PostgreSQL → Redis/RQ → worker lifecycle | 80 unit/API + 12 integration tests, compose smoke, [`m1-verification.md`](reports/m1-verification.md) | **complete** |
 | [M2 - Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution and a fast, correct content-addressed workspace store | 21 Docker integration tests (isolation, mapping, output, signals, workspace restore/snapshot), manifest/blob store/restore/fixtures, profile-driven path fix, full 20k–50k matrix + complete [`snapshot_benchmark.md`](reports/snapshot_benchmark.md) (tar fastest; incremental warm snapshot 31–35% faster than copy but slower than tar; target not met, no speedup claim), M1 integration under `RUNNER=sandbox` in CI | **complete — gate passed** (14/14 tasks, 9/9 gates, 2026-12-20) |
-| [M3 — Triggers, observability, recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics/logs, attempt-token fencing and crash recovery | M3-T01 trigger identity migration + schedules table verified on PG 16; M3-T02 advisory-lock scheduler loop (two instances → one run per slot, deterministic trigger key, overdue no burst); M3-T03 DST-aware cron slots + skipped/missed-slot warnings; M3-T04 signed HMAC webhook trigger (±300 s skew, constant-time compare, delivery-id dedupe); M3-T05 `/schedules` CRUD + chat trigger variant; load, chaos and event-query reports pending | **in progress** (5/17 tasks) |
+| [M3 — Triggers, observability, recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics/logs, attempt-token fencing and crash recovery | M3-T01 trigger identity migration + schedules table verified on PG 16; M3-T02 advisory-lock scheduler loop (two instances → one run per slot, deterministic trigger key, overdue no burst); M3-T03 DST-aware cron slots + skipped/missed-slot warnings; M3-T04 signed HMAC webhook trigger (±300 s skew, constant-time compare, delivery-id dedupe); M3-T05 `/schedules` CRUD + chat trigger variant; M3-T06 cursor event history + SSE replay/poll/heartbeat/close; load, chaos and event-query reports pending | **in progress** (6/17 tasks) |
 | [M4 — MCP gateway, policy, budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed tool calls with deny-by-default policy, one-time approvals and token/cost budgets | adversarial matrix, audit sample, cost report | not started |
 | [M5 — Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired comparison of two agent versions and a read-only React/TypeScript console | golden-set diff and Playwright report | not started |
 | [M6 — Delivery and operations](docs/milestones/M6-production-delivery.md) | Reproducible deployment, SLO, runbook, rollback drill and release evidence | clean-start, final verification and release review reports | not started |
@@ -38,13 +38,13 @@ content-addressed blob store + fail-closed restore, fixtures, profiling + full 2
 and `RUNNER=sandbox` worker/API wiring with workspace restore/snapshot (manifest ref in run
 output). ADR 002/003 accepted; M2 gate passed 14/14 tasks, 9/9 checks.
 
-M3-T01..T05 are done: trigger identity columns (`trigger_key` partial unique index, `schedule_id`
+M3-T01..T06 are done: trigger identity columns (`trigger_key` partial unique index, `schedule_id`
 FK) + `schedules` table, the advisory-lock scheduler loop (cron slot math, deterministic trigger
 key, one run per due slot, overdue no burst), DST-aware slots with skipped/missed-slot warnings,
 the signed HMAC webhook trigger (`POST /webhooks/{source}`, ±300 s skew, constant-time compare,
-delivery-id/body-hash dedupe), `/schedules` CRUD with validation/recompute and the
-`POST /runs?trigger_type=chat` variant (agent-scoped hashed trigger key). Next: M3-T06 cursor
-pagination + SSE stream, then recovery fencing, observability and load/chaos reports.
+delivery-id/body-hash dedupe), `/schedules` CRUD with validation/recompute, the
+`POST /runs?trigger_type=chat` variant, and cursor event history + SSE replay/poll/heartbeat/close.
+Next: M3-T07 lease/token fencing + reaper, then observability and load/chaos reports.
 
 ## Non-goals
 

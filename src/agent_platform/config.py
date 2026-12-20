@@ -81,6 +81,8 @@ class Settings:
     scheduler_enabled: bool = False
     scheduler_tick_seconds: float = 1.0
     webhook_secrets: dict[str, str] = field(default_factory=dict)
+    sse_poll_ms: int = 300
+    sse_heartbeat_seconds: float = 15.0
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -101,4 +103,6 @@ class Settings:
             scheduler_enabled=_bool("SCHEDULER_ENABLED", False),
             scheduler_tick_seconds=_float("SCHEDULER_TICK_SECONDS", 1.0),
             webhook_secrets=_webhook_secrets(),
+            sse_poll_ms=_int("SSE_POLL_MS", 300),
+            sse_heartbeat_seconds=_float("SSE_HEARTBEAT_SECONDS", 15.0),
         )
