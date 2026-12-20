@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T11 complete (11/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; OTel traces; Prometheus metrics + `/metrics` + request-latency middleware with bounded labels |
+| Status | in progress — M3-T01..T12 complete (12/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; OTel traces + Prometheus metrics + JSON logs + event taxonomy; `reports/m3-observability.md` complete |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |
 | Design | [003-scheduler-observability-recovery.md](../design/003-scheduler-observability-recovery.md) |
 | ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
-| Reports | `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md`, `reports/m3-observability.md` (all not started) |
+| Reports | `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` (not started); `reports/m3-observability.md` complete (M3-T12) |
 | Effort | 6-9 focused sessions; load/chaos harnesses written before measuring |
 
 ## 1. Why this slice

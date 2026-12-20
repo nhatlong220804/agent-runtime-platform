@@ -161,5 +161,11 @@ class ScheduleService:
                 schedule_id,
                 timezone,
                 wall.isoformat(),
+                extra={
+                    "event": "scheduler_skipped_nonexistent_local_slot",
+                    "schedule_id": schedule_id,
+                    "timezone": timezone,
+                    "slot_local": wall.isoformat(),
+                },
             )
         return result

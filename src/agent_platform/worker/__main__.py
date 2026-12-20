@@ -11,6 +11,7 @@ import logging
 from ..config import Settings
 from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import SystemClock
+from ..observability.logs import configure_json_logging
 from ..service.queue import RQQueue
 from .jobs import QUEUE_NAME
 
@@ -18,9 +19,7 @@ logger = logging.getLogger("agent_platform.worker")
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
-    )
+    configure_json_logging(component="worker", level=logging.INFO)
     settings = Settings.from_env()
     engine = make_engine(settings.database_url)
     repository = SqlRepository(make_session_factory(engine))
@@ -31,6 +30,7 @@ def main() -> None:
         "scheduler enabled=%s tick_seconds=%s",
         settings.scheduler_enabled,
         settings.scheduler_tick_seconds,
+        extra={"event": "scheduler_flag"},
     )
     if settings.scheduler_enabled:
         from ..scheduler.loop import Scheduler, start_scheduler_thread
@@ -42,6 +42,7 @@ def main() -> None:
         settings.reaper_enabled,
         settings.reaper_tick_seconds,
         settings.reaper_grace_seconds,
+        extra={"event": "reaper_flag"},
     )
     if settings.reaper_enabled:
         from ..service.reaper import Reaper, start_reaper_thread

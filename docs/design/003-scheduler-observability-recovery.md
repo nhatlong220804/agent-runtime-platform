@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M3-T01..T11 implemented — triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; OTel traces + RQ traceparent; Prometheus metrics + `/metrics`; 11/17 tasks) |
+| Status | in progress (M3-T01..T12 implemented — triggers + schedules + cursor/SSE; lease/token fencing + reaper + zombie rejection; OTel traces + Prometheus metrics + JSON logs + taxonomy; 12/17 tasks) |
 | Milestone | [M3](../milestones/M3-scheduler-observability-recovery.md) |
 | Related ADRs | [004-trigger-identity-and-schedule](../adr/004-trigger-identity-and-schedule.md), [005-recovery-fencing](../adr/005-recovery-fencing.md), [007-observability-standard](../adr/007-observability-standard.md) |
 | Measured results | not measured yet; target `reports/load_test.md`, `reports/chaos.md`, `reports/event_query.md` |

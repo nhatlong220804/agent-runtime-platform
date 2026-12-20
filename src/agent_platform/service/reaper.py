@@ -113,6 +113,11 @@ class Reaper:
                         "reaper_enqueue_failed run_id=%s error=%s run stays queued",
                         run_id,
                         exc,
+                        extra={
+                            "event": "reaper_enqueue_failed",
+                            "run_id": run_id,
+                            "error": str(exc),
+                        },
                     )
         return ReaperReport(
             requeued=tuple(run_id for run_id, _ in requeued),
@@ -264,7 +269,9 @@ class Reaper:
             try:
                 self.tick()
             except Exception:
-                logger.exception("reaper tick failed")
+                logger.exception(
+                    "reaper tick failed", extra={"event": "reaper_tick_failed"}
+                )
             stop.wait(self.tick_seconds)
 
 

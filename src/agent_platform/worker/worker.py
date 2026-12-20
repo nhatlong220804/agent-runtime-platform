@@ -133,6 +133,13 @@ class Worker:
                         run.id,
                         run.attempt,
                         self.worker_id,
+                        extra={
+                            "event": "stale_worker_rejected",
+                            "run_id": run.id,
+                            "attempt": run.attempt,
+                            "worker_id": self.worker_id,
+                            "stage": "heartbeat",
+                        },
                     )
                     heartbeat_lost_logged = True
                 last_heartbeat = now
@@ -226,6 +233,13 @@ class Worker:
             run.attempt,
             self.worker_id,
             stage,
+            extra={
+                "event": "stale_worker_rejected",
+                "run_id": run.id,
+                "attempt": run.attempt,
+                "worker_id": self.worker_id,
+                "stage": stage,
+            },
         )
         return WorkerOutcome("stale", run.id)
 

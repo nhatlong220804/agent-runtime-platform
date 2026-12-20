@@ -95,7 +95,9 @@ class Scheduler:
             try:
                 self.tick()
             except Exception:
-                logger.exception("scheduler tick failed")
+                logger.exception(
+                    "scheduler tick failed", extra={"event": "scheduler_tick_failed"}
+                )
             stop.wait(self.tick_seconds)
 
     def _process_batch(self, now: datetime) -> TickReport:
@@ -129,6 +131,11 @@ class Scheduler:
                         row.id,
                         due_slot.isoformat(),
                         trigger_key,
+                        extra={
+                            "event": "scheduler_deduplicated",
+                            "schedule_id": row.id,
+                            "slot": due_slot.isoformat(),
+                        },
                     )
                 else:
                     run, events = new_run(
@@ -163,6 +170,12 @@ class Scheduler:
                         row.id,
                         row.timezone,
                         wall.isoformat(),
+                        extra={
+                            "event": "scheduler_skipped_nonexistent_local_slot",
+                            "schedule_id": row.id,
+                            "timezone": row.timezone,
+                            "slot_local": wall.isoformat(),
+                        },
                     )
                 first_after_due = next_cron_occurrence(
                     row.cron_expr, row.timezone, after=due_slot
@@ -175,6 +188,13 @@ class Scheduler:
                         due_slot.isoformat(),
                         first_after_due.isoformat(),
                         next_run.isoformat(),
+                        extra={
+                            "event": "scheduler_skipped_missed_slots",
+                            "schedule_id": row.id,
+                            "due_slot": due_slot.isoformat(),
+                            "first_skipped_slot": first_after_due.isoformat(),
+                            "next_run_at": next_run.isoformat(),
+                        },
                     )
                 row.last_slot_utc = due_slot
                 row.next_run_at = next_run
@@ -197,6 +217,11 @@ class Scheduler:
                     "scheduler_enqueue_failed run_id=%s error=%s run stays queued",
                     run_id,
                     exc,
+                    extra={
+                        "event": "scheduler_enqueue_failed",
+                        "run_id": run_id,
+                        "error": str(exc),
+                    },
                 )
 
 

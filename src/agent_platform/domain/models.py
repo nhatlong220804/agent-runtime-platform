@@ -27,6 +27,7 @@ EVENT_MESSAGE_MAX = 500
 EV_CREATED = "run.created"
 EV_QUEUED = "run.queued"
 EV_STARTED = "run.started"
+EV_HEARTBEAT = "run.heartbeat"
 EV_RETRY_SCHEDULED = "run.retry_scheduled"
 EV_SUCCEEDED = "run.succeeded"
 EV_FAILED = "run.failed"
@@ -34,6 +35,21 @@ EV_TIMED_OUT = "run.timed_out"
 EV_CANCEL_REQUESTED = "run.cancel_requested"
 EV_CANCELLED = "run.cancelled"
 EV_RECOVERED = "run.recovered"
+TAXONOMY_EVENTS = frozenset(
+    {
+        EV_CREATED,
+        EV_QUEUED,
+        EV_STARTED,
+        EV_HEARTBEAT,
+        EV_RETRY_SCHEDULED,
+        EV_SUCCEEDED,
+        EV_FAILED,
+        EV_TIMED_OUT,
+        EV_CANCEL_REQUESTED,
+        EV_CANCELLED,
+        EV_RECOVERED,
+    }
+)
 
 
 def _bounded_str(value: Any, name: str, lo: int, hi: int) -> str:

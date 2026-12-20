@@ -4,8 +4,8 @@ Every report answers the same four questions in the same order: **Measured / Wor
 Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
 measurements yet is `in progress`, not passed. Numbers in the README or docs must link to a report here.
 
-**Status (2026-12-20): 4 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
-`snapshot_benchmark.md`, `sandbox_security.md`); all other reports `not started`.**
+**Status (2026-12-20): 5 of 15 reports complete (`m1-verification.md`, `m2-environment.md`,
+`snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`); all other reports `not started`.**
 
 ## Milestone gate reports
 
@@ -18,7 +18,7 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 | [load_test.md](load_test.md) | M3 | What are API p95, queue wait and e2e run times at 30-50 concurrent runs? | not started | — |
 | [chaos.md](chaos.md) | M3 | How long is recovery after worker kill; do zombie/Redis/duplicate-scheduler cases behave as designed? | not started | — |
 | [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | not started | — |
-| [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | not started | — |
+| [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | complete — telemetry sanity (M3-T10..T12) | Span tree `run.create`→`queue.enqueue`→`worker.claim`→`sandbox.execute`→`worker.complete` with run_id/attempt attrs + RQ job meta traceparent + `runs.trace_id`; 10 metric names with bounded labels, `/metrics` sample 64 lines (<=350 test bound), forbidden labels absent; scripted event taxonomy incl. reaper recovery; JSON log sample redacted |
 | [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | not started | — |
 | [model_cost.md](model_cost.md) | M4 | Are per-run budgets pre-checked, post-accounted, versioned and honest about unknown? | not started | — |
 | [version_diff.md](version_diff.md) | M5 | Do two real RAG versions produce a paired, explainable diff (≥1 regression or honest negative)? | not started | — |

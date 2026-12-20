@@ -85,3 +85,10 @@ def test_settings_otel_defaults_and_env_parsing(monkeypatch):
     assert Settings.from_env().otel_enabled is False
     monkeypatch.setenv("OTEL_ENABLED", "true")
     assert Settings.from_env().otel_enabled is True
+
+
+def test_settings_log_json_defaults_and_env_parsing(monkeypatch):
+    monkeypatch.delenv("LOG_JSON", raising=False)
+    assert Settings.from_env().log_json is False
+    monkeypatch.setenv("LOG_JSON", "true")
+    assert Settings.from_env().log_json is True

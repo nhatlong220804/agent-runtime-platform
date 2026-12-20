@@ -18,6 +18,8 @@ are derived from saved runs and events.
 `run.created`, `run.queued`, `run.started`, `run.heartbeat`, `run.retry_scheduled`,
 `run.succeeded`, `run.failed`, `run.timed_out`, `run.cancel_requested`, `run.cancelled`,
 `run.recovered`, and later `tool.requested`, `tool.decided`, `approval.requested`.
+`run.heartbeat` is a reserved taxonomy type in M3: heartbeats update `heartbeat_at` and
+`lease_expires_at` rather than appending an event row (avoiding a write every 5 s per run).
 
 Terminal events are `run.succeeded`, `run.failed`, `run.timed_out`, and `run.cancelled`.
 Each terminal event must be idempotent per run attempt/state transition.

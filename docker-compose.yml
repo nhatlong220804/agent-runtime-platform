@@ -18,6 +18,7 @@ x-app-env: &app-env
   REAPER_TICK_SECONDS: "1"
   REAPER_GRACE_SECONDS: "10"
   OTEL_ENABLED: "true"
+  LOG_JSON: "true"
 
 services:
   postgres:

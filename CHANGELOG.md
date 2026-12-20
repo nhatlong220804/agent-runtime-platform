@@ -5,6 +5,28 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T12 JSON logs with redaction, event taxonomy and m3-observability report (2026-12-20)
+
+- `observability/logs.py`: `JsonFormatter`/`build_json_handler`/`configure_json_logging` JSON
+  lines with `ts`, `level`, `component`, `event`, `run_id`, `attempt`, `msg`, `error_code` and
+  sanitized extras; recursive redaction of secrets/PII keys, Bearer/Basic credentials,
+  `key=value` secrets and e-mail addresses. Structured extras/events on worker/scheduler/reaper
+  logs; `LOG_JSON` config for API JSON logging (compose true/default false) and JSON worker
+  entrypoint.
+- `EV_HEARTBEAT` + `TAXONOMY_EVENTS` constants; scripted event taxonomy test (success, retry,
+  failure, timeout, cancel queued/running, lease reaper recovery, heartbeat taxonomy without
+  event row); `OBSERVABILITY_AND_EVIDENCE.md` documents the reserved heartbeat event type.
+- Completed `reports/m3-observability.md` (span tree, RQ traceparent evidence, metrics
+  names/labels/scrape sample with 64 lines and <=350 test bound, forbidden labels, event
+  taxonomy table, redacted JSON log sample, gate checklist, worse-than-expected items,
+  limitations); `reports/README.md` 5/15 complete.
+- Tests: log formatter required fields/redaction/nested sanitization/configure handler,
+  taxonomy sequences, `LOG_JSON` config. Local PG 16/Redis 7 + Docker sandbox: 59 integration
+  passed; 341 non-integration (336 passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 12/17, total 47/95), STATUS (reports 5/15), M3 milestone/design status,
+  design_notes Vietnamese log + logs pattern/observability scope update, M3 session log,
+  README/ROADMAP, CONSTRAINTS `LOG_JSON` default.
+
 ### Added — M3-T11 low-cardinality Prometheus metrics, `/metrics` and request-latency middleware (2026-12-20)
 
 - `observability/metrics.py`: `Metrics` registry exposing design metric names (runs created/

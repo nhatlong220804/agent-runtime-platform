@@ -21,6 +21,7 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
+from ..observability.logs import configure_json_logging
 from ..observability.metrics import Metrics
 from ..observability.tracing import Tracing, tracing_from_settings
 from ..service.queue import Queue, RQQueue
@@ -59,6 +60,8 @@ def create_app(
     metrics: Metrics | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    if settings.log_json:
+        configure_json_logging(component="api")
     clock = clock or SystemClock()
     tracing = tracing or tracing_from_settings(settings)
     metrics = metrics if metrics is not None else Metrics()
