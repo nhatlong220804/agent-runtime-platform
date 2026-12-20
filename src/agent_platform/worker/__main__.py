@@ -1,7 +1,7 @@
 """Worker entry point: `python -m agent_platform.worker`.
 
-Runs the RQ worker for the `runs` queue. Before consuming jobs it performs the M1 stale-run
-recovery primitive (best effort) and re-enqueues recovered run ids.
+Runs the RQ worker for the `runs` queue and starts the scheduler and reaper background roles
+when enabled by `SCHEDULER_ENABLED` / `REAPER_ENABLED`. Flags and intervals are logged once.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from ..config import Settings
 from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import SystemClock
 from ..service.queue import RQQueue
-from ..service.runs import RunService
 from .jobs import QUEUE_NAME
 
 logger = logging.getLogger("agent_platform.worker")
@@ -28,14 +27,6 @@ def main() -> None:
     clock = SystemClock()
     queue = RQQueue(settings.redis_url, queue_name=QUEUE_NAME)
 
-    try:
-        service = RunService(repository, clock, settings)
-        for run_id in service.recover_stale_runs():
-            queue.enqueue(run_id)
-            logger.info("requeued stale run %s", run_id)
-    except Exception as exc:  # recovery is best effort at startup
-        logger.warning("stale recovery skipped: %s", exc)
-
     logger.info(
         "scheduler enabled=%s tick_seconds=%s",
         settings.scheduler_enabled,
@@ -45,6 +36,17 @@ def main() -> None:
         from ..scheduler.loop import Scheduler, start_scheduler_thread
 
         start_scheduler_thread(Scheduler(engine, queue, clock, settings=settings))
+
+    logger.info(
+        "reaper enabled=%s tick_seconds=%s grace_seconds=%s",
+        settings.reaper_enabled,
+        settings.reaper_tick_seconds,
+        settings.reaper_grace_seconds,
+    )
+    if settings.reaper_enabled:
+        from ..service.reaper import Reaper, start_reaper_thread
+
+        start_reaper_thread(Reaper(repository, clock, settings, queue=queue))
 
     from rq import Worker as RQWorker
 

@@ -126,6 +126,18 @@ class InMemoryRepository:
             stale.sort(key=lambda r: r.heartbeat_at or cutoff)
             return [_clone_run(r) for r in stale[:limit]]
 
+    def list_expired_leases(self, cutoff: datetime, limit: int = 100) -> list[Run]:
+        with self._lock:
+            expired = [
+                r
+                for r in self._runs.values()
+                if r.status == RunStatus.RUNNING
+                and r.lease_expires_at is not None
+                and r.lease_expires_at < cutoff
+            ]
+            expired.sort(key=lambda r: (r.lease_expires_at, r.id))
+            return [_clone_run(r) for r in expired[:limit]]
+
     def create_run(self, run: Run, events: Sequence[RunEvent]) -> Run:
         with self._lock:
             for existing in self._runs.values():

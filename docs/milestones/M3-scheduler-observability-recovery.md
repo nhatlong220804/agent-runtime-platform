@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M3-T01..T07 complete (7/17 tasks); triggers + schedules + cursor/SSE; lease columns, token-minting claim, token-guarded heartbeat/completion (5 s / 30 s TTL) |
+| Status | in progress — M3-T01..T08 complete (8/17 tasks); triggers + schedules + cursor/SSE; lease/token fencing + guarded reaper (backoff/fail/cancel, no double recovery) |
 | Milestone | M3 of 6 |
 | Objective | Operate runs across triggers and prove queue wait, failure visibility and recovery using real services |
 | Dependencies | M1 + M2 gates passed |

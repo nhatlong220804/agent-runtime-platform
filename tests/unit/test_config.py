@@ -61,3 +61,20 @@ def test_settings_heartbeat_and_lease_defaults_and_env_parsing(monkeypatch):
     overridden = Settings.from_env()
     assert overridden.heartbeat_seconds == 2.5
     assert overridden.lease_ttl_seconds == 15.0
+
+
+def test_settings_reaper_defaults_and_env_parsing(monkeypatch):
+    for name in ("REAPER_ENABLED", "REAPER_TICK_SECONDS", "REAPER_GRACE_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    defaults = Settings.from_env()
+    assert defaults.reaper_enabled is False
+    assert defaults.reaper_tick_seconds == 1.0
+    assert defaults.reaper_grace_seconds == 10.0
+
+    monkeypatch.setenv("REAPER_ENABLED", "true")
+    monkeypatch.setenv("REAPER_TICK_SECONDS", "0.5")
+    monkeypatch.setenv("REAPER_GRACE_SECONDS", "2.5")
+    overridden = Settings.from_env()
+    assert overridden.reaper_enabled is True
+    assert overridden.reaper_tick_seconds == 0.5
+    assert overridden.reaper_grace_seconds == 2.5

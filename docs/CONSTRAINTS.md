@@ -43,7 +43,7 @@ affected milestone.
 | `RUN_INPUT_MAX_BYTES` | 16 KiB | approximate serialized input budget |
 | Worker heartbeat | 5 seconds | meaningful only with a longer-running runner |
 
-## M3 trigger, stream and lease defaults
+## M3 trigger, stream, lease and reaper defaults
 
 | Setting | Default | Notes |
 |---|---:|---|
@@ -55,6 +55,9 @@ affected milestone.
 | `SSE_HEARTBEAT_SECONDS` | `15` | `: ping` comment heartbeat interval |
 | `HEARTBEAT_SECONDS` | `5` | worker heartbeat interval extending the lease |
 | `LEASE_TTL_SECONDS` | `30` | per-attempt lease expiry (lease timestamps use the injectable clock; DB-clock skew item open for M3 close) |
+| `REAPER_ENABLED` | `false` | worker starts the reaper thread; compose sets `true` |
+| `REAPER_TICK_SECONDS` | `1` | reaper tick interval |
+| `REAPER_GRACE_SECONDS` | `10` | grace beyond lease expiry before recovery |
 
 ## Security
 

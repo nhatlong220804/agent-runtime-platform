@@ -319,6 +319,24 @@ class SqlRepository:
             )
             return [row_to_run(r) for r in rows]
 
+    def list_expired_leases(self, cutoff: datetime, limit: int = 100) -> list[Run]:
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(RunRow)
+                    .where(
+                        RunRow.status == RunStatus.RUNNING,
+                        RunRow.lease_expires_at.is_not(None),
+                        RunRow.lease_expires_at < cutoff,
+                    )
+                    .order_by(RunRow.lease_expires_at.asc(), RunRow.id.asc())
+                    .limit(limit)
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_run(r) for r in rows]
+
     # -- write ------------------------------------------------------------
 
     def create_run(self, run: Run, events: Sequence[RunEvent]) -> Run:

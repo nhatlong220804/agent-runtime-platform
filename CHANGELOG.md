@@ -5,6 +5,29 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M3-T08 lease-expiry reaper with backoff/fail/cancel branches (2026-12-20)
+
+- `service/reaper.py`: `Reaper.tick` selects running runs with `lease_expires_at < now -
+  REAPER_GRACE_SECONDS` and applies guarded recovery: cancel-requested → cancelled; attempts
+  exhausted → failed `lease_expired`; otherwise queued with exponential backoff
+  (`available_at = now + backoff(attempt)`) plus delayed enqueue, emitting `run.recovered` and
+  `run.retry_scheduled`/`run.failed`/`run.cancelled`. Guarded updates include `attempt_token` and
+  the candidate's `lease_expires_at`, so a second reaper, worker completion or late heartbeat
+  wins with zero reaper rows/events. `run_forever` + `start_reaper_thread`.
+- Repositories add `list_expired_leases`; `Settings.reaper_enabled` / `reaper_tick_seconds` /
+  `reaper_grace_seconds` from `REAPER_ENABLED` / `REAPER_TICK_SECONDS` / `REAPER_GRACE_SECONDS`;
+  compose enables the reaper; `.env.example` documents names; worker logs scheduler/reaper flags
+  once, starts the reaper thread when enabled, and no longer calls the M1 startup heartbeat-stale
+  recovery primitive (reaper is the production recovery path).
+- Tests: unit grace boundary/backoff growth/exhausted/cancel/stale-candidate double recovery/
+  completion race/late heartbeat/null lease ignored/run_forever/thread/config; real-PG requeue+
+  reclaim fencing, exhausted fail, cancel, two reaper instances across 4 runs, completion and
+  late-heartbeat guards. Local PG 16/Redis 7 + Docker sandbox: 56 integration passed; 322
+  non-integration (317 passed, 5 skipped local); ruff clean.
+- Docs: TASK_BOARD (M3 8/17, total 43/95), STATUS, M3 milestone/design status, design_notes
+  Vietnamese log + reaper pattern/boundary update, M3 session log, README/ROADMAP, CONSTRAINTS
+  reaper defaults.
+
 ### Added — M3-T07 lease columns, token-minting claim and token-guarded writes (2026-12-20)
 
 - Alembic `0003_m3_leases`: nullable `runs.attempt_token` uuid, `lease_owner`, `lease_expires_at`
