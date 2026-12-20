@@ -51,6 +51,15 @@ def _put_checked(store: BlobStore, scanned: ScannedFile, expected: str) -> None:
         raise ManifestError(f"workspace changed during snapshot: {scanned.path}")
 
 
+def _split_chunks(items: list, jobs: int) -> list[list]:
+    """Split into at most `jobs` balanced chunks; fixed deterministic partition."""
+    if not items:
+        return []
+    count = min(jobs, len(items))
+    size = (len(items) + count - 1) // count
+    return [items[i : i + size] for i in range(0, len(items), size)]
+
+
 def snapshot_workspace(
     workspace: str | Path,
     store: BlobStore,
@@ -70,14 +79,26 @@ def snapshot_workspace(
         if jobs == 1:
             results = dict(_ingest_one(store, scanned) for scanned in tree.files)
         else:
+            def ingest_chunk(chunk: list[ScannedFile]) -> list[tuple[str, tuple[int, str]]]:
+                return [_ingest_one(store, scanned) for scanned in chunk]
+
             with ThreadPoolExecutor(max_workers=jobs) as pool:
-                results = dict(pool.map(lambda item: _ingest_one(store, item), tree.files))
+                results = {}
+                for part in pool.map(
+                    ingest_chunk, _split_chunks(tree.files, jobs)
+                ):
+                    results.update(part)
     else:
         if jobs == 1:
             results = dict(_hash_one(scanned) for scanned in tree.files)
         else:
+            def hash_chunk(chunk: list[ScannedFile]) -> list[tuple[str, tuple[int, str]]]:
+                return [_hash_one(scanned) for scanned in chunk]
+
             with ThreadPoolExecutor(max_workers=jobs) as pool:
-                results = dict(pool.map(_hash_one, tree.files))
+                results = {}
+                for part in pool.map(hash_chunk, _split_chunks(tree.files, jobs)):
+                    results.update(part)
         missing: list[tuple[ScannedFile, str]] = []
         for scanned in tree.files:
             expected = results[scanned.path][1]
@@ -88,11 +109,15 @@ def snapshot_workspace(
                 for scanned, expected in missing:
                     _put_checked(store, scanned, expected)
             else:
+                def put_chunk(chunk: list[tuple[ScannedFile, str]]) -> None:
+                    for scanned, expected in chunk:
+                        _put_checked(store, scanned, expected)
+
                 with ThreadPoolExecutor(max_workers=jobs) as pool:
                     list(
                         pool.map(
-                            lambda pair: _put_checked(store, pair[0], pair[1]),
-                            missing,
+                            put_chunk,
+                            _split_chunks(missing, jobs),
                         )
                     )
 
@@ -178,13 +203,12 @@ def restore_workspace(
             for entry in file_entries:
                 _write_restored_file(store, staging_str, entry)
         else:
+            def write_chunk(chunk: list[ManifestEntry]) -> None:
+                for entry in chunk:
+                    _write_restored_file(store, staging_str, entry)
+
             with ThreadPoolExecutor(max_workers=jobs) as pool:
-                list(
-                    pool.map(
-                        lambda entry: _write_restored_file(store, staging_str, entry),
-                        file_entries,
-                    )
-                )
+                list(pool.map(write_chunk, _split_chunks(file_entries, jobs)))
 
         for entry in manifest.entries:
             if entry.type == "symlink":

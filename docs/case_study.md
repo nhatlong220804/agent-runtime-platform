@@ -61,7 +61,12 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
   Path construction and repeated per-file `mkdir` dominating (hashing 2.2%/5.1%); caching
   directories and using string paths in the hot path cut cProfile elapsed by about 2x
   (snapshot 3.79→1.84 s, restore 3.42→1.69 s) with identical fail-closed checks; packing was
-  excluded from profile evidence. No final speedup claim yet — full 20k–50k matrix is pending.
+  excluded from profile evidence. The full 20k/50k × dupes 0/30/70% matrix (5 reps, Linux
+  container) shows `tar` as the fastest baseline on snapshot and restore; `incremental_warm`
+  snapshot is ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel
+  threads are slower than copy/tar; dedup bytes equal unique content (70.5% less than copy at
+  70% dupes/50k). The >=40–60% target is not met and no speedup is claimed; CAS is retained for
+  integrity, deterministic manifests and dedup bytes.
 
 ## Trade-offs and open limitations
 
@@ -72,13 +77,13 @@ and [`reports/sandbox_security.md`](../reports/sandbox_security.md).
 - The blob store, fail-closed restore, fixture/property suite and optimisation candidates
   (single-pass ingest, parallel jobs, incremental warm, parallel/direct-staging restore) are
   implemented and unit-tested, profiled with pathlib/mkdir hotspots fixed (~2x cProfile
-  improvement on 20k container files); the full 20k–50k matrix and `RUNNER=sandbox` wiring are
-  next. No speedup is claimed yet.
+  improvement on 20k container files), and measured in the full 20k–50k matrix with honest
+  losses; `RUNNER=sandbox` wiring and the M2 gate close are next. No speedup is claimed.
 - The platform is not production-ready: no auth, triggers, observability, tool governance,
   console or high availability yet.
 
 ## Next
 
-Profile the selected snapshot/restore path (cProfile + py-spy), run and report the full
-20k–50k × dupes 0/30/70% benchmark on the recorded hardware, then wire the sandbox runner into
-the worker behind `RUNNER=sandbox`.
+Wire the sandbox runner into the worker behind `RUNNER=sandbox` with workspace restore/snapshot
+on the run, accept ADR 002/003 and close the M2 gate; then continue with M3 triggers,
+observability and recovery.

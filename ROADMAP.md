@@ -25,7 +25,7 @@ with evidence. The live board is [`docs/STATUS.md`](docs/STATUS.md) and the task
 | Milestone | Objective | Main evidence | Status |
 |---|---|---|---|
 | [M1 — Durable run foundation](docs/milestones/M1-foundation.md) | Idempotent run API → PostgreSQL → Redis/RQ → worker lifecycle | 80 unit/API + 12 integration tests, compose smoke, [`m1-verification.md`](reports/m1-verification.md) | **complete** |
-| [M2 - Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution and a fast, correct content-addressed workspace store | 17 Docker integration tests, manifest v1 + blob store/restore + fixtures, T09 pilot, T10 generator/harness/matrix commands, T11 cProfile/py-spy + ~2x path fix ([`snapshot_benchmark.md`](reports/snapshot_benchmark.md) in progress), 20k-50k file benchmark run (pending T12) | **in progress** (11/14 tasks) |
+| [M2 - Sandbox + workspace](docs/milestones/M2-sandbox-workspace.md) | Isolated per-run execution and a fast, correct content-addressed workspace store | 17 Docker integration tests, manifest v1 + blob store/restore + fixtures, T09 pilot, T10 generator/harness/matrix commands, T11 cProfile/py-spy + ~2x path fix, T12 full 20k–50k matrix + complete [`snapshot_benchmark.md`](reports/snapshot_benchmark.md) (tar fastest; incremental warm snapshot 31–35% faster than copy but slower than tar; target not met, no speedup claim) | **in progress** (12/14 tasks) |
 | [M3 — Triggers, observability, recovery](docs/milestones/M3-scheduler-observability-recovery.md) | Cron/webhook/chat triggers, event stream, traces/metrics/logs, attempt-token fencing and crash recovery | load, chaos and event-query reports | not started |
 | [M4 — MCP gateway, policy, budgets](docs/milestones/M4-mcp-gateway-policy.md) | Governed tool calls with deny-by-default policy, one-time approvals and token/cost budgets | adversarial matrix, audit sample, cost report | not started |
 | [M5 — Version diff + console](docs/milestones/M5-version-diff-console.md) | Paired comparison of two agent versions and a read-only React/TypeScript console | golden-set diff and Playwright report | not started |
@@ -40,10 +40,10 @@ restore fixture/property suite, and optimisation candidates (single-pass ingest,
 incremental warm, direct staging restore) compared in a 1,500-file T09 pilot, plus the
 deterministic dataset generator/harness and full-matrix commands (T10), plus cProfile/py-spy
 profiling that found pathlib/repeated-mkdir overhead and a ~2x path fix (T11; packing excluded
-from profile evidence).
+from profile evidence), and the full 20k/50k × dupes 0/30/70% matrix + report (T12; no
+speedup target met; losses documented).
 
-Next: full 20k–50k × dupes 0/30/70% matrix run + final report (T12), wiring `RUNNER=sandbox`
-into the worker (T13), and M2 gate close-out (T14).
+Next: wiring `RUNNER=sandbox` into the worker/API (T13) and M2 gate close-out (T14).
 
 ## Non-goals
 

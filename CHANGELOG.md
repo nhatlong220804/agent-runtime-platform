@@ -5,6 +5,24 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M2-T12 full 20k/50k benchmark matrix and completed snapshot_benchmark report (2026-12-20)
+
+- Ran full matrix 20k/50k × dupes 0%/30%/70% (seed 42, 1 warm-up + 5 reps, jobs=2, `verify first`
+  disclosed cadence, Linux container overlayfs) via `scripts/run_bench_matrix.py`; raw JSON in
+  `reports/local/bench-matrix/` (~16 min total; all restores verified true).
+- Completed `reports/snapshot_benchmark.md`: 6 combo tables with p50/p95 snapshot/restore and
+  stored bytes, T11 profile section, summary/losses, decision, limitations, ticked 6/6 report
+  gate items. Key result: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster
+  than copy but ~4–5x slower than tar; cold CAS/restore and parallel threads (2.0–2.5x slower
+  on Linux overlayfs) lose; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k);
+  >=40–60% speedup target NOT met and no speedup claim.
+- Harness/impl tweaks: chunked parallel worker partitions (≤ jobs tasks), `incremental_warm`
+  uses jobs=1 to isolate incremental, dataset stats re-derived from tree + dupes/seed defaults.
+- Updated `reports/README.md` (3/15 complete), `CLAIMS_REGISTER` C-04 measured/target not met,
+  `STATUS`/`TASK_BOARD` (M2 12/14, total 33/95), M2 milestone gate ticks, design 002/ADR 002
+  Spec vs reality, `design_notes.md` Vietnamese log, case study, M2 session log,
+  README/ROADMAP/docs map. Tests 206 non-integration (201 passed, 5 skipped local), ruff clean.
+
 ### Added — M2-T11 cProfile + py-spy profiling and profile-driven path optimisation (2026-12-20)
 
 - `scripts/profile_workspace.py`: cProfile/py-spy target for snapshot or restore on a

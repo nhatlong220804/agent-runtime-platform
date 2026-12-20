@@ -8,12 +8,13 @@ Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL stat
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
 the roadmap — tool governance, observability, version diffing and a small web console.
 
-> Status: **M1 complete and verified; M2 in progress** (M2-T01..T11: environment record, sandbox
+> Status: **M1 complete and verified; M2 in progress** (M2-T01..T12: environment record, sandbox
 > contract + Docker runner, isolation controls, bounded output, SIGTERM→grace→SIGKILL, workspace
 > manifest v1, content-addressed blob store + fail-closed restore, restore fixture/property
 > suite, optimisation candidates + pilot, benchmark generator/harness + full-matrix commands,
-> cProfile/py-spy profiling + profile-driven path optimisation). Full 20k–50k matrix run and
-> M3–M6 are not started. Every number below is measured and links to the report
+> cProfile/py-spy profiling + profile-driven path optimisation, full 20k–50k benchmark matrix
+> + completed report). Sandbox-runner wiring (M2-T13), M2 gate close (T14) and M3–M6 are not
+> started. Every number below is measured and links to the report
 > that produced it; see [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
@@ -71,7 +72,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | Non-integration test suite | **206 collected** (201 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"` |
-| Snapshot/restore benchmark | Pilot measured (1,500 files, 30% dupes, 3 reps): cold dedup/restore slower than copy/tar; `incremental_warm` snapshot beats copy but not tar; no speedup claim yet — full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
+| Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
 
@@ -236,10 +237,11 @@ CONTRIBUTING.md
   the workspace has a deterministic manifest v1, content-addressed blob store and fail-closed
   restore, plus the restore fixture/property suite and optimisation candidates in a 1,500-file
   pilot; harness + full-matrix commands (M2-T10) and cProfile/py-spy profiling + profile-driven
-  ~2x path fix (M2-T11) are done. Full 20k–50k matrix run + final report (M2-T12) and
-  `RUNNER=sandbox` worker wiring (M2-T13) are not done. Pilot shows cold CAS dedup/restore are
-  slower than copy/tar on this Windows host, while incremental warm snapshot beats copy but not
-  tar; no final speedup is claimed yet.
+  ~2x path fix (M2-T11), and the full 20k–50k benchmark matrix + report (M2-T12) are done.
+  Benchmark result: tar is the fastest baseline; incremental warm snapshot is ~31–35% faster
+  than copy but slower than tar; cold CAS/restore and parallel threads are slower; the >=40–60%
+  target is not met, so **no speedup is claimed**; CAS is kept for integrity/dedup/manifest.
+  `RUNNER=sandbox` worker wiring (M2-T13) and M2 gate close (M2-T14) are not done yet.
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **No attempt-token fencing yet.** Completion is guarded by `status`, `row_version` and

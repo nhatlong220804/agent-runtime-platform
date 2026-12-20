@@ -51,7 +51,7 @@ or a report line.
 | M2-T09 | S3 Optim | Dedup → parallel → (packing if profiled) → incremental | T08 | done |
 | M2-T10 | S4 Bench | Dataset generator + harness (20k/50k, dupes 0/30/70%) | — | done |
 | M2-T11 | S4 Bench | cProfile + py-spy evidence on selected path | T09,T10 | done |
-| M2-T12 | S4 Bench | `reports/snapshot_benchmark.md` with baselines, losses | T10,T11 | todo |
+| M2-T12 | S4 Bench | `reports/snapshot_benchmark.md` with baselines, losses | T10,T11 | done |
 | M2-T13 | S5 Integrate | RUNNER=sandbox wired into M1 worker; M1 suite green | T09 | todo |
 | M2-T14 | S5 Close | ADR 002/003 accepted; Spec vs reality; reports index | T12,T13 | todo |
 
@@ -140,9 +140,9 @@ or a report line.
 | Milestone | Tasks | Done |
 |---|---|---|
 | M1 | 21 | 21 |
-| M2 | 14 | 11 |
+| M2 | 14 | 12 |
 | M3 | 17 | 0 |
 | M4 | 17 | 0 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **32** |
+| **Total** | **95** | **33** |

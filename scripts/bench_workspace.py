@@ -161,7 +161,7 @@ class Runner:
 
             # Stored bytes are measured after snapshot, outside timing.
         elif method in ("dedup_seq", "dedup_parallel", "incremental_warm"):
-            jobs = self.jobs if method in ("dedup_parallel", "incremental_warm") else 1
+            jobs = self.jobs if method == "dedup_parallel" else 1
             if method == "incremental_warm":
                 store = self.work_root / "incremental-warm-store"
                 blob_store = BlobStore(store)
@@ -319,6 +319,13 @@ def run_benchmark(args) -> dict:
             ),
         }
     )
+    dataset_stats.setdefault("dupes_target", args.dupes)
+    dataset_stats.setdefault("seed", args.seed)
+    if "size_classes" not in dataset_stats:
+        dataset_stats["size_classes"] = (
+            "generator default distribution (see reports/snapshot_benchmark.md); "
+            "not re-derived when reusing --source"
+        )
 
     # Incremental/warm needs a pre-populated store before its warm-up round.
     li = None
