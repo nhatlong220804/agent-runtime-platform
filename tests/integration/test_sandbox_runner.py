@@ -122,7 +122,7 @@ def test_oom_facts(runner):
         )
     )
     assert result.error is None
-    assert result.oom_killed is True
+    assert result.oom_killed is True, result
     assert result.timed_out is False
     assert result.exit_code != 0
 
@@ -292,7 +292,7 @@ def test_worker_oom_maps_to_failed_sandbox_oom_once(env, docker_bin):
     assert outcome.outcome == "failed"
     final = env["repo"].get_run(run.id)
     assert final.status == RunStatus.FAILED
-    assert final.error_code == "sandbox_oom"
+    assert final.error_code == "sandbox_oom", (final.error_code, final.error_message)
     types = event_types(env, run.id)
     assert types.count("run.failed") == 1
     assert types.count("run.timed_out") == 0
