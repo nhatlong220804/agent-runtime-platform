@@ -5,6 +5,18 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M4-T01 locked policy order, reason codes, approval states and budget enums (2026-12-21)
+
+- `src/agent_platform/policy/enums.py` + `policy/__init__.py`: `PolicyEffect`, `ReasonCode` (21 design
+  values), `PolicyStage` IntEnum + `POLICY_ORDER` 10-stage table (check, reason codes, fail behaviour,
+  audited flag) matching design 004 §5.4; `ApprovalStatus`/`ApprovalDecision`/`APPROVAL_TRANSITIONS`
+  + `can_decide_approval`; `ToolCallStatus`; `BudgetField` (7 `run_budgets` fields with limit/usage/
+  counter sets).
+- `tests/unit/test_policy_enums.py`: 6 tests locking enum values, transition guards, budget-field sets
+  and exact stage order against the design doc.
+- Docs: M4 milestone/design status, TASK_BOARD (M4 1/17, total 53/95), STATUS, README/ROADMAP, docs
+  map, design_notes Vietnamese log, M4 session log.
+
 ### Changed — M3-T17 close: ADR 004/005/007 accepted, Spec vs reality and M3 gate passed 8/8 (2026-12-20)
 
 - Accepted ADR 004 (trigger identity and schedule), ADR 005 (recovery fencing) and ADR 007

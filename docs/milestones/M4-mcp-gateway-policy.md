@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | not started; depends on observable execution in M3 |
+| Status | in progress — M4-T01 complete (1/17 tasks): deterministic policy order table, reason codes, approval states/decisions/transitions, tool-call statuses and run-budget fields locked in code enums with unit tests |
 | Milestone | M4 of 6 |
 | Objective | Govern every model/tool action with validated inputs, explicit authorization, bounded cost and auditable outcomes |
 | Dependencies | M1-M3 gates passed |
