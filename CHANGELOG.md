@@ -5,6 +5,18 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M4-T02 registry and policy tables migration plus ORM models (2026-12-21)
+
+- Alembic `0005_m4_registry` (revises `0004_m3_trace`) creates `mcp_servers`, `tool_definitions`
+  (unique `(server_id, name, version)`, FK cascade, schema hash/risk class, name/version index) and
+  `policy_rules` (effect check `allow`/`deny`/`require_approval`, lookup index); downgrade drops
+  only the M4 tables and preserves M1-M3 data.
+- ORM rows `McpServerRow`, `ToolDefinitionRow`, `PolicyRuleRow` in `db/models.py`.
+- `tests/integration/test_migration_m4.py`: 2 PostgreSQL 16 tests covering upgrade/downgrade
+  cleanliness, duplicate server/tool-version rejection and invalid policy-effect rejection.
+- Docs: M4 milestone/design status, TASK_BOARD (M4 2/17, total 54/95), STATUS, README/ROADMAP, docs
+  map, design_notes Vietnamese log, M4 session log.
+
 ### Added — M4-T01 locked policy order, reason codes, approval states and budget enums (2026-12-21)
 
 - `src/agent_platform/policy/enums.py` + `policy/__init__.py`: `PolicyEffect`, `ReasonCode` (21 design

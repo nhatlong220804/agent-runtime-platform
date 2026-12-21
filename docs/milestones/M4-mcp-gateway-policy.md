@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M4-T01 complete (1/17 tasks): deterministic policy order table, reason codes, approval states/decisions/transitions, tool-call statuses and run-budget fields locked in code enums with unit tests |
+| Status | in progress — M4-T01..T02 complete (2/17 tasks): policy enums + 10-stage order table locked; migration `0005_m4_registry` creates `mcp_servers`, `tool_definitions`, `policy_rules` (upgrade/downgrade clean, unique server/name/version, effect check) verified on PostgreSQL 16 |
 | Milestone | M4 of 6 |
 | Objective | Govern every model/tool action with validated inputs, explicit authorization, bounded cost and auditable outcomes |
 | Dependencies | M1-M3 gates passed |

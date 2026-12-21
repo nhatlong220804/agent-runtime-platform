@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01 implemented — policy order table, reason codes, approval states, tool-call statuses and budget fields locked in `policy/enums.py` + `tests/unit/test_policy_enums.py`; 1/17 tasks) |
+| Status | in progress (M4-T01..T02 implemented — policy order/reason/approval/budget enums; migration `0005_m4_registry` for `mcp_servers`, `tool_definitions`, `policy_rules`; 2/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |

@@ -82,7 +82,7 @@ or a report line.
 | ID | Slice | Task | Depends | Status |
 |---|---|---|---|---|
 | M4-T01 | S0 Design | Lock policy order, reason codes, approval states, budget enums | M3 gate | done |
-| M4-T02 | S1 Registry | Migration: mcp_servers, tool_definitions, policy_rules | T01 | todo |
+| M4-T02 | S1 Registry | Migration: mcp_servers, tool_definitions, policy_rules | T01 | done |
 | M4-T03 | S1 Registry | Register/discover/list tools; schema hash; health | T02 | todo |
 | M4-T04 | S1 Registry | ToolAdapter protocol: fake in-process + real MCP stdio | T03 | todo |
 | M4-T05 | S2 Gateway | POST /tool-calls path: resolve → validate → policy → invoke → audit | T04 | todo |
@@ -142,7 +142,7 @@ or a report line.
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
-| M4 | 17 | 1 |
+| M4 | 17 | 2 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **53** |
+| **Total** | **95** | **54** |

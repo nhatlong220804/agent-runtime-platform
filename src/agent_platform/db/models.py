@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -100,6 +101,86 @@ class ScheduleRow(Base):
 
     __table_args__ = (
         Index("ix_schedules_enabled_next_run_at", "enabled", "next_run_at"),
+    )
+
+
+class McpServerRow(Base):
+    __tablename__ = "mcp_servers"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    transport: Mapped[str] = mapped_column(String(32), nullable=False)
+    endpoint: Mapped[str] = mapped_column(String(1024), nullable=False)
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    env_refs: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    health: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    health_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (UniqueConstraint("name", name="uq_mcp_servers_name"),)
+
+
+class ToolDefinitionRow(Base):
+    __tablename__ = "tool_definitions"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    server_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "mcp_servers.id",
+            name="fk_tool_definitions_server_id_mcp_servers",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    output_schema: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    schema_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_class: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "server_id",
+            "name",
+            "version",
+            name="uq_tool_definitions_server_name_version",
+        ),
+        Index("ix_tool_definitions_name_version", "name", "version"),
+    )
+
+
+class PolicyRuleRow(Base):
+    __tablename__ = "policy_rules"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    rule_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    tool_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    effect: Mapped[str] = mapped_column(String(32), nullable=False)
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "effect IN ('allow', 'deny', 'require_approval')",
+            name="ck_policy_rules_effect",
+        ),
+        Index(
+            "ix_policy_rules_tool_enabled_priority",
+            "tool_name",
+            "tool_version",
+            "enabled",
+            "priority",
+        ),
     )
 
 

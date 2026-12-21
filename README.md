@@ -9,7 +9,7 @@ dispatch, a Docker sandbox with isolation controls, a deterministic workspace ma
 the roadmap — tool governance, observability, version diffing and a small web console.
 
 > Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 complete — gate passed 8/8
-> (2026-12-20); M4 in progress (M4-T01 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 in progress (M4-T01..T02 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -45,7 +45,9 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > immunity asserted). M3-T17 accepts ADR 004/005/007, fills Spec vs reality with the recorded
 > limitations and passes the M3 gate 8/8. M4-T01 locks the deterministic 10-stage policy order,
 > reason codes, approval states/transitions, tool-call statuses and run-budget fields in
-> `policy/enums.py` with unit tests. M4 is in progress; M5–M6 are not done yet.
+> `policy/enums.py` with unit tests; M4-T02 adds migration `0005_m4_registry` for `mcp_servers`,
+> `tool_definitions` and `policy_rules` (upgrade/downgrade clean, unique tool version, policy
+> effect check). M4 is in progress; M5–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -314,7 +316,9 @@ CONTRIBUTING.md
   honest limitations and passes the M3 gate 8/8; 8/15 reports are complete (`reports/load_test.md`,
   `reports/event_query.md`, `reports/chaos.md` plus earlier milestones) and M5–M6 are not done
   yet. M4 is in progress: M4-T01 locks policy order, reason codes, approval states/transitions,
-  tool-call statuses and run-budget fields in `policy/enums.py` (6 unit tests).
+  tool-call statuses and run-budget fields in `policy/enums.py` (6 unit tests). M4-T02 adds
+  registry/policy tables (`mcp_servers`, `tool_definitions`, `policy_rules`) with ORM rows and
+  2 PostgreSQL migration tests (unique tool version, policy effect check, clean downgrade).
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **Chaos is measured on the compose stack (M3-T15+T16).** Worker kill, zombie freeze, Redis
@@ -322,12 +326,13 @@ CONTRIBUTING.md
   are documented in `reports/chaos.md`. Reconciliation runs on a 5 s tick with a 30 s queued-age
   threshold; readiness can take ~4 s to report a failed dependency because the check waits on its
   connection attempt. Chaos harnesses are separate from CI correctness tests.
-- **M4 is in progress (M4-T01).** The deterministic policy evaluation order table, reason codes,
-  approval states/transitions, tool-call statuses and run-budget fields are locked in
-  `src/agent_platform/policy/enums.py` with unit tests. MCP registry, gateway, policy engine,
-  approvals and model budgets are next (M4-T02..T17). Version diff and console (M5), M6
-  operations hardening and API authentication are not built yet — the control plane assumes a
-  single trusted caller.
+- **M4 is in progress (M4-T01..T02).** The deterministic policy evaluation order table, reason
+  codes, approval states/transitions, tool-call statuses and run-budget fields are locked in
+  `src/agent_platform/policy/enums.py` with unit tests; migration `0005_m4_registry` adds the
+  `mcp_servers`, `tool_definitions` and `policy_rules` tables plus ORM rows. Registry endpoints,
+  gateway, policy engine, approvals and model budgets are next (M4-T03..T17). Version diff and
+  console (M5), M6 operations hardening and API authentication are not built yet — the control
+  plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
   run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after
   `RECONCILE_AGE_SECONDS` (30 s default); before that threshold a lost job stays queued.
