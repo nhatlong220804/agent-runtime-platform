@@ -233,10 +233,13 @@ differences are recorded in each design's **Spec vs reality** section.
   [004 MCP gateway/policy](docs/design/004-mcp-gateway-policy.md) ·
   [005 version diff + console](docs/design/005-version-diff-console.md) ·
   [006 delivery](docs/design/006-production-delivery.md).
-- ADRs: [001 foundation stack](docs/adr/001-foundation-stack.md) (accepted) and
-  [002](docs/adr/002-content-addressed-workspace.md) … [010](docs/adr/010-deployment-and-ci.md)
-  (proposed) covering workspace store, sandbox isolation, triggers, recovery fencing,
-  policy/approval, observability, diff semantics, console stack and deployment/CI.
+- ADRs: [001 foundation stack](docs/adr/001-foundation-stack.md),
+  [002 content-addressed workspace](docs/adr/002-content-addressed-workspace.md),
+  [003 sandbox isolation](docs/adr/003-sandbox-isolation.md),
+  [004 trigger identity/schedule](docs/adr/004-trigger-identity-and-schedule.md),
+  [005 recovery fencing](docs/adr/005-recovery-fencing.md) and
+  [007 observability](docs/adr/007-observability-standard.md) are accepted;
+  [006 policy/approval](docs/adr/006-policy-and-approval.md) and 008–010 remain proposed.
 - Supporting docs: [architecture](docs/architecture.md) · [design notes (Vietnamese, English technical terms)](docs/design_notes.md) · [case study](docs/case_study.md) ·
   [bug log](docs/bug_log.md) · [project charter](docs/PROJECT_CHARTER.md) ·
   [engineering bar](docs/ENGINEERING_BAR.md) · [review rubric](docs/REVIEW_RUBRIC.md) ·
@@ -253,21 +256,22 @@ differences are recorded in each design's **Spec vs reality** section.
 src/agent_platform/
   domain/       state machine, errors, clock, retry math, fingerprint, models
   db/           SQLAlchemy models, PostgreSQL repository, in-memory adapter
-  service/      RunService lifecycle + RQ queue adapter
-  api/          FastAPI app factory + schemas
+  service/      RunService, schedules, queue adapter, retry scheduler, reaper, reconciler
+  api/          FastAPI app factory + run/schedule/webhook/event/metrics/MCP-registry routers
   worker/       Worker lifecycle, EchoRunner, SandboxTaskRunner adapter, RQ job entrypoint
   sandbox/      contracts (Limits/SandboxSpec/SandboxResult), Docker runner, bounded output store
   workspace/    manifest v1, content-addressed blob store, snapshot + fail-closed restore
-migrations/     Alembic env + 0001_initial (runs, run_events)
-tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox)
-scripts/        smoke.py, gen_workspace.py, bench_workspace.py, run_bench_matrix.py, profile_workspace.py
+  scheduler/    POSIX cron parser (DST-aware), advisory-lock scheduler loop
+  observability/ OTel tracing wrapper, bounded Prometheus metrics, redacted JSON logs
+  policy/       M4 policy effects, reason codes, 10-stage order table, approval/budget enums
+  mcp/          M4 registry service, schema capture/hash, adapters (ToolAdapter, FakeToolAdapter,
+                StdioMcpAdapter), API router
+migrations/     Alembic env + 0001_initial .. 0005_m4_registry
+tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
+scripts/        smoke.py, load_test.py, seed_events.py, bench_event_query.py, chaos_worker.py,
+                chaos_resilience.py, workspace benchmark/profile scripts
 docs/           designs, ADRs, milestones, working docs, threat model, runbook
-reports/        measured reports + evidence index (m1-verification, m2-environment, sandbox_security)
-Dockerfile      python:3.12-slim, non-root uid 10001
-docker-compose.yml  postgres:16-alpine + redis:7-alpine + migrate + api + worker
-alembic.ini, pyproject.toml, Makefile, task.ps1, .dockerignore, .env.example, SECURITY.md,
-CONTRIBUTING.md
-.github/        PR template + ci.yml (lint-test, integration, compose-smoke)
+reports/        measured reports + evidence index (8/15 complete; M4 reports not started)
 ```
 
 ## Limitations and next steps

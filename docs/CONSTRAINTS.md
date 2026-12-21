@@ -12,6 +12,7 @@ affected milestone.
 | Persistence | PostgreSQL 16 | relational run history and transactional transitions |
 | Test database | SQLite plus explicit PostgreSQL integration tests | fast feedback without pretending dialects are identical |
 | Queue | Redis 7 + RQ | small, inspectable queue for run identifiers |
+| MCP SDK | `mcp==2.4.0` (exact pin) | thin stdio adapter in `mcp/adapters/stdio.py`; SDK v2 snake_case fields; fake adapter for deterministic tests |
 | ORM/migrations | SQLAlchemy 2 + Alembic | explicit transaction boundaries and reproducible schema history |
 | API server | Uvicorn | simple ASGI deployment |
 | Unit tests | pytest, httpx, freezegun only if needed | avoid unnecessary test frameworks |
@@ -54,7 +55,7 @@ affected milestone.
 | `SSE_POLL_MS` | `300` | SSE DB poll interval |
 | `SSE_HEARTBEAT_SECONDS` | `15` | `: ping` comment heartbeat interval |
 | `HEARTBEAT_SECONDS` | `5` | worker heartbeat interval extending the lease |
-| `LEASE_TTL_SECONDS` | `30` | per-attempt lease expiry (lease timestamps use the injectable clock; DB-clock skew item open for M3 close) |
+| `LEASE_TTL_SECONDS` | `30` | per-attempt lease expiry (lease timestamps use the injectable app clock; worker/DB clock skew recorded as a limitation in design 003 §10) |
 | `REAPER_ENABLED` | `false` | worker starts the reaper thread; compose sets `true` |
 | `REAPER_TICK_SECONDS` | `1` | reaper tick interval |
 | `REAPER_GRACE_SECONDS` | `10` | grace beyond lease expiry before recovery |
@@ -64,6 +65,17 @@ affected milestone.
 | `RECONCILE_TICK_SECONDS` | `5` | reconciler tick interval |
 | `RECONCILE_AGE_SECONDS` | `30` | minimum queued age (`now - available_at`) before a run with no queue/scheduled job is re-enqueued; started jobs are ignored |
 | RQ delayed retry scheduler | tick 1 s, lock TTL 5 s | every worker runs RetryScheduler (RQ worker uses `with_scheduler=False`); delayed jobs are scheduled at a whole-UTC-second ceiling >= run `available_at` |
+
+## M4 tool governance defaults
+
+| Setting / rule | Default | Notes |
+|---|---:|---|
+| MCP transports | `stdio`, `streamable_http` | registry validates transport; M4-T04 implements the real `stdio` adapter; HTTP adapter remains planned |
+| `env_refs` | `[]` | environment variable names only (pattern `^[A-Za-z_][A-Za-z0-9_]*$`); values read from process env at invocation, never stored in DB/logs |
+| Schema capture | JSON-Schema subset | validates object schema, type/type-list, properties, required, items; malformed capture → 422 with no partial rows |
+| Schema hash | canonical SHA-256 | over captured input + output schemas (`tool_schema_hash`), key-order independent; stored on `tool_definitions` |
+| Server health states | `unknown`, `connected`, `unhealthy` | ping success/discovery success → `connected`; ping false or adapter failure → `unhealthy`; `health_checked_at` recorded |
+| Default MCP adapter | `StdioMcpAdapter` | wired in `create_app` when no adapter is injected; per-operation short-lived stdio session + initialize handshake; tests inject `FakeToolAdapter` |
 
 ## Security
 

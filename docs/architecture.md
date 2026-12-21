@@ -8,23 +8,23 @@ carries run identifiers only; the worker is the single writer of terminal transi
 
 ```mermaid
 flowchart TB
-  subgraph Control["Control plane (M1, implemented)"]
-    API[FastAPI app<br/>POST /runs · GET /runs · cancel · health]
-    SVC[RunService<br/>idempotent create · guarded transitions]
+  subgraph Control["Control plane (M1-M3, implemented)"]
+    API[FastAPI app<br/>runs · schedules · webhooks · events/SSE · metrics · health · MCP registry]
+    SVC[RunService + ScheduleService + McpRegistry]
     REPO[SqlRepository / InMemoryRepository]
     Q[RQQueue adapter]
     API --> SVC --> REPO
     API --> Q
   end
 
-  subgraph Data["State (M1, implemented)"]
-    PG[(PostgreSQL 16<br/>runs · run_events)]
+  subgraph Data["State (M1-M3, implemented)"]
+    PG[(PostgreSQL 16<br/>runs · run_events · schedules · M4 registry/policy tables)]
     Redis[(Redis 7 / RQ<br/>run ids only)]
   end
   REPO --> PG
   Q --> Redis
 
-  subgraph Exec["Execution (M2, in progress)"]
+  subgraph Exec["Execution (M2-M3, implemented)"]
     W[Worker<br/>claim · heartbeat · retry · deadline]
     WK[SandboxTaskRunner<br/>facts -> lifecycle errors]
     SB[DockerSandboxRunner<br/>one container per attempt]
@@ -37,14 +37,21 @@ flowchart TB
   Redis --> W
   W --> SVC
 
-  subgraph Later["Designed, not built (M3-M6)"]
-    TR[Triggers: cron · webhook · chat]
+  subgraph Recover["Triggers + recovery + observability (M3, implemented)"]
+    TR[Triggers: API · cron · webhook · chat]
+    REAP[Lease reaper<br/>token fencing · backoff · fail/cancel]
+    RECON[Redis restart reconciler<br/>5 s tick · 30 s queued age]
     OBS[OpenTelemetry · Prometheus · JSON logs · SSE]
-    GW[MCP tool gateway · policy · approvals · budgets]
-    UI[React read-only console · version diff]
   end
-  TR -.-> API
+  TR --> API
+  REAP --> REPO
+  RECON --> REPO
   SVC -.-> OBS
+
+  subgraph Later["In progress / designed (M4-M6)"]
+    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T04 registry + adapters implemented]
+    UI[React read-only console · version diff<br/>M5]
+  end
   W -.-> GW
   UI -.-> API
 ```
@@ -107,8 +114,10 @@ immutable. Illegal transitions raise `InvalidTransition`; they never return succ
   file + `os.replace`; snapshots store blobs + manifest under `manifests/<run_id>/<attempt>.json`;
   restore pre-validates the manifest and every blob, writes to a staging directory, verifies each
   restored file's size and SHA-256, and swaps into place only on success. Corrupt or missing
-  blobs fail closed with the blob hash named and no partial destination. Optimization and the
-  20k–50k file benchmark are pending (M2-T08..T12).
+  blobs fail closed with the blob hash named and no partial destination. Profile-driven path/
+  directory caching plus the full 20k/50k × dupes 0/30/70% benchmark are complete; `tar` remains
+  the fastest baseline and incremental warm snapshot is 31–35% faster than copy but slower than
+  `tar`, so no speedup is claimed (see `reports/snapshot_benchmark.md`).
 
 ## Trust zones and boundaries
 
