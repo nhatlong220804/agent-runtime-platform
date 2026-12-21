@@ -5,6 +5,23 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M4-T03 MCP registry endpoints, schema capture/hash and health ping (2026-12-21)
+
+- `mcp/contracts.py`, `mcp/schema.py`, `mcp/registry.py`: server registration (name/
+  transport/endpoint/version/env_refs names/description validation), discovery with captured
+  input/output JSON schemas and canonical SHA-256 `schema_hash`, idempotent repeat discovery,
+  schema conflict detection, health ping (connected/unhealthy/unknown + checked_at) and
+  `list_tools` filtering by server (name or id) and tool name.
+- SQL + in-memory repository methods for MCP servers and tool definitions; domain errors
+  `mcp_server_exists` (409), `mcp_server_not_found` (404), `tool_version_conflict` (409),
+  `server_unavailable` (502).
+- `api/mcp.py` router wired through `create_app(mcp_adapter=...)`: `POST /mcp/servers`, `GET /mcp/servers`,
+  `POST /mcp/servers/{id}/discover`, `POST /mcp/servers/{id}/health`, `GET /tools?server=&name=`.
+- Tests: `tests/unit/test_mcp_registry.py` (5), `tests/api/test_mcp_registry_api.py` (4),
+  `tests/integration/test_mcp_registry_postgres.py` (1).
+- Docs: M4 milestone/design status, TASK_BOARD (M4 3/17, total 55/95), STATUS, README/ROADMAP, docs
+  map, design_notes Vietnamese log, M4 session log.
+
 ### Added — M4-T02 registry and policy tables migration plus ORM models (2026-12-21)
 
 - Alembic `0005_m4_registry` (revises `0004_m3_trace`) creates `mcp_servers`, `tool_definitions`

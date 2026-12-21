@@ -27,7 +27,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | M1 Durable run foundation | [sessions/M1.md](sessions/M1.md) | complete (gate passed) |
 | M2 Sandbox + workspace | [sessions/M2.md](sessions/M2.md) | complete (gate passed, 14/14) |
 | M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | complete — gate passed 8/8 (17/17 tasks) |
-| M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | in progress (2/17 tasks) |
+| M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | in progress (3/17 tasks) |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | not started |
 | M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | not started |
 
@@ -70,7 +70,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [design/001-runtime.md](design/001-runtime.md) | M1 | implemented and verified |
 | [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | implemented and verified (gate passed) |
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | implemented and verified (M3-T17; Spec vs reality filled) |
-| [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | in progress (M4-T01..T02 implemented) |
+| [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | in progress (M4-T01..T03 implemented) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | draft (design complete) |
 | [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | draft (design complete) |
 

@@ -21,6 +21,7 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
+from ..mcp.registry import McpRegistry
 from ..observability.logs import configure_json_logging
 from ..observability.metrics import Metrics
 from ..observability.tracing import Tracing, tracing_from_settings
@@ -28,6 +29,7 @@ from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
 from .events import build_events_router
+from .mcp import build_mcp_router
 from .metrics import build_metrics_router
 from .schedules import build_schedule_router
 from .schemas import (
@@ -58,6 +60,7 @@ def create_app(
     clock: Clock | None = None,
     tracing: Tracing | None = None,
     metrics: Metrics | None = None,
+    mcp_adapter: Any = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     if settings.log_json:
@@ -75,6 +78,7 @@ def create_app(
 
     service = RunService(repository, clock, settings, metrics=metrics)
     schedule_service = ScheduleService(repository, clock, settings)
+    mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
 
     app = FastAPI(
         title="Agent Runtime Platform",
@@ -90,6 +94,7 @@ def create_app(
     app.state.clock = clock
     app.state.service = service
     app.state.schedule_service = schedule_service
+    app.state.mcp_registry = mcp_registry
     app.state.tracing = tracing
     app.state.metrics = metrics
     app.state.engine = engine
@@ -234,6 +239,7 @@ def create_app(
         return to_run_out(service.cancel_run(_require_uuid(run_id)))
 
     app.include_router(build_schedule_router(service=schedule_service))
+    app.include_router(build_mcp_router(registry=mcp_registry))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(
         build_metrics_router(repository=repository, clock=clock, metrics=metrics)

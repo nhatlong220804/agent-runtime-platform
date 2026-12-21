@@ -67,8 +67,36 @@ class WebhookTimestampSkew(DomainError):
     http_status = 401
 
 
+class McpServerNotFound(DomainError):
+    code = "mcp_server_not_found"
+    http_status = 404
+
+
+class McpServerExists(DomainError):
+    code = "mcp_server_exists"
+    http_status = 409
+
+
+class McpServerUnavailable(DomainError):
+    code = "server_unavailable"
+    http_status = 502
+
+
+class ToolVersionConflict(DomainError):
+    code = "tool_version_conflict"
+    http_status = 409
+
+
 class IdempotencyKeyExists(Exception):
     """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
+
+
+class McpServerNameExists(Exception):
+    """Internal: raised by a repository when mcp_servers.name already exists."""
+
+
+class ToolDefinitionExists(Exception):
+    """Internal: raised by a repository on duplicate (server_id, name, version)."""
 
 
 class TriggerKeyExists(Exception):

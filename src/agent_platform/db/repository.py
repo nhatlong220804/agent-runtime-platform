@@ -11,10 +11,22 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..domain.errors import IdempotencyKeyExists, TriggerKeyExists
+from ..domain.errors import (
+    IdempotencyKeyExists,
+    McpServerNameExists,
+    ToolDefinitionExists,
+    TriggerKeyExists,
+)
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
-from .models import RunEventRow, RunRow, ScheduleRow
+from ..mcp.contracts import McpServer, ToolDefinition
+from .models import (
+    McpServerRow,
+    RunEventRow,
+    RunRow,
+    ScheduleRow,
+    ToolDefinitionRow,
+)
 
 
 def make_engine(database_url: str):
@@ -90,6 +102,35 @@ def row_to_schedule(row: ScheduleRow) -> Schedule:
         last_slot_utc=row.last_slot_utc,
         created_at=row.created_at,
         updated_at=row.updated_at,
+    )
+
+
+def row_to_mcp_server(row: McpServerRow) -> McpServer:
+    return McpServer(
+        id=row.id,
+        name=row.name,
+        transport=row.transport,
+        endpoint=row.endpoint,
+        version=row.version,
+        env_refs=list(row.env_refs or []),
+        description=row.description,
+        health=row.health,
+        health_checked_at=row.health_checked_at,
+        created_at=row.created_at,
+    )
+
+
+def row_to_tool_definition(row: ToolDefinitionRow) -> ToolDefinition:
+    return ToolDefinition(
+        id=row.id,
+        server_id=row.server_id,
+        name=row.name,
+        version=row.version,
+        input_schema=row.input_schema or {},
+        output_schema=row.output_schema or {},
+        schema_hash=row.schema_hash,
+        risk_class=row.risk_class,
+        created_at=row.created_at,
     )
 
 
@@ -306,6 +347,146 @@ class SqlRepository:
             session.commit()
             session.refresh(row)
             return row_to_schedule(row)
+
+    # -- MCP registry -----------------------------------------------------
+
+    def create_mcp_server(self, server: McpServer) -> McpServer:
+        with self._sf() as session:
+            row = McpServerRow(
+                id=server.id,
+                name=server.name,
+                transport=server.transport,
+                endpoint=server.endpoint,
+                version=server.version,
+                env_refs=list(server.env_refs),
+                description=server.description,
+                health=server.health,
+                health_checked_at=server.health_checked_at,
+                created_at=server.created_at,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise McpServerNameExists(f"mcp server {server.name!r} already exists") from exc
+            session.refresh(row)
+            return row_to_mcp_server(row)
+
+    def get_mcp_server(self, server_id: str) -> McpServer | None:
+        try:
+            uuid.UUID(str(server_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(McpServerRow, server_id)
+            return row_to_mcp_server(row) if row is not None else None
+
+    def find_mcp_server_by_name(self, name: str) -> McpServer | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(McpServerRow).where(McpServerRow.name == name)
+            ).scalar_one_or_none()
+            return row_to_mcp_server(row) if row is not None else None
+
+    def list_mcp_servers(self) -> list[McpServer]:
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(McpServerRow).order_by(
+                        McpServerRow.name.asc(), McpServerRow.id.asc()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_mcp_server(row) for row in rows]
+
+    def update_mcp_server_health(
+        self, server_id: str, health: str, checked_at: datetime
+    ) -> McpServer | None:
+        try:
+            uuid.UUID(str(server_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(McpServerRow, server_id)
+            if row is None:
+                return None
+            row.health = health
+            row.health_checked_at = checked_at
+            session.commit()
+            session.refresh(row)
+            return row_to_mcp_server(row)
+
+    def get_tool_definition(
+        self, server_id: str, name: str, version: str
+    ) -> ToolDefinition | None:
+        try:
+            uuid.UUID(str(server_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.execute(
+                select(ToolDefinitionRow).where(
+                    ToolDefinitionRow.server_id == server_id,
+                    ToolDefinitionRow.name == name,
+                    ToolDefinitionRow.version == version,
+                )
+            ).scalar_one_or_none()
+            return row_to_tool_definition(row) if row is not None else None
+
+    def create_tool_definition(self, tool: ToolDefinition) -> ToolDefinition:
+        with self._sf() as session:
+            row = ToolDefinitionRow(
+                id=tool.id,
+                server_id=tool.server_id,
+                name=tool.name,
+                version=tool.version,
+                input_schema=tool.input_schema,
+                output_schema=tool.output_schema,
+                schema_hash=tool.schema_hash,
+                risk_class=tool.risk_class,
+                created_at=tool.created_at,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise ToolDefinitionExists(
+                    f"tool {tool.name}@{tool.version} already exists"
+                ) from exc
+            session.refresh(row)
+            return row_to_tool_definition(row)
+
+    def list_tool_definitions(
+        self,
+        *,
+        server_id: str | None = None,
+        name: str | None = None,
+    ) -> list[ToolDefinition]:
+        conditions = []
+        if server_id is not None:
+            conditions.append(ToolDefinitionRow.server_id == server_id)
+        if name is not None:
+            conditions.append(ToolDefinitionRow.name == name)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(ToolDefinitionRow)
+                    .where(*conditions)
+                    .order_by(
+                        ToolDefinitionRow.server_id.asc(),
+                        ToolDefinitionRow.name.asc(),
+                        ToolDefinitionRow.version.asc(),
+                        ToolDefinitionRow.id.asc(),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_tool_definition(row) for row in rows]
 
     def oldest_queued_at(self) -> datetime | None:
         with self._sf() as session:

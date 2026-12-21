@@ -14,9 +14,15 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from ..domain.errors import IdempotencyKeyExists, TriggerKeyExists
+from ..domain.errors import (
+    IdempotencyKeyExists,
+    McpServerNameExists,
+    ToolDefinitionExists,
+    TriggerKeyExists,
+)
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
+from ..mcp.contracts import McpServer, ToolDefinition
 
 
 def _clone_run(run: Run) -> Run:
@@ -29,6 +35,8 @@ class InMemoryRepository:
         self._runs: dict[str, Run] = {}
         self._events: dict[str, list[RunEvent]] = {}
         self._schedules: dict[str, Schedule] = {}
+        self._mcp_servers: dict[str, McpServer] = {}
+        self._tool_definitions: dict[str, ToolDefinition] = {}
         self.healthy = True
 
     def ping(self) -> bool:
@@ -113,6 +121,89 @@ class InMemoryRepository:
                 return None
             self._schedules[schedule.id] = copy.deepcopy(schedule)
             return copy.deepcopy(schedule)
+
+    # -- MCP registry -----------------------------------------------------
+
+    def create_mcp_server(self, server: McpServer) -> McpServer:
+        with self._lock:
+            if any(existing.name == server.name for existing in self._mcp_servers.values()):
+                raise McpServerNameExists(f"mcp server {server.name!r} already exists")
+            stored = copy.deepcopy(server)
+            self._mcp_servers[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def get_mcp_server(self, server_id: str) -> McpServer | None:
+        with self._lock:
+            server = self._mcp_servers.get(server_id)
+            return copy.deepcopy(server) if server is not None else None
+
+    def find_mcp_server_by_name(self, name: str) -> McpServer | None:
+        with self._lock:
+            for server in self._mcp_servers.values():
+                if server.name == name:
+                    return copy.deepcopy(server)
+        return None
+
+    def list_mcp_servers(self) -> list[McpServer]:
+        with self._lock:
+            servers = sorted(
+                self._mcp_servers.values(), key=lambda server: (server.name, server.id)
+            )
+            return [copy.deepcopy(server) for server in servers]
+
+    def update_mcp_server_health(
+        self, server_id: str, health: str, checked_at: datetime
+    ) -> McpServer | None:
+        with self._lock:
+            server = self._mcp_servers.get(server_id)
+            if server is None:
+                return None
+            updated = replace(server, health=health, health_checked_at=checked_at)
+            self._mcp_servers[server_id] = updated
+            return copy.deepcopy(updated)
+
+    def get_tool_definition(
+        self, server_id: str, name: str, version: str
+    ) -> ToolDefinition | None:
+        with self._lock:
+            for tool in self._tool_definitions.values():
+                if (
+                    tool.server_id == server_id
+                    and tool.name == name
+                    and tool.version == version
+                ):
+                    return copy.deepcopy(tool)
+        return None
+
+    def create_tool_definition(self, tool: ToolDefinition) -> ToolDefinition:
+        with self._lock:
+            for existing in self._tool_definitions.values():
+                if (
+                    existing.server_id == tool.server_id
+                    and existing.name == tool.name
+                    and existing.version == tool.version
+                ):
+                    raise ToolDefinitionExists(
+                        f"tool {tool.name}@{tool.version} already exists"
+                    )
+            stored = copy.deepcopy(tool)
+            self._tool_definitions[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def list_tool_definitions(
+        self,
+        *,
+        server_id: str | None = None,
+        name: str | None = None,
+    ) -> list[ToolDefinition]:
+        with self._lock:
+            tools = list(self._tool_definitions.values())
+            if server_id is not None:
+                tools = [tool for tool in tools if tool.server_id == server_id]
+            if name is not None:
+                tools = [tool for tool in tools if tool.name == name]
+            tools.sort(key=lambda tool: (tool.server_id, tool.name, tool.version, tool.id))
+            return [copy.deepcopy(tool) for tool in tools]
 
     def oldest_queued_at(self) -> datetime | None:
         with self._lock:
