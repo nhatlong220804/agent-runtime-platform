@@ -9,7 +9,7 @@ dispatch, a Docker sandbox with isolation controls, a deterministic workspace ma
 the roadmap — tool governance, observability, version diffing and a small web console.
 
 > Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 complete — gate passed 8/8
-> (2026-12-20); M4 in progress (M4-T01..T03 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 in progress (M4-T01..T04 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -49,7 +49,9 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > `tool_definitions` and `policy_rules` (upgrade/downgrade clean, unique tool version, policy
 > effect check). M4-T03 adds the MCP registry API (`POST/GET /mcp/servers`, discover, health ping,
 > `GET /tools`) with JSON-schema capture, canonical schema hash, idempotent discovery and health
-> states. M4 is in progress; M5–M6 are not done yet.
+> states; M4-T04 adds the `ToolAdapter` protocol, deterministic `FakeToolAdapter` and real
+> `StdioMcpAdapter` on pinned `mcp==2.4.0` (verified against a real MCP stdio fixture server). M4
+> is in progress; M5–M6 are not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -325,6 +327,9 @@ CONTRIBUTING.md
   `POST /mcp/servers/{id}/discover`, `POST /mcp/servers/{id}/health`, `GET /tools?server=&name=`
   with captured input/output schemas, canonical schema hash, idempotent repeat discovery,
   409 conflict, 422 malformed schema and 502 unavailable-server health updates (10 new tests).
+  M4-T04 adds `mcp/adapters/` (`ToolAdapter`, deterministic `FakeToolAdapter`, real
+  `StdioMcpAdapter` using pinned `mcp==2.4.0`), default app wiring and a real MCP SDK stdio
+  fixture integration test (ping, discovery schemas, `search_policy`/`query_sql` calls).
 - **`EchoRunner` is inert** — it echoes input and simulates work/failures; real workloads run in
   the Docker sandbox runner.
 - **Chaos is measured on the compose stack (M3-T15+T16).** Worker kill, zombie freeze, Redis
@@ -332,15 +337,13 @@ CONTRIBUTING.md
   are documented in `reports/chaos.md`. Reconciliation runs on a 5 s tick with a 30 s queued-age
   threshold; readiness can take ~4 s to report a failed dependency because the check waits on its
   connection attempt. Chaos harnesses are separate from CI correctness tests.
-- **M4 is in progress (M4-T01..T03).** The deterministic policy evaluation order table, reason
-  codes, approval states/transitions, tool-call statuses and run-budget fields are locked in
-  `src/agent_platform/policy/enums.py`; migration `0005_m4_registry` adds the `mcp_servers`,
-  `tool_definitions` and `policy_rules` tables plus ORM rows; and the MCP registry API
-  (`/mcp/servers`, discover, health ping, `/tools`) captures schemas, computes canonical hashes,
-  keeps discovery idempotent and reports health honestly. The tool adapter, gateway, policy
-  engine, approvals and model budgets are next (M4-T04..T17). Version diff and console (M5), M6
-  operations hardening and API authentication are not built yet — the control plane assumes a
-  single trusted caller.
+- **M4 is in progress (M4-T01..T04).** The policy evaluation order/reason/approval/budget enums,
+  `0005_m4_registry` tables, MCP registry API (schema capture/hash, idempotent discovery, health
+  ping) and adapter layer (`ToolAdapter` protocol, deterministic `FakeToolAdapter`, real
+  `StdioMcpAdapter` on pinned `mcp==2.4.0`) are in place. The gateway call path, policy engine,
+  approvals and model budgets are next (M4-T05..T17). Version diff and console (M5), M6 operations
+  hardening and API authentication are not built yet — the control plane assumes a single trusted
+  caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
   run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after
   `RECONCILE_AGE_SECONDS` (30 s default); before that threshold a lost job stays queued.

@@ -78,6 +78,10 @@ def create_app(
 
     service = RunService(repository, clock, settings, metrics=metrics)
     schedule_service = ScheduleService(repository, clock, settings)
+    if mcp_adapter is None:
+        from ..mcp.adapters.stdio import StdioMcpAdapter
+
+        mcp_adapter = StdioMcpAdapter()
     mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
 
     app = FastAPI(

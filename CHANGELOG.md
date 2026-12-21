@@ -5,6 +5,21 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M4-T04 ToolAdapter protocol, fake adapter and real MCP stdio adapter (2026-12-21)
+
+- `mcp/adapters/base.py`: `AdapterCallResult` + runtime-checkable `ToolAdapter` protocol
+  (`ping`, `discover_tools`, `call_tool`).
+- `mcp/adapters/fake.py`: deterministic in-process `FakeToolAdapter` with scriptable/static
+  tools, recorded calls, deep-copied arguments and failure injection for unit/API/gateway tests.
+- `mcp/adapters/stdio.py`: real `StdioMcpAdapter` on pinned `mcp==2.4.0`; shlex endpoint parsing,
+  `env_refs` variable-name-only forwarding, short-lived stdio + initialize session, paginated
+  discovery schema capture, normalized tool call results and ping failure handling.
+- `create_app` defaults to `StdioMcpAdapter()`; `pyproject.toml` pins `mcp==2.4.0`.
+- Tests: `tests/unit/test_mcp_adapters.py` (4), API default-adapter test, integration
+  `tests/integration/test_mcp_stdio_adapter.py` + real MCP SDK fixture `mcp_stdio_server.py`.
+- Docs: M4 milestone/design status, TASK_BOARD (M4 4/17, total 56/95), STATUS, README/ROADMAP, docs
+  map, design_notes Vietnamese log, M4 session log.
+
 ### Added — M4-T03 MCP registry endpoints, schema capture/hash and health ping (2026-12-21)
 
 - `mcp/contracts.py`, `mcp/schema.py`, `mcp/registry.py`: server registration (name/

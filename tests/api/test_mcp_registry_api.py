@@ -67,6 +67,12 @@ def mcp_env(test_settings, clock, repo, queue):
     )
 
 
+def test_default_app_wires_real_stdio_adapter(env):
+    from agent_platform.mcp.adapters.stdio import StdioMcpAdapter
+
+    assert isinstance(env.app.state.mcp_registry.adapter, StdioMcpAdapter)
+
+
 def test_register_and_list_servers_duplicate_and_validation(mcp_env):
     created = mcp_env.client.post("/mcp/servers", json=SERVER_PAYLOAD)
     assert created.status_code == 201, created.text
