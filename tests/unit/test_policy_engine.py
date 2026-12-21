@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from agent_platform.policy.engine import evaluate_policy
-
 from agent_platform.policy.contracts import PolicyRule
+from agent_platform.policy.engine import evaluate_policy
 from agent_platform.policy.enums import PolicyEffect, ReasonCode
 
 
