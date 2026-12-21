@@ -21,6 +21,7 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
+from ..mcp.gateway import ToolGateway
 from ..mcp.registry import McpRegistry
 from ..observability.logs import configure_json_logging
 from ..observability.metrics import Metrics
@@ -40,6 +41,7 @@ from .schemas import (
     to_event_out,
     to_run_out,
 )
+from .tool_calls import build_tool_calls_router
 from .webhooks import build_webhook_router
 
 SQL_UNAVAILABLE = "database_unavailable"
@@ -83,6 +85,7 @@ def create_app(
 
         mcp_adapter = StdioMcpAdapter()
     mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
+    tool_gateway = ToolGateway(repository, adapter=mcp_adapter, clock=clock)
 
     app = FastAPI(
         title="Agent Runtime Platform",
@@ -99,6 +102,7 @@ def create_app(
     app.state.service = service
     app.state.schedule_service = schedule_service
     app.state.mcp_registry = mcp_registry
+    app.state.tool_gateway = tool_gateway
     app.state.tracing = tracing
     app.state.metrics = metrics
     app.state.engine = engine
@@ -244,6 +248,7 @@ def create_app(
 
     app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(build_mcp_router(registry=mcp_registry))
+    app.include_router(build_tool_calls_router(gateway=tool_gateway))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(
         build_metrics_router(repository=repository, clock=clock, metrics=metrics)

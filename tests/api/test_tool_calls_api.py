@@ -1,0 +1,387 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agent_platform.api.app import create_app
+from agent_platform.db.memory import InMemoryRepository
+from agent_platform.domain.clock import FakeClock
+from agent_platform.mcp.adapters.fake import FakeToolAdapter
+from agent_platform.policy.contracts import PolicyRule
+from agent_platform.service.runs import RunService
+
+SERVER_PAYLOAD = {
+    "name": "policy-tools",
+    "transport": "stdio",
+    "endpoint": "python -m policy_tools",
+    "version": "1.0.0",
+    "env_refs": [],
+}
+SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {"query": {"type": "string"}},
+    "required": ["query"],
+}
+
+
+class GatewayEnv:
+    def __init__(self, test_settings):
+        self.settings = test_settings
+        self.clock = FakeClock()
+        self.repo = InMemoryRepository()
+        self.adapter = FakeToolAdapter()
+        self.adapter.add_tool(
+            "search_policy",
+            lambda arguments: {
+                "query": arguments["query"],
+                "items": [{"id": "doc-1", "text": "late fee policy"}],
+            },
+            input_schema=SEARCH_SCHEMA,
+            output_schema={"type": "object"},
+            risk_class="read_only",
+        )
+        self.app = create_app(
+            settings=test_settings,
+            repository=self.repo,
+            queue=None,
+            clock=self.clock,
+            mcp_adapter=self.adapter,
+        )
+        self.client = TestClient(self.app)
+        self.service = RunService(self.repo, self.clock, test_settings)
+        self.server = self._register_server()
+        self.discover()
+
+    def _register_server(self):
+        response = self.client.post("/mcp/servers", json=SERVER_PAYLOAD)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def discover(self):
+        response = self.client.post(
+            f"/mcp/servers/{self.server['id']}/discover"
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def new_running_run(self):
+        run = self.service.create_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "tool test"},
+            idempotency_key=f"gateway-{uuid.uuid4().hex[:10]}",
+            timeout_seconds=60,
+            max_attempts=3,
+        ).run
+        claimed = self.service.claim(run.id, worker_id="worker-test")
+        assert claimed is not None and claimed.attempt_token is not None
+        return claimed
+
+    def add_policy(self, *, effect="allow", priority=100, tool_version="1.0.0", **over):
+        payload = {
+            "id": str(uuid.uuid4()),
+            "rule_version": 1,
+            "tool_name": "search_policy",
+            "tool_version": tool_version,
+            "effect": effect,
+            "conditions": {},
+            "priority": priority,
+            "enabled": True,
+            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
+            "created_by": "admin",
+        }
+        payload.update(over)
+        return self.repo.create_policy_rule(PolicyRule(**payload))
+
+
+@pytest.fixture
+def gateway_env(test_settings):
+    return GatewayEnv(test_settings)
+
+
+def _request(run, *, tool=None, arguments=None, step=1, token=None):
+    return {
+        "run_id": run.id,
+        "attempt_token": token or run.attempt_token,
+        "tool": tool or {"name": "search_policy", "version": "1.0.0"},
+        "arguments": {"query": "late fee"} if arguments is None else arguments,
+        "step": step,
+    }
+
+
+def _tool_calls(env, run_id):
+    return env.repo.list_tool_calls(run_id=run_id)
+
+
+def _audit(env, run_id):
+    return env.repo.list_audit_events(run_id=run_id)
+
+
+def test_tool_call_success_persists_audit_and_envelope(gateway_env):
+    env = gateway_env
+    rule = env.add_policy(effect="allow")
+    run = env.new_running_run()
+
+    response = env.client.post("/tool-calls", json=_request(run))
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "succeeded"
+    uuid.UUID(body["tool_call_id"])
+    uuid.UUID(body["audit_id"])
+    assert body["latency_ms"] >= 0
+    assert body["started_at"].endswith("Z") and body["finished_at"].endswith("Z")
+    envelope = body["output"]
+    assert envelope["status"] == "ok"
+    assert envelope["tool"] == {"name": "search_policy", "version": "1.0.0"}
+    assert envelope["data"] == {
+        "query": "late fee",
+        "items": [{"id": "doc-1", "text": "late fee policy"}],
+    }
+    assert envelope["error_code"] is None
+    assert envelope["output_count"] == 1
+    assert envelope["output_bytes"] > 0
+    assert envelope["truncated"] is False
+
+    assert env.adapter.calls == [
+        {
+            "server_id": env.server["id"],
+            "tool_name": "search_policy",
+            "arguments": {"query": "late fee"},
+        }
+    ]
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call is not None
+    assert call.run_id == run.id
+    assert call.step == 1
+    assert call.tool_name == "search_policy" and call.tool_version == "1.0.0"
+    assert call.status == "succeeded"
+    assert call.policy_rule_id == rule.id
+    assert call.reason_code is None and call.error_code is None
+    assert call.args_hash and len(call.args_hash) == 64
+    assert call.args_summary["keys"] == ["query"]
+    assert call.result_summary["status"] == "ok"
+    assert call.audit_id == body["audit_id"]
+    assert call.latency_ms == body["latency_ms"]
+
+    audits = _audit(env, run.id)
+    assert len(audits) == 1
+    audit = audits[0]
+    assert str(audit.id) == body["audit_id"]
+    assert audit.actor == "tool_gateway"
+    assert audit.action == "tool.call"
+    assert audit.decision == "allow"
+    assert audit.reason_code is None
+    assert audit.tool_name == "search_policy" and audit.tool_version == "1.0.0"
+    assert audit.latency_ms == body["latency_ms"]
+    assert audit.meta["step"] == 1 and audit.meta["outcome"] == "succeeded"
+
+
+def test_tool_call_unknown_tool_and_version_denied_before_invoke(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+
+    unknown = env.client.post(
+        "/tool-calls", json=_request(run, tool={"name": "missing_tool"})
+    )
+    assert unknown.status_code == 200
+    body = unknown.json()
+    assert body["outcome"] == "denied" and body["reason_code"] == "tool_unknown"
+    assert env.adapter.calls == []
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call is not None and call.status == "denied"
+    assert call.reason_code == "tool_unknown" and call.policy_rule_id is None
+    assert _audit(env, run.id)[0].reason_code == "tool_unknown"
+
+    bad_version = env.client.post(
+        "/tool-calls",
+        json=_request(
+            run,
+            tool={"name": "search_policy", "version": "9.9.9"},
+            step=2,
+        ),
+    )
+    assert bad_version.status_code == 200
+    body2 = bad_version.json()
+    assert body2["outcome"] == "denied" and body2["reason_code"] == "version_unknown"
+    assert env.adapter.calls == []
+    assert env.repo.get_tool_call(body2["tool_call_id"]).reason_code == "version_unknown"
+
+
+def test_tool_call_schema_invalid_and_args_too_large_denied_before_invoke(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+    env.add_policy(effect="allow")
+
+    invalid = env.client.post(
+        "/tool-calls", json=_request(run, arguments={"query": 123}, step=1)
+    )
+    assert invalid.status_code == 200
+    body = invalid.json()
+    assert body["outcome"] == "denied" and body["reason_code"] == "schema_invalid"
+    assert env.adapter.calls == []
+    assert env.repo.get_tool_call(body["tool_call_id"]).status == "denied"
+
+    huge = env.client.post(
+        "/tool-calls",
+        json=_request(run, arguments={"query": "x" * 17_000}, step=2),
+    )
+    assert huge.status_code == 200
+    body2 = huge.json()
+    assert body2["outcome"] == "denied" and body2["reason_code"] == "args_too_large"
+    assert env.adapter.calls == []
+    assert env.repo.get_tool_call(body2["tool_call_id"]).status == "denied"
+
+
+def test_tool_call_ownership_failures_and_non_running_run(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+    env.add_policy(effect="allow")
+
+    wrong_token = env.client.post(
+        "/tool-calls", json=_request(run, token=str(uuid.uuid4()), step=1)
+    )
+    assert wrong_token.status_code == 200
+    body = wrong_token.json()
+    assert body["outcome"] == "denied" and body["reason_code"] == "attempt_not_owner"
+    assert env.adapter.calls == []
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "denied" and call.reason_code == "attempt_not_owner"
+
+    missing_run = env.client.post(
+        "/tool-calls",
+        json={
+            **_request(run, step=2),
+            "run_id": str(uuid.uuid4()),
+        },
+    )
+    assert missing_run.status_code == 409
+    missing_body = missing_run.json()
+    assert missing_body["outcome"] == "denied"
+    assert missing_body["reason_code"] == "run_not_running"
+    assert env.adapter.calls == []
+
+    terminal = env.service.complete_success(run, {"ok": True})
+    assert terminal is not None
+    after = env.client.post("/tool-calls", json=_request(run, step=3))
+    assert after.status_code == 409
+    assert after.json()["reason_code"] == "run_not_running"
+
+
+def test_tool_call_policy_deny_and_default_deny_have_no_provider_call(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+
+    no_rules = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert no_rules.status_code == 200
+    body = no_rules.json()
+    assert body["outcome"] == "denied" and body["reason_code"] == "tool_not_allowed"
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "denied_by_policy"
+    assert call.reason_code == "tool_not_allowed"
+    assert env.adapter.calls == []
+
+    deny_rule = env.add_policy(effect="deny", priority=10)
+    denied = env.client.post("/tool-calls", json=_request(run, step=2))
+    assert denied.status_code == 200
+    body2 = denied.json()
+    assert body2["outcome"] == "denied" and body2["reason_code"] == "tool_not_allowed"
+    denied_call = env.repo.get_tool_call(body2["tool_call_id"])
+    assert denied_call.status == "denied_by_policy"
+    assert denied_call.policy_rule_id == deny_rule.id
+    assert env.adapter.calls == []
+
+
+def test_tool_call_replay_same_attempt_and_step_rejected(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+    env.add_policy(effect="allow")
+
+    first = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert first.status_code == 200 and first.json()["outcome"] == "succeeded"
+    first_body = first.json()
+
+    replay = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert replay.status_code == 200
+    body = replay.json()
+    assert body["outcome"] == "denied" and body["reason_code"] == "replay_rejected"
+    assert body["tool_call_id"] == first_body["tool_call_id"]
+    assert len(env.adapter.calls) == 1
+    assert len(env.repo.list_tool_calls(run_id=run.id)) == 1
+    audits = env.repo.list_audit_events(run_id=run.id)
+    reasons = [audit.reason_code for audit in audits]
+    assert reasons.count(None) == 1 and reasons.count("replay_rejected") == 1
+
+
+def test_tool_call_invoke_failure_is_typed_and_audited(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+    env.add_policy(effect="allow")
+    env.adapter.fail_tool("search_policy", RuntimeError("connection refused"))
+
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["outcome"] == "failed"
+    assert body["reason_code"] == "server_unavailable"
+    envelope = body["output"]
+    assert envelope["status"] == "error"
+    assert envelope["error_code"] == "server_unavailable"
+    assert envelope["data"] is None
+    assert envelope["truncated"] is False
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "failed"
+    assert call.error_code == "server_unavailable"
+    assert call.reason_code == "server_unavailable"
+    audit = env.repo.list_audit_events(run_id=run.id)[0]
+    assert audit.decision == "error" and audit.reason_code == "server_unavailable"
+
+    # A structured adapter error result is also preserved with a typed outcome.
+    env.adapter.call_errors.clear()
+    env.adapter.set_handler(
+        "search_policy",
+        lambda arguments: __import__(
+            "agent_platform.mcp.adapters.base", fromlist=["AdapterCallResult"]
+        ).AdapterCallResult(data=None, is_error=True, error_code="tool_error"),
+    )
+    second = env.client.post("/tool-calls", json=_request(run, step=2))
+    second_body = second.json()
+    assert second_body["outcome"] == "failed"
+    assert second_body["output"]["status"] == "error"
+    assert second_body["output"]["error_code"] == "tool_error"
+
+
+def test_tool_call_request_validation_and_version_resolution(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+    env.add_policy(effect="allow", tool_version=None)
+
+    # Version omitted resolves the registered version deterministically.
+    no_version = env.client.post(
+        "/tool-calls",
+        json=_request(run, tool={"name": "search_policy"}, step=1),
+    )
+    assert no_version.status_code == 200, no_version.text
+    assert no_version.json()["outcome"] == "succeeded"
+    assert no_version.json()["output"]["tool"] == {
+        "name": "search_policy",
+        "version": "1.0.0",
+    }
+
+    for bad in (
+        {
+            "run_id": run.id,
+            "attempt_token": run.attempt_token,
+            "tool": {"name": "x"},
+            "arguments": [],
+            "step": 1,
+        },
+        {**_request(run, step=2), "extra": 1},
+        {**_request(run, step=-1)},
+        {**_request(run, step=2), "attempt_token": "not-a-uuid"},
+    ):
+        resp = env.client.post("/tool-calls", json=bad)
+        assert resp.status_code == 422, (bad, resp.status_code, resp.text)

@@ -69,6 +69,79 @@ def validate_schema_capture(
     return schema
 
 
+def _matches_json_type(value: Any, expected: str) -> bool:
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "null":
+        return value is None
+    return False
+
+
+def validate_arguments(
+    arguments: Any, schema: dict[str, Any], *, path: str = "arguments"
+) -> Any:
+    """Validate tool arguments against the captured JSON-Schema subset (M4-T05)."""
+    if not isinstance(schema, dict):
+        raise InvalidRequest(f"{path}: schema is not an object")
+    expected_type = schema.get("type")
+    if expected_type is not None:
+        types = [expected_type] if isinstance(expected_type, str) else expected_type
+        if not isinstance(types, list) or not any(
+            isinstance(item, str) and _matches_json_type(arguments, item) for item in types
+        ):
+            raise InvalidRequest(f"{path}: expected type {expected_type!r}")
+    if "enum" in schema:
+        options = schema["enum"]
+        if isinstance(options, list) and arguments not in options:
+            raise InvalidRequest(f"{path}: value is not in enum")
+    if isinstance(arguments, str):
+        if "minLength" in schema and len(arguments) < schema["minLength"]:
+            raise InvalidRequest(f"{path}: shorter than minLength")
+        if "maxLength" in schema and len(arguments) > schema["maxLength"]:
+            raise InvalidRequest(f"{path}: longer than maxLength")
+    if isinstance(arguments, (int, float)) and not isinstance(arguments, bool):
+        if "minimum" in schema and arguments < schema["minimum"]:
+            raise InvalidRequest(f"{path}: below minimum")
+        if "maximum" in schema and arguments > schema["maximum"]:
+            raise InvalidRequest(f"{path}: above maximum")
+    if isinstance(arguments, dict):
+        required = schema.get("required", [])
+        if isinstance(required, list):
+            for key in required:
+                if key not in arguments:
+                    raise InvalidRequest(f"{path}.{key}: required field missing")
+        properties = schema.get("properties") or {}
+        additional = schema.get("additionalProperties", True)
+        for key, value in arguments.items():
+            if key in properties:
+                validate_arguments(value, properties[key], path=f"{path}.{key}")
+            elif additional is False:
+                raise InvalidRequest(f"{path}.{key}: additional property not allowed")
+            elif isinstance(additional, dict):
+                validate_arguments(value, additional, path=f"{path}.{key}")
+    if isinstance(arguments, list) and "items" in schema:
+        items = schema["items"]
+        if isinstance(items, dict):
+            for index, value in enumerate(arguments):
+                validate_arguments(value, items, path=f"{path}[{index}]")
+        elif isinstance(items, list):
+            for index, (value, item_schema) in enumerate(
+                zip(arguments, items, strict=False)
+            ):
+                validate_arguments(value, item_schema, path=f"{path}[{index}]")
+    return arguments
+
+
 def tool_schema_hash(
     input_schema: dict[str, Any], output_schema: dict[str, Any]
 ) -> str:

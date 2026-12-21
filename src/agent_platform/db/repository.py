@@ -14,17 +14,22 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..domain.errors import (
     IdempotencyKeyExists,
     McpServerNameExists,
+    ToolCallExists,
     ToolDefinitionExists,
     TriggerKeyExists,
 )
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
-from ..mcp.contracts import McpServer, ToolDefinition
+from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from ..policy.contracts import PolicyRule
 from .models import (
+    AuditEventRow,
     McpServerRow,
+    PolicyRuleRow,
     RunEventRow,
     RunRow,
     ScheduleRow,
+    ToolCallRow,
     ToolDefinitionRow,
 )
 
@@ -131,6 +136,62 @@ def row_to_tool_definition(row: ToolDefinitionRow) -> ToolDefinition:
         schema_hash=row.schema_hash,
         risk_class=row.risk_class,
         created_at=row.created_at,
+    )
+
+
+def row_to_policy_rule(row: PolicyRuleRow) -> PolicyRule:
+    return PolicyRule(
+        id=row.id,
+        rule_version=row.rule_version,
+        tool_name=row.tool_name,
+        tool_version=row.tool_version,
+        effect=row.effect,
+        conditions=row.conditions or {},
+        priority=row.priority,
+        enabled=row.enabled,
+        created_at=row.created_at,
+        created_by=row.created_by,
+    )
+
+
+def row_to_tool_call(row: ToolCallRow) -> ToolCall:
+    return ToolCall(
+        id=row.id,
+        run_id=row.run_id,
+        attempt_token=str(row.attempt_token),
+        step=row.step,
+        tool_name=row.tool_name,
+        tool_version=row.tool_version,
+        args_hash=row.args_hash,
+        args_summary=row.args_summary or {},
+        status=row.status,
+        policy_rule_id=row.policy_rule_id,
+        reason_code=row.reason_code,
+        started_at=row.started_at,
+        finished_at=row.finished_at,
+        latency_ms=row.latency_ms,
+        output_bytes=row.output_bytes,
+        result_summary=row.result_summary,
+        error_code=row.error_code,
+        audit_id=row.audit_id,
+    )
+
+
+def row_to_audit_event(row: AuditEventRow) -> AuditEvent:
+    return AuditEvent(
+        id=row.id,
+        ts=row.ts,
+        actor=row.actor,
+        run_id=str(row.run_id) if row.run_id is not None else None,
+        attempt_token=str(row.attempt_token) if row.attempt_token is not None else None,
+        action=row.action,
+        tool_name=row.tool_name,
+        tool_version=row.tool_version,
+        decision=row.decision,
+        reason_code=row.reason_code,
+        approval_id=row.approval_id,
+        latency_ms=row.latency_ms,
+        meta=row.meta or {},
     )
 
 
@@ -487,6 +548,184 @@ class SqlRepository:
                 .all()
             )
             return [row_to_tool_definition(row) for row in rows]
+
+    # -- M4 policy rules, tool calls and audit ----------------------------
+
+    def create_policy_rule(self, rule: PolicyRule) -> PolicyRule:
+        with self._sf() as session:
+            row = PolicyRuleRow(
+                id=rule.id,
+                rule_version=rule.rule_version,
+                tool_name=rule.tool_name,
+                tool_version=rule.tool_version,
+                effect=rule.effect,
+                conditions=rule.conditions,
+                priority=rule.priority,
+                enabled=rule.enabled,
+                created_at=rule.created_at,
+                created_by=rule.created_by,
+            )
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return row_to_policy_rule(row)
+
+    def list_policy_rules(
+        self, *, enabled: bool | None = None, tool_name: str | None = None
+    ) -> list[PolicyRule]:
+        conditions = []
+        if enabled is not None:
+            conditions.append(PolicyRuleRow.enabled == enabled)
+        if tool_name is not None:
+            conditions.append(PolicyRuleRow.tool_name == tool_name)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(PolicyRuleRow)
+                    .where(*conditions)
+                    .order_by(
+                        PolicyRuleRow.priority.desc(),
+                        PolicyRuleRow.rule_version.desc(),
+                        PolicyRuleRow.id.asc(),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_policy_rule(row) for row in rows]
+
+    def create_tool_call(self, call: ToolCall) -> ToolCall:
+        with self._sf() as session:
+            row = ToolCallRow(
+                id=call.id,
+                run_id=call.run_id,
+                attempt_token=call.attempt_token,
+                step=call.step,
+                tool_name=call.tool_name,
+                tool_version=call.tool_version,
+                args_hash=call.args_hash,
+                args_summary=call.args_summary,
+                status=call.status,
+                policy_rule_id=call.policy_rule_id,
+                reason_code=call.reason_code,
+                started_at=call.started_at,
+                finished_at=call.finished_at,
+                latency_ms=call.latency_ms,
+                output_bytes=call.output_bytes,
+                result_summary=call.result_summary,
+                error_code=call.error_code,
+                audit_id=call.audit_id,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise ToolCallExists(
+                    f"tool call step {call.step} already exists for attempt"
+                ) from exc
+            session.refresh(row)
+            return row_to_tool_call(row)
+
+    def get_tool_call(self, tool_call_id: str) -> ToolCall | None:
+        try:
+            uuid.UUID(str(tool_call_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(ToolCallRow, tool_call_id)
+            return row_to_tool_call(row) if row is not None else None
+
+    def get_tool_call_by_step(
+        self, run_id: str, attempt_token: str, step: int
+    ) -> ToolCall | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(ToolCallRow).where(
+                    ToolCallRow.run_id == run_id,
+                    ToolCallRow.attempt_token == str(attempt_token),
+                    ToolCallRow.step == step,
+                )
+            ).scalar_one_or_none()
+            return row_to_tool_call(row) if row is not None else None
+
+    def update_tool_call(self, tool_call_id: str, **changes: Any) -> ToolCall | None:
+        allowed = {
+            "status",
+            "policy_rule_id",
+            "reason_code",
+            "started_at",
+            "finished_at",
+            "latency_ms",
+            "output_bytes",
+            "result_summary",
+            "error_code",
+            "audit_id",
+        }
+        with self._sf() as session:
+            row = session.get(ToolCallRow, tool_call_id)
+            if row is None:
+                return None
+            for key, value in changes.items():
+                if key in allowed:
+                    setattr(row, key, value)
+            session.commit()
+            session.refresh(row)
+            return row_to_tool_call(row)
+
+    def list_tool_calls(self, *, run_id: str | None = None) -> list[ToolCall]:
+        conditions = []
+        if run_id is not None:
+            conditions.append(ToolCallRow.run_id == run_id)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(ToolCallRow)
+                    .where(*conditions)
+                    .order_by(ToolCallRow.step.asc(), ToolCallRow.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_tool_call(row) for row in rows]
+
+    def create_audit_event(self, event: AuditEvent) -> AuditEvent:
+        with self._sf() as session:
+            row = AuditEventRow(
+                id=event.id,
+                ts=event.ts,
+                actor=event.actor,
+                run_id=event.run_id,
+                attempt_token=event.attempt_token,
+                action=event.action,
+                tool_name=event.tool_name,
+                tool_version=event.tool_version,
+                decision=event.decision,
+                reason_code=event.reason_code,
+                approval_id=event.approval_id,
+                latency_ms=event.latency_ms,
+                meta=event.meta,
+            )
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return row_to_audit_event(row)
+
+    def list_audit_events(self, *, run_id: str | None = None) -> list[AuditEvent]:
+        conditions = []
+        if run_id is not None:
+            conditions.append(AuditEventRow.run_id == run_id)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(AuditEventRow)
+                    .where(*conditions)
+                    .order_by(AuditEventRow.ts.asc(), AuditEventRow.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_audit_event(row) for row in rows]
 
     def oldest_queued_at(self) -> datetime | None:
         with self._sf() as session:

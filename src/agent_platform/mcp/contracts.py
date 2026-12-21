@@ -60,3 +60,42 @@ class McpAdapter(Protocol):
     def ping(self, server: McpServer) -> bool: ...
 
     def discover_tools(self, server: McpServer) -> list[DiscoveredTool]: ...
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    run_id: str
+    attempt_token: str
+    step: int
+    tool_name: str
+    tool_version: str
+    args_hash: str
+    args_summary: dict[str, Any]
+    status: str
+    policy_rule_id: str | None
+    reason_code: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    latency_ms: int | None
+    output_bytes: int | None
+    result_summary: dict[str, Any] | None
+    error_code: str | None
+    audit_id: str | None
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    id: str
+    ts: datetime
+    actor: str
+    run_id: str | None
+    attempt_token: str | None
+    action: str
+    tool_name: str | None
+    tool_version: str | None
+    decision: str | None
+    reason_code: str | None
+    approval_id: str | None
+    latency_ms: int | None
+    meta: dict[str, Any]

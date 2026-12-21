@@ -17,12 +17,14 @@ from typing import Any
 from ..domain.errors import (
     IdempotencyKeyExists,
     McpServerNameExists,
+    ToolCallExists,
     ToolDefinitionExists,
     TriggerKeyExists,
 )
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
-from ..mcp.contracts import McpServer, ToolDefinition
+from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from ..policy.contracts import PolicyRule
 
 
 def _clone_run(run: Run) -> Run:
@@ -37,6 +39,9 @@ class InMemoryRepository:
         self._schedules: dict[str, Schedule] = {}
         self._mcp_servers: dict[str, McpServer] = {}
         self._tool_definitions: dict[str, ToolDefinition] = {}
+        self._policy_rules: dict[str, PolicyRule] = {}
+        self._tool_calls: dict[str, ToolCall] = {}
+        self._audit_events: dict[str, AuditEvent] = {}
         self.healthy = True
 
     def ping(self) -> bool:
@@ -204,6 +209,106 @@ class InMemoryRepository:
                 tools = [tool for tool in tools if tool.name == name]
             tools.sort(key=lambda tool: (tool.server_id, tool.name, tool.version, tool.id))
             return [copy.deepcopy(tool) for tool in tools]
+
+    # -- M4 policy rules, tool calls and audit ----------------------------
+
+    def create_policy_rule(self, rule: PolicyRule) -> PolicyRule:
+        with self._lock:
+            stored = copy.deepcopy(rule)
+            self._policy_rules[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def list_policy_rules(
+        self, *, enabled: bool | None = None, tool_name: str | None = None
+    ) -> list[PolicyRule]:
+        with self._lock:
+            rules = list(self._policy_rules.values())
+            if enabled is not None:
+                rules = [rule for rule in rules if rule.enabled == enabled]
+            if tool_name is not None:
+                rules = [rule for rule in rules if rule.tool_name == tool_name]
+            rules.sort(
+                key=lambda rule: (-rule.priority, -rule.rule_version, rule.id)
+            )
+            return [copy.deepcopy(rule) for rule in rules]
+
+    def create_tool_call(self, call: ToolCall) -> ToolCall:
+        with self._lock:
+            for existing in self._tool_calls.values():
+                if (
+                    existing.run_id == call.run_id
+                    and existing.attempt_token == call.attempt_token
+                    and existing.step == call.step
+                ):
+                    raise ToolCallExists(
+                        f"tool call step {call.step} already exists for attempt"
+                    )
+            stored = copy.deepcopy(call)
+            self._tool_calls[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def get_tool_call(self, tool_call_id: str) -> ToolCall | None:
+        with self._lock:
+            call = self._tool_calls.get(tool_call_id)
+            return copy.deepcopy(call) if call is not None else None
+
+    def get_tool_call_by_step(
+        self, run_id: str, attempt_token: str, step: int
+    ) -> ToolCall | None:
+        with self._lock:
+            for call in self._tool_calls.values():
+                if (
+                    call.run_id == run_id
+                    and call.attempt_token == str(attempt_token)
+                    and call.step == step
+                ):
+                    return copy.deepcopy(call)
+        return None
+
+    def update_tool_call(self, tool_call_id: str, **changes: Any) -> ToolCall | None:
+        with self._lock:
+            call = self._tool_calls.get(tool_call_id)
+            if call is None:
+                return None
+            allowed = {
+                "status",
+                "policy_rule_id",
+                "reason_code",
+                "started_at",
+                "finished_at",
+                "latency_ms",
+                "output_bytes",
+                "result_summary",
+                "error_code",
+                "audit_id",
+            }
+            updated = replace(
+                call, **{key: value for key, value in changes.items() if key in allowed}
+            )
+            self._tool_calls[tool_call_id] = updated
+            return copy.deepcopy(updated)
+
+    def list_tool_calls(self, *, run_id: str | None = None) -> list[ToolCall]:
+        with self._lock:
+            calls = list(self._tool_calls.values())
+            if run_id is not None:
+                calls = [call for call in calls if call.run_id == run_id]
+            calls.sort(key=lambda call: (call.step, call.id))
+            return [copy.deepcopy(call) for call in calls]
+
+    def create_audit_event(self, event: AuditEvent) -> AuditEvent:
+        with self._lock:
+            stored = copy.deepcopy(event)
+            self._audit_events[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def list_audit_events(self, *, run_id: str | None = None) -> list[AuditEvent]:
+        with self._lock:
+            events = list(self._audit_events.values())
+            if run_id is not None:
+                events = [event for event in events if event.run_id == run_id]
+            events.sort(key=lambda event: (event.ts, event.id))
+            return [copy.deepcopy(event) for event in events]
 
     def oldest_queued_at(self) -> datetime | None:
         with self._lock:

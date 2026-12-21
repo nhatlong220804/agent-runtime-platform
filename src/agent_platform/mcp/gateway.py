@@ -1,0 +1,544 @@
+"""M4-T05 tool-call gateway: resolve, validate, ownership, policy, invoke, envelope, audit."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from ..domain.clock import Clock, SystemClock
+from ..domain.errors import InvalidRequest, ToolCallExists
+from ..policy.engine import evaluate_policy
+from ..policy.enums import PolicyEffect, ReasonCode, ToolCallStatus
+from .adapters.base import AdapterCallResult
+from .contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from .schema import validate_arguments
+
+DEFAULT_ARGS_MAX_BYTES = 16 * 1024
+
+
+@dataclass(frozen=True)
+class GatewayResult:
+    status_code: int
+    body: dict[str, Any]
+
+
+def _iso(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _version_key(version: str) -> tuple[tuple[int, Any], ...]:
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in version.split(".")
+    )
+
+
+def _canonical_arguments(arguments: Any) -> bytes:
+    try:
+        return json.dumps(
+            arguments,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            default=str,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest("arguments are not JSON serializable") from exc
+
+
+def _args_summary(arguments: Any, size_bytes: int) -> dict[str, Any]:
+    keys = sorted(str(key) for key in arguments.keys())[:50] if isinstance(arguments, dict) else []
+    return {"keys": keys, "size_bytes": size_bytes}
+
+
+def _output_count(data: Any) -> int:
+    if data is None:
+        return 0
+    if isinstance(data, list):
+        return len(data)
+    if isinstance(data, dict) and isinstance(data.get("items"), list):
+        return len(data["items"])
+    return 1
+
+
+def _output_bytes(data: Any) -> int:
+    if data is None:
+        return 0
+    try:
+        return len(
+            json.dumps(
+                data,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                default=str,
+            ).encode("utf-8")
+        )
+    except (TypeError, ValueError):
+        return len(str(data).encode("utf-8"))
+
+
+def _token_matches(run_token: Any, provided: Any) -> bool:
+    if run_token is None:
+        return False
+    try:
+        return uuid.UUID(str(run_token)) == uuid.UUID(str(provided))
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+class ToolGateway:
+    def __init__(
+        self,
+        repository: Any,
+        adapter: Any,
+        clock: Clock | None = None,
+        *,
+        args_max_bytes: int = DEFAULT_ARGS_MAX_BYTES,
+    ) -> None:
+        if args_max_bytes <= 0:
+            raise ValueError("args_max_bytes must be positive")
+        self.repo = repository
+        self.adapter = adapter
+        self.clock = clock or SystemClock()
+        self.args_max_bytes = args_max_bytes
+
+    def _record_audit(
+        self,
+        *,
+        audit_id: str,
+        ts: datetime,
+        run_id: str | None,
+        attempt_token: str | None,
+        tool_name: str | None,
+        tool_version: str | None,
+        decision: str | None,
+        reason_code: str | None,
+        latency_ms: int | None,
+        meta: dict[str, Any],
+    ) -> AuditEvent:
+        event = AuditEvent(
+            id=audit_id,
+            ts=ts,
+            actor="tool_gateway",
+            run_id=run_id,
+            attempt_token=attempt_token,
+            action="tool.call",
+            tool_name=tool_name,
+            tool_version=tool_version,
+            decision=decision,
+            reason_code=reason_code,
+            approval_id=None,
+            latency_ms=latency_ms,
+            meta=meta,
+        )
+        return self.repo.create_audit_event(event)
+
+    def _deny(
+        self,
+        *,
+        run: Any,
+        run_id: str,
+        attempt_token: str,
+        tool_name: str,
+        tool_version: str | None,
+        step: int,
+        reason: ReasonCode,
+        args_hash: str,
+        args_summary: dict[str, Any],
+        status: str = ToolCallStatus.DENIED.value,
+        policy_rule_id: str | None = None,
+        http_status: int = 200,
+        persist_call: bool = True,
+    ) -> GatewayResult:
+        now = self.clock.now()
+        audit_id = str(uuid.uuid4())
+        audit = self._record_audit(
+            audit_id=audit_id,
+            ts=now,
+            run_id=run.id if run is not None else None,
+            attempt_token=attempt_token,
+            tool_name=tool_name,
+            tool_version=tool_version,
+            decision="deny",
+            reason_code=reason.value,
+            latency_ms=None,
+            meta={"step": step, "outcome": "denied", "status": status},
+        )
+        tool_call_id: str | None = None
+        if persist_call and run is not None:
+            existing = self.repo.get_tool_call_by_step(run.id, attempt_token, step)
+            if existing is not None:
+                return GatewayResult(
+                    200,
+                    {
+                        "outcome": "denied",
+                        "reason_code": ReasonCode.REPLAY_REJECTED.value,
+                        "tool_call_id": existing.id,
+                        "audit_id": audit.id,
+                    },
+                )
+            tool_call_id = str(uuid.uuid4())
+            call = ToolCall(
+                id=tool_call_id,
+                run_id=run.id,
+                attempt_token=attempt_token,
+                step=step,
+                tool_name=tool_name or "unknown",
+                tool_version=tool_version or "",
+                args_hash=args_hash,
+                args_summary=args_summary,
+                status=status,
+                policy_rule_id=policy_rule_id,
+                reason_code=reason.value,
+                started_at=None,
+                finished_at=None,
+                latency_ms=None,
+                output_bytes=None,
+                result_summary=None,
+                error_code=None,
+                audit_id=audit.id,
+            )
+            try:
+                self.repo.create_tool_call(call)
+            except ToolCallExists:
+                existing = self.repo.get_tool_call_by_step(run.id, attempt_token, step)
+                tool_call_id = existing.id if existing is not None else None
+        return GatewayResult(
+            http_status,
+            {
+                "outcome": "denied",
+                "reason_code": reason.value,
+                "tool_call_id": tool_call_id,
+                "audit_id": audit.id,
+            },
+        )
+
+    def _resolve_tool(
+        self, tool_name: str, tool_version: str | None
+    ) -> tuple[ToolDefinition | None, McpServer | None, ReasonCode | None]:
+        tools = self.repo.list_tool_definitions(name=tool_name)
+        if not tools:
+            return None, None, ReasonCode.TOOL_UNKNOWN
+        if tool_version:
+            matches = [tool for tool in tools if tool.version == tool_version]
+            if not matches:
+                return None, None, ReasonCode.VERSION_UNKNOWN
+            tool = sorted(matches, key=lambda item: (item.server_id, item.id))[0]
+        else:
+            tool = sorted(
+                tools,
+                key=lambda item: (_version_key(item.version), item.server_id, item.id),
+            )[-1]
+        server = self.repo.get_mcp_server(tool.server_id)
+        if server is None:
+            return tool, None, ReasonCode.SERVER_UNAVAILABLE
+        return tool, server, None
+
+    def handle_tool_call(
+        self,
+        *,
+        run_id: str,
+        attempt_token: str,
+        tool_name: str,
+        tool_version: str | None,
+        arguments: dict[str, Any],
+        step: int,
+    ) -> GatewayResult:
+        attempt_token = str(attempt_token)
+        run = self.repo.get_run(run_id)
+        args_hash = ""
+        args_summary: dict[str, Any] = {"keys": [], "size_bytes": 0}
+        canonical: bytes | None = None
+        try:
+            canonical = _canonical_arguments(arguments)
+            args_hash = hashlib.sha256(canonical).hexdigest()
+            args_summary = _args_summary(arguments, len(canonical))
+        except InvalidRequest:
+            pass
+
+        # 1. Resolve registered tool + server (deny unknown tool/version before anything else).
+        tool, server, resolve_error = self._resolve_tool(tool_name, tool_version)
+        if resolve_error is not None or tool is None or server is None:
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool_name,
+                tool_version=tool_version,
+                step=step,
+                reason=resolve_error or ReasonCode.TOOL_UNKNOWN,
+                args_hash=args_hash,
+                args_summary=args_summary,
+            )
+
+        # 2. Validate arguments against captured input schema and size cap.
+        if canonical is None:
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.SCHEMA_INVALID,
+                args_hash=args_hash,
+                args_summary=args_summary,
+            )
+        try:
+            validate_arguments(arguments, tool.input_schema)
+        except InvalidRequest:
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.SCHEMA_INVALID,
+                args_hash=args_hash,
+                args_summary=args_summary,
+            )
+        if len(canonical) > self.args_max_bytes:
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.ARGS_TOO_LARGE,
+                args_hash=args_hash,
+                args_summary=args_summary,
+            )
+
+        # 3. Ownership: run must be running and the attempt token must match.
+        if run is None or str(run.status) != "running":
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.RUN_NOT_RUNNING,
+                args_hash=args_hash,
+                args_summary=args_summary,
+                http_status=409,
+                persist_call=False,
+            )
+        if not _token_matches(run.attempt_token, attempt_token):
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.ATTEMPT_NOT_OWNER,
+                args_hash=args_hash,
+                args_summary=args_summary,
+            )
+        existing = self.repo.get_tool_call_by_step(run.id, attempt_token, step)
+        if existing is not None:
+            audit = self._record_audit(
+                audit_id=str(uuid.uuid4()),
+                ts=self.clock.now(),
+                run_id=run.id,
+                attempt_token=attempt_token,
+                tool_name=existing.tool_name,
+                tool_version=existing.tool_version,
+                decision="deny",
+                reason_code=ReasonCode.REPLAY_REJECTED.value,
+                latency_ms=None,
+                meta={"step": step, "outcome": "denied", "status": "replay"},
+            )
+            return GatewayResult(
+                200,
+                {
+                    "outcome": "denied",
+                    "reason_code": ReasonCode.REPLAY_REJECTED.value,
+                    "tool_call_id": existing.id,
+                    "audit_id": audit.id,
+                },
+            )
+
+        # 4. Policy: deterministic first match, deny by default.
+        rules = self.repo.list_policy_rules(enabled=True, tool_name=tool.name)
+        decision = evaluate_policy(rules, tool.name, tool.version)
+        if decision.effect is PolicyEffect.REQUIRE_APPROVAL:
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.APPROVAL_REQUIRED,
+                args_hash=args_hash,
+                args_summary=args_summary,
+                status=ToolCallStatus.DENIED_BY_POLICY.value,
+                policy_rule_id=decision.rule_id,
+            )
+        if decision.effect is not PolicyEffect.ALLOW:
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.TOOL_NOT_ALLOWED,
+                args_hash=args_hash,
+                args_summary=args_summary,
+                status=ToolCallStatus.DENIED_BY_POLICY.value,
+                policy_rule_id=decision.rule_id,
+            )
+
+        # 5. Insert the running row first so a concurrent duplicate delivery of the same
+        # attempt/step is rejected by the unique constraint before any provider call.
+        started_at = self.clock.now()
+        tool_call_id = str(uuid.uuid4())
+        audit_id = str(uuid.uuid4())
+        initial = ToolCall(
+            id=tool_call_id,
+            run_id=run.id,
+            attempt_token=attempt_token,
+            step=step,
+            tool_name=tool.name,
+            tool_version=tool.version,
+            args_hash=args_hash,
+            args_summary=args_summary,
+            status=ToolCallStatus.RUNNING.value,
+            policy_rule_id=decision.rule_id,
+            reason_code=None,
+            started_at=started_at,
+            finished_at=None,
+            latency_ms=None,
+            output_bytes=None,
+            result_summary=None,
+            error_code=None,
+            audit_id=audit_id,
+        )
+        try:
+            self.repo.create_tool_call(initial)
+        except ToolCallExists:
+            existing = self.repo.get_tool_call_by_step(run.id, attempt_token, step)
+            audit = self._record_audit(
+                audit_id=str(uuid.uuid4()),
+                ts=self.clock.now(),
+                run_id=run.id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                decision="deny",
+                reason_code=ReasonCode.REPLAY_REJECTED.value,
+                latency_ms=None,
+                meta={"step": step, "outcome": "denied", "status": "replay"},
+            )
+            return GatewayResult(
+                200,
+                {
+                    "outcome": "denied",
+                    "reason_code": ReasonCode.REPLAY_REJECTED.value,
+                    "tool_call_id": existing.id if existing is not None else None,
+                    "audit_id": audit.id,
+                },
+            )
+
+        # 6. Invoke through the single adapter and wrap the result envelope.
+        failure_reason: str | None = None
+        try:
+            adapter_result = self.adapter.call_tool(server, tool.name, arguments)
+        except TimeoutError:
+            failure_reason = ReasonCode.TIMEOUT.value
+            adapter_result = AdapterCallResult(
+                data=None, is_error=True, error_code=failure_reason
+            )
+        except Exception:
+            failure_reason = ReasonCode.SERVER_UNAVAILABLE.value
+            adapter_result = AdapterCallResult(
+                data=None, is_error=True, error_code=failure_reason
+            )
+
+        finished_at = self.clock.now()
+        latency_ms = max(
+            0, int(round((finished_at - started_at).total_seconds() * 1000.0))
+        )
+        is_error = bool(adapter_result.is_error) or failure_reason is not None
+        if is_error:
+            error_code = (
+                failure_reason
+                or adapter_result.error_code
+                or (
+                    ReasonCode.MALFORMED_REPLY.value
+                    if adapter_result.data is None
+                    else "tool_error"
+                )
+            )
+        else:
+            error_code = None
+        envelope = {
+            "status": "error" if is_error else "ok",
+            "tool": {"name": tool.name, "version": tool.version},
+            "data": adapter_result.data,
+            "error_code": error_code,
+            "output_count": _output_count(adapter_result.data),
+            "output_bytes": _output_bytes(adapter_result.data),
+            "latency_ms": latency_ms,
+            "truncated": False,
+        }
+        call_status = (
+            ToolCallStatus.FAILED.value if is_error else ToolCallStatus.SUCCEEDED.value
+        )
+        result_summary = {
+            "status": envelope["status"],
+            "output_count": envelope["output_count"],
+            "output_bytes": envelope["output_bytes"],
+            "truncated": False,
+            "error_code": error_code,
+        }
+        self.repo.update_tool_call(
+            tool_call_id,
+            status=call_status,
+            reason_code=error_code,
+            finished_at=finished_at,
+            latency_ms=latency_ms,
+            output_bytes=envelope["output_bytes"],
+            result_summary=result_summary,
+            error_code=error_code,
+        )
+        self._record_audit(
+            audit_id=audit_id,
+            ts=finished_at,
+            run_id=run.id,
+            attempt_token=attempt_token,
+            tool_name=tool.name,
+            tool_version=tool.version,
+            decision="error" if is_error else "allow",
+            reason_code=error_code,
+            latency_ms=latency_ms,
+            meta={
+                "step": step,
+                "outcome": "failed" if is_error else "succeeded",
+                "status": call_status,
+            },
+        )
+        body: dict[str, Any] = {
+            "outcome": "failed" if is_error else "succeeded",
+            "tool_call_id": tool_call_id,
+            "started_at": _iso(started_at),
+            "finished_at": _iso(finished_at),
+            "latency_ms": latency_ms,
+            "output": envelope,
+            "audit_id": audit_id,
+        }
+        if is_error:
+            body["reason_code"] = error_code
+        return GatewayResult(200, body)

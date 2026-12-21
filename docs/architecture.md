@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T04 registry + adapters implemented]
+    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T05 registry, adapters, basic call path implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -66,12 +66,13 @@ queued --claim--> running --exit 0-------------> succeeded
   |                  | OOM kill -------------------> failed (sandbox_oom)
   | cancel queued --> cancelled
   | cancel running -> running(cancel_requested) -> cancelled
-running --stale recovery primitive--> queued | failed   (M3 adds attempt-token fencing)
-M4: queued/running -> blocked (approval) -> queued/cancelled
+running --stale recovery primitive--> queued | failed   (M3: attempt-token fencing + lease expiry reaper)
+M4 (T08/T10): running -> blocked (approval) -> queued/cancelled
 ```
 
-`blocked` is defined as a public status but has no transition until M4. Terminal runs are
-immutable. Illegal transitions raise `InvalidTransition`; they never return success.
+`blocked` is defined as a public status; its transitions are planned for M4-T08/T10 and are
+currently rejected. Terminal runs are immutable. Illegal transitions raise `InvalidTransition`;
+they never return success.
 
 ## Data and invariants
 
@@ -97,9 +98,10 @@ immutable. Illegal transitions raise `InvalidTransition`; they never return succ
 - One container per attempt, started by the worker process; no container ever sees
   `/var/run/docker.sock`, bind mounts, devices or published ports.
 - Isolation controls (asserted from `docker inspect`): uid/gid `10001:10001`, `--cap-drop ALL`,
-  `no-new-privileges`, read-only rootfs, tmpfs `/work` (`rw,noexec,nosuid,nodev`, owned by
-  `10001:10001`, mode `1777`), `network none`, pids/memory/memory-swap/CPU limits, wall-clock
-  timeout. See [`adr/003-sandbox-isolation.md`](adr/003-sandbox-isolation.md) and
+  `no-new-privileges`, read-only rootfs, `network none`, pids/memory/memory-swap/CPU limits,
+  wall-clock timeout; `/work` is a per-attempt bind mount of a dedicated host workspace dir under
+  `STORE_DIR/tmp/ws-*` (the only host path exposed, cleaned after snapshot). See
+  [`adr/003-sandbox-isolation.md`](adr/003-sandbox-isolation.md) and
   [`reports/sandbox_security.md`](../reports/sandbox_security.md).
 - The runner returns facts (`exit_code`, `timed_out`, `oom_killed`, `duration_ms`, output refs and
   truncation flags, `error`). `SandboxTaskRunner` maps facts to typed errors and the worker writes
@@ -119,6 +121,41 @@ immutable. Illegal transitions raise `InvalidTransition`; they never return succ
   the fastest baseline and incremental warm snapshot is 31–35% faster than copy but slower than
   `tar`, so no speedup is claimed (see `reports/snapshot_benchmark.md`).
 
+## Triggers, recovery and observability (M3, complete)
+
+- Triggers: API, cron (`schedules` + advisory-lock scheduler, DST-aware slots, deterministic
+  `trigger_key`), signed webhook (`POST /webhooks/{source}`), chat (`POST /runs?trigger_type=chat`).
+- Event history is durable in `run_events`; `GET /runs/{id}/events?after_seq=&limit=` provides
+  cursor pagination and `GET /runs/{id}/events/stream` is DB-backed SSE with `Last-Event-ID` replay.
+- Attempt tokens + 5 s heartbeat / 30 s lease TTL fence worker writes; the reaper recovers
+  expired leases (backoff/fail/cancel), the reconciler re-enqueues lost queued jobs after a
+  Redis restart, and `RetryScheduler` fails over delayed retry dispatch.
+- Telemetry: OTel trace chain (`run.create` → `queue.enqueue` → `worker.claim` →
+  `sandbox.execute` → `worker.complete`), bounded Prometheus metrics at `/metrics`, and
+  redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
+  `reports/event_query.md`, `reports/m3-observability.md`.
+
+## MCP tool governance (M4, in progress — M4-T01..T05)
+
+- Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
+  order, approval states/transitions, tool-call statuses and `run_budgets` fields.
+- Migration `0005_m4_registry` adds `mcp_servers`, `tool_definitions` (unique server/name/version,
+  schema hash, risk class) and `policy_rules` (effect check, priority/enabled lookup index);
+  migration `0006_m4_tool_calls` adds `tool_calls` (unique run/attempt/step) and `audit_events`.
+- `mcp/registry.py` + `api/mcp.py`: server register/list, discovery with captured input/output
+  JSON schemas and canonical `schema_hash` (idempotent repeat, 409 conflict, 422 malformed,
+  502 unavailable), health ping and `GET /tools?server=&name=`.
+- `mcp/adapters/`: `ToolAdapter` protocol, deterministic `FakeToolAdapter`, and real
+  `StdioMcpAdapter` on pinned `mcp==2.4.0` (short-lived stdio session, `env_refs` names only).
+- `mcp/gateway.py` + `api/tool_calls.py`: `POST /tool-calls` resolves tool/version, validates
+  arguments against schema + 16 KiB cap, checks running-run/attempt-token ownership plus
+  `(run_id, attempt_token, step)` replay uniqueness, evaluates policy (priority, deny > allow,
+  default deny), invokes through the adapter, returns a basic envelope and persists
+  `tool_calls`/`audit_events`.
+- Planned in M4-T06..T17: result envelope caps/redaction, full policy truth table/fail-closed,
+  attempt-bound approvals + resume, model/token/cost budgets, RAG tool workloads, adversarial
+  matrix and reports.
+
 ## Trust zones and boundaries
 
 | Zone | Trust | Control |
@@ -127,7 +164,7 @@ immutable. Illegal transitions raise `InvalidTransition`; they never return succ
 | API ↔ PostgreSQL | trusted | guarded updates, constraints, migrations |
 | API ↔ Redis/RQ | trusted transport | run ids only; no authoritative state |
 | Worker → Docker daemon | privileged boundary | worker is the only daemon client; agent containers never mount the socket |
-| Agent container → workspace | untrusted | non-root, read-only rootfs, tmpfs `/work`, no network, limits |
+| Agent container → workspace | untrusted | non-root, read-only rootfs, per-attempt bind-mounted workspace, no network, limits |
 | MCP tools (M4) | untrusted output | gateway-only invocation, schema validation, policy, audit |
 
 Full threat model: [`THREAT_MODEL.md`](THREAT_MODEL.md).

@@ -184,6 +184,73 @@ class PolicyRuleRow(Base):
     )
 
 
+class ToolCallRow(Base):
+    __tablename__ = "tool_calls"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("runs.id", name="fk_tool_calls_run_id_runs", ondelete="CASCADE"),
+        nullable=False,
+    )
+    attempt_token: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    step: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    args_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    args_summary: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    policy_rule_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "policy_rules.id",
+            name="fk_tool_calls_policy_rule_id_policy_rules",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    audit_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "attempt_token", "step", name="uq_tool_calls_run_attempt_step"
+        ),
+        CheckConstraint(
+            "status IN ('requested','awaiting_approval','denied','running','succeeded',"
+            "'failed','timeout','denied_by_policy','budget_exceeded')",
+            name="ck_tool_calls_status",
+        ),
+        Index("ix_tool_calls_run_id", "run_id"),
+    )
+
+
+class AuditEventRow(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    attempt_token: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tool_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decision: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    approval_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+
+    __table_args__ = (Index("ix_audit_events_run_ts", "run_id", "ts"),)
+
+
 class RunEventRow(Base):
     __tablename__ = "run_events"
 

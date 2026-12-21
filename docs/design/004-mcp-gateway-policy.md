@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T04 implemented — policy enums/order; migration `0005_m4_registry`; registry API + schema capture/hash; `ToolAdapter` + fake + real MCP stdio adapter with `mcp==2.4.0`; 4/17 tasks) |
+| Status | in progress (M4-T01..T05 implemented — policy enums/order; migration `0005_m4_registry`; registry API; adapters; tool-call gateway + `0006_m4_tool_calls` tool_calls/audit tables + argument validation + policy foundation; 5/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |

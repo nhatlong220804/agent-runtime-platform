@@ -99,6 +99,10 @@ class ToolDefinitionExists(Exception):
     """Internal: raised by a repository on duplicate (server_id, name, version)."""
 
 
+class ToolCallExists(Exception):
+    """Internal: raised by a repository on duplicate (run_id, attempt_token, step)."""
+
+
 class TriggerKeyExists(Exception):
     """Internal: raised by a repository when a non-null trigger_key already exists."""
 

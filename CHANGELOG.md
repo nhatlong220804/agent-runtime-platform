@@ -5,6 +5,22 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M4-T05 tool-call gateway path, argument validation and audit persistence (2026-12-21)
+
+- Migration `0006_m4_tool_calls` + ORM `ToolCallRow`/`AuditEventRow`: `tool_calls` unique per
+  `(run_id, attempt_token, step)`, status check, args hash/summary, policy rule, latency/output/
+  result summary, audit id; `audit_events` sanitized decision/reason rows with run/ts index.
+- SQL + in-memory repositories for policy rules, tool calls and audit events.
+- `mcp/schema.py` `validate_arguments` JSON-Schema subset validation; `policy/engine.py`
+  deterministic priority/deny-at-tie/default-deny policy foundation.
+- `mcp/gateway.py` `ToolGateway` + `api/tool_calls.py` `POST /tool-calls`: resolve → schema/
+  16 KiB args cap → ownership/replay → policy → invoke → basic envelope → tool_call
+  + audit persistence, with reason codes on every failure path.
+- Tests: `tests/unit/test_tool_argument_validation.py` (3), `tests/unit/test_policy_engine.py` (3),
+  `tests/api/test_tool_calls_api.py` (8), `tests/integration/test_tool_gateway_postgres.py` (2).
+- Docs: M4 milestone/design status, TASK_BOARD (M4 5/17, total 57/95), STATUS, README/ROADMAP, docs
+  map, design_notes Vietnamese log, M4 session log, CONSTRAINTS.
+
 ### Added — M4-T04 ToolAdapter protocol, fake adapter and real MCP stdio adapter (2026-12-21)
 
 - `mcp/adapters/base.py`: `AdapterCallResult` + runtime-checkable `ToolAdapter` protocol

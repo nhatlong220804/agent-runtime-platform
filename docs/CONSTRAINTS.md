@@ -76,6 +76,8 @@ affected milestone.
 | Schema hash | canonical SHA-256 | over captured input + output schemas (`tool_schema_hash`), key-order independent; stored on `tool_definitions` |
 | Server health states | `unknown`, `connected`, `unhealthy` | ping success/discovery success → `connected`; ping false or adapter failure → `unhealthy`; `health_checked_at` recorded |
 | Default MCP adapter | `StdioMcpAdapter` | wired in `create_app` when no adapter is injected; per-operation short-lived stdio session + initialize handshake; tests inject `FakeToolAdapter` |
+| Tool arguments cap | 16 KiB canonical JSON | code constant `DEFAULT_ARGS_MAX_BYTES`; exceeded → denied `args_too_large` before invoke |
+| Tool call replay key | `(run_id, attempt_token, step)` | unique `tool_calls` constraint; second delivery → denied `replay_rejected` without provider call |
 
 ## Security
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M4-T01..T04 complete (4/17 tasks): policy enums/order; registry/policy migration; registry endpoints + schema hash + health; `ToolAdapter` protocol + deterministic `FakeToolAdapter` + real `StdioMcpAdapter` (mcp SDK 2.4.0 pinned) verified against a real MCP stdio server |
+| Status | in progress — M4-T01..T05 complete (5/17 tasks): enums/order; registry/policy migration; registry API; adapters; `POST /tool-calls` gateway path (resolve → schema validate → ownership/replay → policy allow/default deny → invoke → basic envelope → tool_calls/audit persistence) with migration `0006_m4_tool_calls` and failure-path tests |
 | Milestone | M4 of 6 |
 | Objective | Govern every model/tool action with validated inputs, explicit authorization, bounded cost and auditable outcomes |
 | Dependencies | M1-M3 gates passed |
