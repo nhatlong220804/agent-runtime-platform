@@ -44,6 +44,7 @@ _SENSITIVE_KEYS = frozenset(
         "email",
     }
 )
+SENSITIVE_KEYS = _SENSITIVE_KEYS
 _RESERVED = set(vars(logging.LogRecord("x", 0, __file__, 0, "", (), None))) | {
     "message",
     "asctime",
@@ -62,11 +63,17 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 def redact_text(text: str) -> str:
     if not isinstance(text, str):
         text = str(text)
-    redacted = _BEARER_RE.sub(lambda m: f"{m.group(1)} {REDACTED}", text)
-    redacted = _KEYVAL_RE.sub(
-        lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", redacted
-    )
-    return _EMAIL_RE.sub(REDACTED_EMAIL, redacted)
+    lowered = text.lower()
+    redacted = text
+    if "bearer" in lowered or "basic" in lowered:
+        redacted = _BEARER_RE.sub(lambda m: f"{m.group(1)} {REDACTED}", redacted)
+    if "=" in redacted or ":" in redacted:
+        redacted = _KEYVAL_RE.sub(
+            lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", redacted
+        )
+    if "@" in redacted:
+        redacted = _EMAIL_RE.sub(REDACTED_EMAIL, redacted)
+    return redacted
 
 
 def _sanitize_value(value: Any) -> Any:

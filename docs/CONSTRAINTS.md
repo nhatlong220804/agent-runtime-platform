@@ -78,6 +78,8 @@ affected milestone.
 | Default MCP adapter | `StdioMcpAdapter` | wired in `create_app` when no adapter is injected; per-operation short-lived stdio session + initialize handshake; tests inject `FakeToolAdapter` |
 | Tool arguments cap | 16 KiB canonical JSON | code constant `DEFAULT_ARGS_MAX_BYTES`; exceeded → denied `args_too_large` before invoke |
 | Tool call replay key | `(run_id, attempt_token, step)` | unique `tool_calls` constraint; second delivery → denied `replay_rejected` without provider call |
+| Tool result caps | 256 KiB raw / 32 KiB model | canonical JSON caps (`RAW_RESULT_CAP_BYTES` / `MODEL_RESULT_CAP_BYTES`); over cap → preview wrapper with `truncated=true`; raw/preview never persisted in summary/audit |
+| Tool result redaction | sensitive keys + Bearer/Basic + key=value + e-mail | recursive redaction before envelope/summary; cycles/objects/non-finite floats → failed `result_invalid` |
 
 ## Security
 

@@ -5,6 +5,20 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — M4-T06 result envelope validation, redaction, caps and safe summary (2026-12-22)
+
+- `mcp/envelope.py`: recursive secret/PII redaction (sensitive keys, Bearer/Basic, key=value,
+  e-mail), cycle/unsupported-value rejection, 256 KiB raw and 32 KiB model caps with
+  deterministic `truncated=true` preview wrapper, exact envelope validation.
+- Gateway stores compact `result_summary` only (never raw/preview payload); invalid
+  serializable results map to failed `result_invalid`; prompt-injection result text stays
+  data with no policy/adapter follow-on.
+- `observability/logs.py`: marker-guarded `redact_text` avoids quadratic e-mail regex on
+  300 KB strings (BUG-020).
+- Tests: `tests/unit/test_result_envelope.py` (4) + 3 API tests + PG summary assertions.
+- Docs: M4 milestone/design, TASK_BOARD (M4 6/17, total 58/95), STATUS, README/ROADMAP,
+  docs map, CONSTRAINTS, architecture, design_notes Vietnamese log, M4 session log, bug log.
+
 ### Added — Plain-language overview (English + Tiếng Việt) in README and current-state sync (2026-12-22)
 
 - `README.md`: added **Plain-language overview** near the top (linked from Reviewer fast path)

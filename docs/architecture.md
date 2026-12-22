@@ -135,7 +135,7 @@ they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress — M4-T01..T05)
+## MCP tool governance (M4, in progress — M4-T01..T06)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -150,11 +150,13 @@ they never return success.
 - `mcp/gateway.py` + `api/tool_calls.py`: `POST /tool-calls` resolves tool/version, validates
   arguments against schema + 16 KiB cap, checks running-run/attempt-token ownership plus
   `(run_id, attempt_token, step)` replay uniqueness, evaluates policy (priority, deny > allow,
-  default deny), invokes through the adapter, returns a basic envelope and persists
+  default deny), invokes through the adapter, returns an envelope and persists
   `tool_calls`/`audit_events`.
-- Planned in M4-T06..T17: result envelope caps/redaction, full policy truth table/fail-closed,
-  attempt-bound approvals + resume, model/token/cost budgets, RAG tool workloads, adversarial
-  matrix and reports.
+- `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
+  and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
+  a compact summary (never raw data) is persisted; injection text remains untrusted data.
+- Planned in M4-T07..T17: full policy truth table/fail-closed, attempt-bound approvals + resume,
+  model/token/cost budgets, RAG tool workloads, adversarial matrix and reports.
 
 ## Trust zones and boundaries
 

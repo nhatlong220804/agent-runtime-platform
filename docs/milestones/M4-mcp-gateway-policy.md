@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M4-T01..T05 complete (5/17 tasks): enums/order; registry/policy migration; registry API; adapters; `POST /tool-calls` gateway path (resolve → schema validate → ownership/replay → policy allow/default deny → invoke → basic envelope → tool_calls/audit persistence) with migration `0006_m4_tool_calls` and failure-path tests |
+| Status | in progress — M4-T01..T06 complete (6/17 tasks): enums/order; registry/policy migration; registry API; adapters; gateway call path; result envelope validation, secret/PII redaction, 256 KiB raw / 32 KiB model caps with `truncated=true`, safe summary persisted (raw never stored) and injection-stays-data tests |
 | Milestone | M4 of 6 |
 | Objective | Govern every model/tool action with validated inputs, explicit authorization, bounded cost and auditable outcomes |
 | Dependencies | M1-M3 gates passed |

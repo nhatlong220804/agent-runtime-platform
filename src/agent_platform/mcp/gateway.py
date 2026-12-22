@@ -15,6 +15,7 @@ from ..policy.engine import evaluate_policy
 from ..policy.enums import PolicyEffect, ReasonCode, ToolCallStatus
 from .adapters.base import AdapterCallResult
 from .contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from .envelope import ResultEnvelopeError, build_result_envelope
 from .schema import validate_arguments
 
 DEFAULT_ARGS_MAX_BYTES = 16 * 1024
@@ -55,33 +56,6 @@ def _canonical_arguments(arguments: Any) -> bytes:
 def _args_summary(arguments: Any, size_bytes: int) -> dict[str, Any]:
     keys = sorted(str(key) for key in arguments.keys())[:50] if isinstance(arguments, dict) else []
     return {"keys": keys, "size_bytes": size_bytes}
-
-
-def _output_count(data: Any) -> int:
-    if data is None:
-        return 0
-    if isinstance(data, list):
-        return len(data)
-    if isinstance(data, dict) and isinstance(data.get("items"), list):
-        return len(data["items"])
-    return 1
-
-
-def _output_bytes(data: Any) -> int:
-    if data is None:
-        return 0
-    try:
-        return len(
-            json.dumps(
-                data,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-                default=str,
-            ).encode("utf-8")
-        )
-    except (TypeError, ValueError):
-        return len(str(data).encode("utf-8"))
 
 
 def _token_matches(run_token: Any, provided: Any) -> bool:
@@ -484,16 +458,27 @@ class ToolGateway:
             )
         else:
             error_code = None
-        envelope = {
-            "status": "error" if is_error else "ok",
-            "tool": {"name": tool.name, "version": tool.version},
-            "data": adapter_result.data,
-            "error_code": error_code,
-            "output_count": _output_count(adapter_result.data),
-            "output_bytes": _output_bytes(adapter_result.data),
-            "latency_ms": latency_ms,
-            "truncated": False,
-        }
+        try:
+            built = build_result_envelope(
+                tool_name=tool.name,
+                tool_version=tool.version,
+                data=adapter_result.data,
+                error_code=error_code,
+                latency_ms=latency_ms,
+                is_error=is_error,
+            )
+        except ResultEnvelopeError:
+            is_error = True
+            error_code = ReasonCode.RESULT_INVALID.value
+            built = build_result_envelope(
+                tool_name=tool.name,
+                tool_version=tool.version,
+                data=None,
+                error_code=error_code,
+                latency_ms=latency_ms,
+                is_error=True,
+            )
+        envelope = built.envelope
         call_status = (
             ToolCallStatus.FAILED.value if is_error else ToolCallStatus.SUCCEEDED.value
         )
@@ -501,8 +486,10 @@ class ToolGateway:
             "status": envelope["status"],
             "output_count": envelope["output_count"],
             "output_bytes": envelope["output_bytes"],
-            "truncated": False,
+            "truncated": envelope["truncated"],
             "error_code": error_code,
+            "original_output_bytes": built.original_bytes,
+            "raw_cap_exceeded": built.raw_cap_exceeded,
         }
         self.repo.update_tool_call(
             tool_call_id,

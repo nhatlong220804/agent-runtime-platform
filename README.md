@@ -10,7 +10,7 @@ crash recovery, observability, and M4 tool governance (registry, adapters and th
 call path). Version diffing and a small web console remain on the M5 roadmap.
 
 > Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 complete — gate passed 8/8
-> (2026-12-20); M4 in progress (M4-T01..T05 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 in progress (M4-T01..T06 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -54,8 +54,10 @@ call path). Version diffing and a small web console remain on the M5 roadmap.
 > `StdioMcpAdapter` on pinned `mcp==2.4.0` (verified against a real MCP stdio fixture server);
 > M4-T05 adds the `POST /tool-calls` gateway path with migration `0006_m4_tool_calls`
 > (`tool_calls`/`audit_events`), argument schema/size validation, ownership/replay fencing,
-> allow/default-deny policy, basic envelope and audit persistence. M4 is in progress; M5–M6
-> are not done yet.
+> allow/default-deny policy, basic envelope and audit persistence; M4-T06 adds result envelope
+> validation, recursive secret/PII redaction, 256 KiB raw / 32 KiB model caps with
+> `truncated=true` and compact summary persistence (never raw). M4 is in progress; M5–M6 are not
+> done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -179,7 +181,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **398 collected** (393 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **405 collected** (400 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **67 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
@@ -230,7 +232,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 398 non-integration tests (393 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 405 non-integration tests (400 passed, 5 skipped on Windows locally)
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
@@ -297,7 +299,7 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 398
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 405
 non-integration tests), `integration` (`alembic upgrade head` + 67 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
 `compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
@@ -348,7 +350,7 @@ src/agent_platform/
   observability/ OTel tracing wrapper, bounded Prometheus metrics, redacted JSON logs
   policy/       M4 policy effects, reason codes, 10-stage order table, approval/budget enums
   mcp/          M4 registry service, schema capture/hash, adapters (ToolAdapter, FakeToolAdapter,
-                StdioMcpAdapter), gateway (ToolGateway), MCP/tool-call API routers
+                StdioMcpAdapter), gateway + envelope validation/redaction/caps, API routers
 migrations/     Alembic env + 0001_initial .. 0006_m4_tool_calls
 tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
 scripts/        smoke.py, load_test.py, seed_events.py, bench_event_query.py, chaos_worker.py,
@@ -430,14 +432,14 @@ reports/        measured reports + evidence index (8/15 complete; M4 reports not
   are documented in `reports/chaos.md`. Reconciliation runs on a 5 s tick with a 30 s queued-age
   threshold; readiness can take ~4 s to report a failed dependency because the check waits on its
   connection attempt. Chaos harnesses are separate from CI correctness tests.
-- **M4 is in progress (M4-T01..T05).** The policy enums/order table, registry/policy migration
+- **M4 is in progress (M4-T01..T06).** The policy enums/order table, registry/policy migration
   `0005_m4_registry`, registry API, adapters (`ToolAdapter`, `FakeToolAdapter`, `StdioMcpAdapter`
-  on `mcp==2.4.0`) and first gateway call path (`POST /tool-calls` + migration
-  `0006_m4_tool_calls` for `tool_calls`/`audit_events`, argument validation, ownership/replay,
-  allow/default-deny policy, basic envelope and audit persistence) are in place. Result caps/
-  redaction, full policy truth table/fail-closed, approvals/resume and model budgets are next
-  (M4-T06..T17). Version diff and console (M5), M6 operations hardening and API authentication are
-  not built yet — the control plane assumes a single trusted caller.
+  on `mcp==2.4.0`), gateway call path (`POST /tool-calls` + migration `0006_m4_tool_calls`) and
+  result envelope hardening (redaction, 256 KiB raw / 32 KiB model caps, `truncated=true` preview,
+  compact summary with no raw payload) are in place. Full policy truth table/fail-closed,
+  approvals/resume and model budgets are next (M4-T07..T17). Version diff and console (M5), M6
+  operations hardening and API authentication are not built yet — the control plane assumes a
+  single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
   run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after
   `RECONCILE_AGE_SECONDS` (30 s default); before that threshold a lost job stays queued.

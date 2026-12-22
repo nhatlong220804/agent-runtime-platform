@@ -188,6 +188,10 @@ def test_gateway_persists_tool_calls_policy_and_audit_on_postgres():
         call_id = result.body["tool_call_id"]
         stored = repo.get_tool_call(call_id)
         assert stored is not None and stored.policy_rule_id == rule.id
+        assert stored.result_summary["status"] == "ok"
+        assert stored.result_summary["truncated"] is False
+        assert stored.result_summary["error_code"] is None
+        assert stored.output_bytes == result.body["output"]["output_bytes"]
         assert repo.get_tool_call_by_step(run.id, claimed.attempt_token, 1).id == call_id
         assert [c.id for c in repo.list_tool_calls(run_id=run.id)] == [call_id]
         audits = repo.list_audit_events(run_id=run.id)
