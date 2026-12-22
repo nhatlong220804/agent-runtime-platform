@@ -73,6 +73,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | in progress (M4-T01..T09 implemented) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | draft (design complete) |
 | [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | draft (design complete) |
+| [diagrams/architecture-overview.html](diagrams/architecture-overview.html) | M4 docs | supplementary Diagram Design HTML/SVG overview (additive; Mermaid remains living source; see [diagrams/README.md](diagrams/README.md)) |
 
 ## ADRs (decisions)
 

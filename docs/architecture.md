@@ -196,3 +196,11 @@ never return success.
 | MCP tools (M4) | untrusted output | gateway-only invocation, schema validation, policy, audit |
 
 Full threat model: [`THREAT_MODEL.md`](THREAT_MODEL.md).
+
+## Supplementary visual diagram
+
+The Mermaid diagrams in this document and the README remain the living, diffable source. A
+supplementary editorial architecture overview is kept as Diagram Design HTML + SVG:
+[`docs/diagrams/architecture-overview.html`](diagrams/architecture-overview.html) (source) and
+[`docs/diagrams/architecture-overview.svg`](diagrams/architecture-overview.svg) (export).
+Generation notes, checks and regeneration commands: [`docs/diagrams/README.md`](diagrams/README.md).

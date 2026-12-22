@@ -5,6 +5,21 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - supplementary architecture diagram via Diagram Design (2026-12-23)
+
+- `docs/diagrams/architecture-overview.html` (self-contained HTML + inline SVG, Diagram Design
+  skill `cathrynlavery/diagram-design` at commit `70eafe3`, type Architecture, 1280x720,
+  9 nodes / 11 connectors / 2 zones, shipped default skin) and exported
+  `docs/diagrams/architecture-overview.svg`; source/checks/regeneration notes in
+  `docs/diagrams/README.md`.
+- Kept existing Mermaid diagrams in `README.md` and `docs/architecture.md` as the living source;
+  the new diagram is linked and embedded as a supplementary visual only.
+- Checks: Diagram Design `self_check.py` OK, `verify_geometry.py` 0 findings, `export_svg.py`
+  wrote SVG; visual review via local Chromium screenshot (Node Playwright); Python Playwright
+  PNG export not run.
+- Docs: README, `docs/architecture.md`, `docs/README.md` map, `CHANGELOG.md`, `sessions/M4.md`,
+  `docs/design_notes.md`.
+
 ### Added - M4-T09 approval decide API, lifecycle guards and one-time consume (2026-12-23)
 
 - `policy/approvals.py` `ApprovalService`: `list_approvals` (lazy sweep marks overdue or

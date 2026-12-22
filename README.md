@@ -228,6 +228,13 @@ Solid boxes are implemented and tested today; the `M4 in progress` and `Planned 
 are designed in [`docs/design/`](docs/design) and tracked in [`ROADMAP.md`](ROADMAP.md). More
 detail: [`docs/architecture.md`](docs/architecture.md).
 
+Supplementary editorial diagram (Diagram Design HTML + SVG; the Mermaid above stays the living
+source): [open HTML](docs/diagrams/architecture-overview.html) ·
+[SVG](docs/diagrams/architecture-overview.svg). Source notes and checks:
+[`docs/diagrams/README.md`](docs/diagrams/README.md).
+
+![Agent Runtime Platform architecture overview](docs/diagrams/architecture-overview.svg)
+
 Key decisions (see [ADRs](docs/adr)): PostgreSQL is the authoritative run state and Redis/RQ only
 carries run ids; every transition is a guarded update so a stale writer affects zero rows; the
 sandbox returns facts and only the worker writes terminal state; Docker socket access is a
