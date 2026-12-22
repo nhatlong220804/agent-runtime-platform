@@ -5,6 +5,16 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added — Plain-language overview (English + Tiếng Việt) in README and current-state sync (2026-12-22)
+
+- `README.md`: added **Plain-language overview** near the top (linked from Reviewer fast path)
+  with bilingual component-to-everyday-contrast tables (English and the requested Vietnamese
+  table), plus synced stale README sections (intro, sandbox workspace boundary, limitations,
+  test counts 398 non-integration / 67 integration, Mermaid architecture, API table incl.
+  schedules/webhooks/SSE/metrics/MCP registry/tool calls, repository map to `0006_m4_tool_calls`).
+- Docs: `docs/design_notes.md` update log, `docs/sessions/M4.md` entry, `docs/STATUS.md` date +
+  session row, `CHANGELOG.md`.
+
 ### Added — M4-T05 tool-call gateway path, argument validation and audit persistence (2026-12-21)
 
 - Migration `0006_m4_tool_calls` + ORM `ToolCallRow`/`AuditEventRow`: `tool_calls` unique per

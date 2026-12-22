@@ -5,8 +5,9 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL state, Redis/RQ
-dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, and — on
-the roadmap — tool governance, observability, version diffing and a small web console.
+dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, triggers,
+crash recovery, observability, and M4 tool governance (registry, adapters and the first gateway
+call path). Version diffing and a small web console remain on the M5 roadmap.
 
 > Status: **M1 complete; M2 complete — gate passed (2026-12-20); M3 complete — gate passed 8/8
 > (2026-12-20); M4 in progress (M4-T01..T05 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
@@ -59,6 +60,7 @@ the roadmap — tool governance, observability, version diffing and a small web 
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
 **Reviewer fast path:**
+[Plain-language overview](#plain-language-overview) ·
 [Architecture](docs/architecture.md) ·
 [Design notes (Vietnamese)](docs/design_notes.md) ·
 [Case study](docs/case_study.md) ·
@@ -68,6 +70,66 @@ the roadmap — tool governance, observability, version diffing and a small web 
 [Bug log](docs/bug_log.md) ·
 [Runbook](docs/RUNBOOK.md) ·
 [Changelog](CHANGELOG.md)
+
+## Plain-language overview
+
+A non-technical map of the repository. Think of it as the **operations department of a
+customer-service company** handling a request end to end.
+
+### English
+
+| In this repo | Everyday analogy |
+|---|---|
+| **Run** | One **customer request file** (its own ID and status: newly received, in progress, done, failed…) |
+| **PostgreSQL** | The **ledger** recording every request and every step taken — the most trusted source, not word of mouth |
+| **Redis / RQ** | A **tray of work tickets** passed to staff; each ticket carries only the request ID, not the whole content |
+| **FastAPI API** | **Reception desk**: receives requests, issues request IDs, replies to the customer, exposes the live progress window |
+| **Worker** | **Case worker**: takes a ticket from the tray, accepts the file, does the work, reports completion |
+| **attempt_token / lease** | A **claim ticket** with a unique number for each attempt + its **expiry time**; the worker must report “still alive” before it expires to renew |
+| **Heartbeat** | Every few minutes the worker reports “I am still working on this” |
+| **Reaper** | **Shift supervisor**: sees an expired claim with no heartbeat, takes the file back, assigns another worker or marks it failed |
+| **Docker sandbox** | **Private workroom**: each file goes into its own room, no network access, bounded time/pages/CPU |
+| **Workspace + manifest + CAS** | **Central document store**: originals are stored by content hash; each room receives only a verified copy |
+| **run_events** | **Step-by-step journal**: file received → queued → started → succeeded/failed |
+| **SSE / event stream** | **Live progress window**: the customer/operator watches updates continuously |
+| **Trace / Metrics / Logs** | **Cameras + dashboard + minutes**: see where a file went, how long it took, what failed, whether secrets leaked |
+| **MCP tool** | **Specialist tool** such as “search policy” (`search_policy`) or “query data read-only” (`query_sql`) |
+| **Tool Gateway** | **Tool control desk**: every tool call must pass here; nobody calls tools directly |
+| **Policy** | **Internal rules**: which tools may be used, by whom, when a manager’s approval is required |
+| **Approval** | **Manager’s approval slip** — valid only for that file, that attempt, and only once |
+| **Budget** | **Spending limit** in tokens/cost for each request |
+| **Tests + Reports + Docs** | **Scenario drills + test records + operations manual** |
+
+### Tiếng Việt
+
+Hãy tưởng tượng repo này giống như **cả một công ty dịch vụ xử lý hồ sơ khách hàng** — có quầy
+lễ tân, sổ cái, khay đựng phiếu, nhân viên xử lý, phòng làm việc riêng, quản lý ca và ban kiểm toán.
+
+| Trong repo | Ví dụ ngoài đời |
+|---|---|
+| **Run** | Một **hồ sơ yêu cầu** của khách (mã số riêng, trạng thái: mới nhận, đang làm, xong, lỗi…) |
+| **PostgreSQL** | **Sổ cái** ghi mọi hồ sơ và mọi bước đã làm — là nơi đáng tin nhất, không phải lời nói miệng |
+| **Redis / RQ** | **Khay đựng phiếu việc** để chuyển cho nhân viên; trên phiếu chỉ ghi mã hồ sơ, không ghi toàn bộ nội dung |
+| **API FastAPI** | **Quầy lễ tân**: nhận yêu cầu, cấp mã hồ sơ, trả lời khách, mở cửa sổ theo dõi tiến độ |
+| **Worker** | **Nhân viên xử lý**: lấy phiếu trong khay, nhận hồ sơ, làm việc, báo hoàn tất |
+| **attempt_token / lease** | **Thẻ nhận việc** có số riêng cho từng lần làm + **thời hạn** của thẻ; hết hạn thì phải báo “còn sống” để gia hạn |
+| **Heartbeat** | Cứ vài phút nhân viên báo một tiếng “tôi còn đang làm” |
+| **Reaper** | **Quản lý ca trực**: thấy ai quá hạn không báo thì thu hồi hồ sơ, giao người khác hoặc báo thất bại |
+| **Sandbox Docker** | **Phòng làm việc kín**: mỗi hồ sơ vào một phòng riêng, không ra mạng, có giới hạn thời gian/giấy tờ/CPU |
+| **Workspace + manifest + CAS** | **Kho tài liệu tập trung**: bản gốc được lưu theo mã băm; mỗi phòng chỉ nhận bản sao được kiểm tra toàn vẹn |
+| **run_events** | **Sổ nhật ký từng bước**: nhận hồ sơ → vào hàng đợi → bắt đầu làm → hoàn tất/thất bại |
+| **SSE / event stream** | **Cửa sổ theo dõi trực tiếp**: khách/người vận hành ngồi xem tiến độ cập nhật liên tục |
+| **Trace / Metrics / Logs** | **Camera + bảng điện tử + biên bản**: xem hồ sơ đi qua đâu, mất bao lâu, có lỗi gì, có lộ bí mật không |
+| **MCP tool** | **Công cụ chuyên môn** như “tra cứu chính sách” (`search_policy`) hay “hỏi dữ liệu chỉ đọc” (`query_sql`) |
+| **Tool Gateway** | **Quầy kiểm soát công cụ**: mọi lời gọi công cụ phải qua đây, không ai được tự gọi trực tiếp |
+| **Policy** | **Quy định nội bộ**: công cụ nào được dùng, ai được dùng, khi nào cần sếp duyệt |
+| **Approval** | **Phiếu duyệt của sếp** — chỉ có giá trị đúng cho hồ sơ đó, đúng lượt làm đó, dùng một lần |
+| **Budget** | **Hạn mức chi tiêu** token/chi phí cho từng hồ sơ |
+| **Tests + Reports + Docs** | **Diễn tập tình huống + biên bản kiểm tra + sổ tay vận hành** |
+
+For the full worked example (“late insurance fee” request flow, failure cases and current
+capabilities) see [`docs/architecture.md`](docs/architecture.md) and
+[`docs/design_notes.md`](docs/design_notes.md).
 
 ## What this demonstrates
 
@@ -79,8 +141,10 @@ the roadmap — tool governance, observability, version diffing and a small web 
   identical replay without re-enqueue, 409 conflict; a concurrent-create test runs on real
   PostgreSQL.
 - **A real sandbox boundary**: one Docker container per attempt as uid 10001 with `--cap-drop ALL`,
-  `no-new-privileges`, read-only rootfs, tmpfs `/work`, network `none`, pids/memory/CPU/wall
-  limits, no bind mounts and never the Docker socket — asserted from live `docker inspect`.
+  `no-new-privileges`, read-only rootfs, network `none`, pids/memory/CPU/wall limits, and `/work`
+  as a per-attempt bind mount of a dedicated workspace dir under `STORE_DIR/tmp/ws-*` (the only
+  host path exposed); the agent container never sees the Docker socket — asserted from live
+  `docker inspect`.
 - **Outcome mapping with one terminal writer**: exit 0 → `succeeded`; non-zero → failed
   `sandbox_exit_nonzero`; timeout → `timed_out`; OOM → failed `sandbox_oom`; missing image → failed
   `sandbox_image_missing`; daemon outage → transient retry. The worker keeps the single-terminal
@@ -91,9 +155,11 @@ the roadmap — tool governance, observability, version diffing and a small web 
 - **Spec-first evidence**: design docs, 10 ADRs with rejected alternatives, per-milestone plans,
   a claims register that blocks unmeasured numbers, and reports that record what was worse than
   expected and what remains unverified.
-- **Honest limitations**: the full 20k–50k snapshot benchmark/profile, triggers,
-  observability, MCP gateway and console are still roadmap work; a 1,500-file T09
-  pilot shows cold CAS is slower than copy/tar; nothing here is production-ready.
+- **Honest limitations**: M1–M3 are complete and verified; M4 is in progress through M4-T05
+  (registry, adapters and the first gateway path; result caps/redaction, approvals, budgets and
+  the adversarial matrix/report are next); M5 console/version diff and M6 production delivery
+  are not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
+  is production-ready.
 
 ## Results at a glance
 
@@ -113,35 +179,43 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite | **209 collected** (204 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"` |
+| Non-integration test suite (current) | **398 collected** (393 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Integration test suite (current) | **67 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Client[API client] --> API[FastAPI control plane]
-  API --> PG[(PostgreSQL 16<br/>runs + run_events)]
+  Client[API client] --> API[FastAPI control plane<br/>runs · schedules · webhooks · chat · MCP registry · tool calls]
+  API --> PG[(PostgreSQL 16<br/>runs, run_events, schedules, M4 tables)]
   API --> Q[[Redis 7 + RQ<br/>run ids only]]
-  Q --> Worker[Worker<br/>claim · heartbeat · retry]
-  Worker --> PG
-  Worker --> Sandbox[Docker sandbox<br/>one container per attempt]
-  Sandbox --> Store[(Store<br/>bounded output refs · manifest v1)]
-  subgraph planned [Designed, not built yet]
-    Triggers[Triggers<br/>cron · webhook · chat]
-    Obs[Observability<br/>OTel · Prometheus · JSON logs]
-    GW[MCP tool gateway<br/>policy · approvals · budgets]
-    Console[React console<br/>run view · version diff]
+  Q --> Worker[Worker process]
+  subgraph Roles[Worker-side roles]
+    Work[Run work: claim · heartbeat · retry · sandbox]
+    Recovery[Scheduler · reaper · reconciler · RetryScheduler]
   end
-  Triggers -.-> API
-  API -.-> Obs
-  Worker -.-> GW
+  Worker --> Work
+  Worker --> Recovery
+  Work --> PG
+  Recovery --> PG
+  Work --> Sandbox[Docker sandbox<br/>one container per attempt]
+  Sandbox --> Store[(Store<br/>bounded outputs · manifest v1 · CAS)]
+  API --> OBS[Event history + SSE<br/>traces · metrics · JSON logs]
+  subgraph M4[M4 in progress]
+    Gateway[MCP registry + adapters + POST /tool-calls<br/>policy/approvals/budgets next]
+  end
+  Work -.-> Gateway
+  subgraph Planned[Planned M5-M6]
+    Console[React console<br/>run view · version diff]
+    Ops[Delivery<br/>SLO · runbook · rollback drill]
+  end
   Console -.-> API
 ```
 
-Solid boxes are implemented and tested today; dashed boxes are designed in
-[`docs/design/`](docs/design) and tracked in [`ROADMAP.md`](ROADMAP.md). More detail:
-[`docs/architecture.md`](docs/architecture.md).
+Solid boxes are implemented and tested today; the `M4 in progress` and `Planned M5-M6` groups
+are designed in [`docs/design/`](docs/design) and tracked in [`ROADMAP.md`](ROADMAP.md). More
+detail: [`docs/architecture.md`](docs/architecture.md).
 
 Key decisions (see [ADRs](docs/adr)): PostgreSQL is the authoritative run state and Redis/RQ only
 carries run ids; every transition is a guarded update so a stale writer affects zero rows; the
@@ -156,7 +230,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 209 non-integration tests
+.\task.ps1 test           # 398 non-integration tests (393 passed, 5 skipped on Windows locally)
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
@@ -194,13 +268,18 @@ missing). Compatibility: Python 3.12+, Linux/Windows with Docker, PostgreSQL 16,
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /runs` | Create a run; requires `Idempotency-Key` (8–128 chars). 201 new / 200 identical replay / 409 `idempotency_conflict` / 422 validation / 503 `queue_unavailable` |
+| `POST /runs` | Create a run (`?trigger_type=api` or `chat`); requires `Idempotency-Key`. 201 new / 200 identical replay / 409 conflict / 422 / 503 `queue_unavailable` |
 | `GET /runs?status=&agent_name=&limit=&offset=` | Filtered, newest-first list `{items, limit, offset, count}` |
 | `GET /runs/{uuid}` | Run resource or 404 `run_not_found` |
-| `GET /runs/{uuid}/events?limit=&offset=` | Event history ordered by `seq` ascending |
-| `POST /runs/{uuid}/cancel` | Queued → `cancelled`; running → `cancel_requested=true`; terminal → 409 `invalid_transition` |
-| `GET /health/live` | `{"status":"ok"}` |
-| `GET /health/ready` | Database + queue status; 503 when not ready |
+| `GET /runs/{uuid}/events?after_seq=&limit=&offset=` | Event history ordered by `seq`; exclusive `after_seq` cursor (cannot mix with `offset`) |
+| `GET /runs/{uuid}/events/stream` | DB-backed SSE stream (`Last-Event-ID` replay, 300 ms poll, `: ping`, closes on terminal) |
+| `POST /runs/{uuid}/cancel` | Queued → `cancelled`; running → `cancel_requested=true`; terminal → 409 |
+| `POST/GET /schedules`, `PATCH /schedules/{id}` | Cron schedule CRUD, validation, `next_run_at` recompute, enable/disable |
+| `POST /webhooks/{source}` | Signed HMAC webhook trigger (±300 s, delivery-id/body-hash dedupe, 201/200/401/404/409/422/503) |
+| `GET /metrics` | Prometheus exposition (bounded labels; API-process scrape in compose) |
+| `POST/GET /mcp/servers`, `POST /mcp/servers/{id}/discover`, `POST /mcp/servers/{id}/health` | M4 MCP server registration, schema-capturing discovery, health ping, `GET /tools?server=&name=` |
+| `POST /tool-calls` | M4 gateway path: resolve tool/version → validate args → ownership/replay → policy → invoke → basic envelope → persisted `tool_calls`/`audit_events` |
+| `GET /health/live`, `GET /health/ready` | Liveness; readiness = database + queue (503 typed) |
 
 Domain errors use `{"error": {"code", "message"}}`; FastAPI request-validation 422s use its
 default `{"detail": [...]}`. The inert `EchoRunner` takes `message` (required, ≤ 2000 chars) and
@@ -218,11 +297,12 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 209
-non-integration tests), `integration` (`alembic upgrade head` + 29 tests against PostgreSQL 16 and
-Redis 7 service containers, including the Docker sandbox suites) and `compose-smoke` (build the
-stack, wait for readiness, run `scripts/smoke.py`). Reports follow a fixed structure — Measured /
-Worse than expected / Decision / Next — and [`reports/README.md`](reports/README.md) is the index.
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 398
+non-integration tests), `integration` (`alembic upgrade head` + 67 tests against PostgreSQL 16 and
+Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
+`compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
+fixed structure — Measured / Worse than expected / Decision / Next — and
+[`reports/README.md`](reports/README.md) is the index.
 Numbers may only appear in the README after they are in a committed report
 ([`docs/CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md)).
 
@@ -260,7 +340,7 @@ src/agent_platform/
   domain/       state machine, errors, clock, retry math, fingerprint, models
   db/           SQLAlchemy models, PostgreSQL repository, in-memory adapter
   service/      RunService, schedules, queue adapter, retry scheduler, reaper, reconciler
-  api/          FastAPI app factory + run/schedule/webhook/event/metrics/MCP-registry routers
+  api/          FastAPI app factory + run/schedule/webhook/event/metrics/MCP-registry/tool-call routers
   worker/       Worker lifecycle, EchoRunner, SandboxTaskRunner adapter, RQ job entrypoint
   sandbox/      contracts (Limits/SandboxSpec/SandboxResult), Docker runner, bounded output store
   workspace/    manifest v1, content-addressed blob store, snapshot + fail-closed restore
@@ -268,8 +348,8 @@ src/agent_platform/
   observability/ OTel tracing wrapper, bounded Prometheus metrics, redacted JSON logs
   policy/       M4 policy effects, reason codes, 10-stage order table, approval/budget enums
   mcp/          M4 registry service, schema capture/hash, adapters (ToolAdapter, FakeToolAdapter,
-                StdioMcpAdapter), API router
-migrations/     Alembic env + 0001_initial .. 0005_m4_registry
+                StdioMcpAdapter), gateway (ToolGateway), MCP/tool-call API routers
+migrations/     Alembic env + 0001_initial .. 0006_m4_tool_calls
 tests/          unit/, api/, integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
 scripts/        smoke.py, load_test.py, seed_events.py, bench_event_query.py, chaos_worker.py,
                 chaos_resilience.py, workspace benchmark/profile scripts
