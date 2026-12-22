@@ -16,10 +16,13 @@ from sqlalchemy.orm import sessionmaker
 from agent_platform.config import Settings
 from agent_platform.db.repository import SqlRepository
 from agent_platform.domain.clock import FakeClock
+from agent_platform.domain.errors import PolicyRuleNotFound
 from agent_platform.mcp.adapters.fake import FakeToolAdapter
 from agent_platform.mcp.gateway import ToolGateway
 from agent_platform.mcp.registry import McpRegistry
 from agent_platform.policy.contracts import PolicyRule
+from agent_platform.policy.enums import PolicyEffect
+from agent_platform.policy.service import PolicyService
 from agent_platform.service.runs import RunService
 
 pytestmark = pytest.mark.integration
@@ -209,6 +212,143 @@ def test_gateway_persists_tool_calls_policy_and_audit_on_postgres():
         assert replay.body["reason_code"] == "replay_rejected"
         assert len(adapter.calls) == 1
         assert len(repo.list_audit_events(run_id=run.id)) == 2
+    finally:
+        try:
+            _truncate(engine)
+        finally:
+            engine.dispose()
+
+
+def test_policy_service_versioning_conditions_and_fail_closed_persist_on_postgres():
+    cfg = _config()
+    command.upgrade(cfg, "head")
+    engine = create_engine(_database_url(), pool_pre_ping=True, future=True)
+    try:
+        _truncate(engine)
+        repo = SqlRepository(sessionmaker(bind=engine, expire_on_commit=False, future=True))
+        clock = FakeClock()
+        policies = PolicyService(repo, clock)
+
+        first = policies.create_rule(
+            tool_name="search_policy",
+            tool_version="1.0.0",
+            effect="allow",
+            conditions={"arg_max_length": {"query": 20}},
+            priority=100,
+            enabled=True,
+            actor="alice",
+        )
+        assert first.rule_version == 1 and first.created_by == "alice"
+        assert repo.get_policy_rule(first.id) == first
+        with pytest.raises(PolicyRuleNotFound):
+            repo.supersede_policy_rule(str(uuid.uuid4()), first)
+
+        updated = policies.update_rule(first.id, effect="deny", priority=50, actor="bob")
+        assert updated.id != first.id
+        assert updated.rule_version == 2
+        assert updated.effect == "deny" and updated.priority == 50
+        assert updated.conditions == {"arg_max_length": {"query": 20}}
+        old = repo.get_policy_rule(first.id)
+        assert old is not None and old.enabled is False and old.effect == "allow"
+        enabled = repo.list_policy_rules(enabled=True, tool_name="search_policy")
+        assert [rule.id for rule in enabled] == [updated.id]
+
+        default_scope = repo.create_policy_rule(
+            PolicyRule(
+                id=str(uuid.uuid4()),
+                rule_version=1,
+                tool_name="search_policy",
+                tool_version=None,
+                effect="allow",
+                conditions={"arg_keys": ["query"]},
+                priority=10,
+                enabled=True,
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                created_by="admin",
+            )
+        )
+        decision = policies.evaluate(
+            tool_name="search_policy",
+            tool_version="1.0.0",
+            arguments={"query": "late fee"},
+            risk_class="read_only",
+        )
+        assert decision.effect is PolicyEffect.DENY
+        assert decision.rule_id == updated.id
+        assert decision.rule_version == 2
+
+        adapter = FakeToolAdapter()
+        adapter.add_tool(
+            "search_policy",
+            lambda arguments: {"query": arguments["query"]},
+            input_schema=QUERY_SCHEMA,
+            output_schema={"type": "object"},
+            risk_class="read_only",
+        )
+        registry = McpRegistry(repo, adapter=adapter, clock=clock)
+        server = registry.register_server(
+            name="policy-tools",
+            transport="stdio",
+            endpoint="python -m policy_tools",
+            version="1.0.0",
+        )
+        registry.discover_server(server.id)
+        runs = RunService(repo, clock, Settings.from_env())
+        run = runs.create_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "pg policy"},
+            idempotency_key=f"pg-policy-{uuid.uuid4().hex[:10]}",
+            timeout_seconds=60,
+            max_attempts=3,
+        ).run
+        claimed = runs.claim(run.id, worker_id="worker-pg")
+        assert claimed is not None
+        gateway = ToolGateway(repo, adapter=adapter, clock=clock, policy_service=policies)
+        result = gateway.handle_tool_call(
+            run_id=run.id,
+            attempt_token=str(claimed.attempt_token),
+            tool_name="search_policy",
+            tool_version="1.0.0",
+            arguments={"query": "late fee"},
+            step=1,
+        )
+        assert result.body["outcome"] == "denied"
+        assert result.body["reason_code"] == "tool_not_allowed"
+        call = repo.get_tool_call(result.body["tool_call_id"])
+        assert call.status == "denied_by_policy"
+        assert call.policy_rule_id == updated.id
+        audit = repo.list_audit_events(run_id=run.id)[0]
+        assert audit.decision == "deny" and audit.reason_code == "tool_not_allowed"
+        assert audit.meta["policy_rule_id"] == updated.id
+        assert audit.meta["rule_version"] == 2
+        assert adapter.calls == []
+        assert default_scope.id  # lower-priority allow never overrides the deny
+
+        # Malformed stored conditions fail closed against the real database row.
+        broken = repo.create_policy_rule(
+            PolicyRule(
+                id=str(uuid.uuid4()),
+                rule_version=3,
+                tool_name="query_sql",
+                tool_version="1.0.0",
+                effect="allow",
+                conditions={"unsupported_operator": True},
+                priority=100,
+                enabled=True,
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                created_by="admin",
+            )
+        )
+        failed = policies.evaluate(
+            tool_name="query_sql",
+            tool_version="1.0.0",
+            arguments={"sql": "SELECT 1"},
+            risk_class="read_only",
+        )
+        assert failed.effect is PolicyEffect.DENY
+        assert failed.reason_code.value == "policy_unavailable"
+        assert failed.rule_id is None and broken.id
     finally:
         try:
             _truncate(engine)

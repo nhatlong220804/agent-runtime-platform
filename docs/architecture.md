@@ -135,7 +135,7 @@ they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress — M4-T01..T06)
+## MCP tool governance (M4, in progress - M4-T01..T07)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -149,14 +149,21 @@ they never return success.
   `StdioMcpAdapter` on pinned `mcp==2.4.0` (short-lived stdio session, `env_refs` names only).
 - `mcp/gateway.py` + `api/tool_calls.py`: `POST /tool-calls` resolves tool/version, validates
   arguments against schema + 16 KiB cap, checks running-run/attempt-token ownership plus
-  `(run_id, attempt_token, step)` replay uniqueness, evaluates policy (priority, deny > allow,
-  default deny), invokes through the adapter, returns an envelope and persists
-  `tool_calls`/`audit_events`.
+  `(run_id, attempt_token, step)` replay uniqueness, evaluates policy through `PolicyService`
+  (higher priority first; at equal priority deny > require_approval > allow; higher
+  `rule_version` then id; default deny), invokes through the adapter, returns an envelope and
+  persists `tool_calls`/`audit_events` with `policy_rule_id`/`rule_version`.
+- `policy/conditions.py`, `policy/engine.py`, `policy/service.py` + `api/policies.py`: validated
+  condition subset (`risk_class`, `arg_keys`, `arg_equals`, `arg_max_length`; ANDed literal
+  JSON), versioned admin `POST /policies` and `PATCH /policies/{id}` (new version row + old row
+  disabled in one transaction; identical patch no-op), and fail-closed `policy_unavailable`
+  denials when rule lookup or evaluation fails. `require_approval` currently denies
+  `approval_required` without provider invocation until approval rows/resume land (M4-T08/T10).
 - `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
   and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
   a compact summary (never raw data) is persisted; injection text remains untrusted data.
-- Planned in M4-T07..T17: full policy truth table/fail-closed, attempt-bound approvals + resume,
-  model/token/cost budgets, RAG tool workloads, adversarial matrix and reports.
+- Planned in M4-T08..T17: attempt-bound approvals + resume, model/token/cost budgets, RAG tool
+  workloads, adversarial matrix and reports.
 
 ## Trust zones and boundaries
 

@@ -17,6 +17,7 @@ from typing import Any
 from ..domain.errors import (
     IdempotencyKeyExists,
     McpServerNameExists,
+    PolicyRuleNotFound,
     ToolCallExists,
     ToolDefinitionExists,
     TriggerKeyExists,
@@ -215,6 +216,23 @@ class InMemoryRepository:
     def create_policy_rule(self, rule: PolicyRule) -> PolicyRule:
         with self._lock:
             stored = copy.deepcopy(rule)
+            self._policy_rules[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def get_policy_rule(self, rule_id: str) -> PolicyRule | None:
+        with self._lock:
+            rule = self._policy_rules.get(rule_id)
+            return copy.deepcopy(rule) if rule is not None else None
+
+    def supersede_policy_rule(
+        self, old_rule_id: str, new_rule: PolicyRule
+    ) -> PolicyRule:
+        with self._lock:
+            old = self._policy_rules.get(old_rule_id)
+            if old is None:
+                raise PolicyRuleNotFound(f"policy rule {old_rule_id} not found")
+            self._policy_rules[old_rule_id] = replace(old, enabled=False)
+            stored = copy.deepcopy(new_rule)
             self._policy_rules[stored.id] = stored
             return copy.deepcopy(stored)
 

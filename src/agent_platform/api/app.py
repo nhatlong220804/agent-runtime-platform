@@ -26,12 +26,14 @@ from ..mcp.registry import McpRegistry
 from ..observability.logs import configure_json_logging
 from ..observability.metrics import Metrics
 from ..observability.tracing import Tracing, tracing_from_settings
+from ..policy.service import PolicyService
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
 from .events import build_events_router
 from .mcp import build_mcp_router
 from .metrics import build_metrics_router
+from .policies import build_policies_router
 from .schedules import build_schedule_router
 from .schemas import (
     RunCreateRequest,
@@ -85,7 +87,13 @@ def create_app(
 
         mcp_adapter = StdioMcpAdapter()
     mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
-    tool_gateway = ToolGateway(repository, adapter=mcp_adapter, clock=clock)
+    policy_service = PolicyService(repository, clock=clock)
+    tool_gateway = ToolGateway(
+        repository,
+        adapter=mcp_adapter,
+        clock=clock,
+        policy_service=policy_service,
+    )
 
     app = FastAPI(
         title="Agent Runtime Platform",
@@ -102,6 +110,7 @@ def create_app(
     app.state.service = service
     app.state.schedule_service = schedule_service
     app.state.mcp_registry = mcp_registry
+    app.state.policy_service = policy_service
     app.state.tool_gateway = tool_gateway
     app.state.tracing = tracing
     app.state.metrics = metrics
@@ -248,6 +257,7 @@ def create_app(
 
     app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(build_mcp_router(registry=mcp_registry))
+    app.include_router(build_policies_router(service=policy_service))
     app.include_router(build_tool_calls_router(gateway=tool_gateway))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..domain.errors import (
     IdempotencyKeyExists,
     McpServerNameExists,
+    PolicyRuleNotFound,
     ToolCallExists,
     ToolDefinitionExists,
     TriggerKeyExists,
@@ -553,18 +554,42 @@ class SqlRepository:
 
     def create_policy_rule(self, rule: PolicyRule) -> PolicyRule:
         with self._sf() as session:
-            row = PolicyRuleRow(
-                id=rule.id,
-                rule_version=rule.rule_version,
-                tool_name=rule.tool_name,
-                tool_version=rule.tool_version,
-                effect=rule.effect,
-                conditions=rule.conditions,
-                priority=rule.priority,
-                enabled=rule.enabled,
-                created_at=rule.created_at,
-                created_by=rule.created_by,
-            )
+            row = self._policy_rule_row(rule)
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return row_to_policy_rule(row)
+
+    @staticmethod
+    def _policy_rule_row(rule: PolicyRule) -> PolicyRuleRow:
+        return PolicyRuleRow(
+            id=rule.id,
+            rule_version=rule.rule_version,
+            tool_name=rule.tool_name,
+            tool_version=rule.tool_version,
+            effect=rule.effect,
+            conditions=rule.conditions,
+            priority=rule.priority,
+            enabled=rule.enabled,
+            created_at=rule.created_at,
+            created_by=rule.created_by,
+        )
+
+    def get_policy_rule(self, rule_id: str) -> PolicyRule | None:
+        with self._sf() as session:
+            row = session.get(PolicyRuleRow, rule_id)
+            return row_to_policy_rule(row) if row is not None else None
+
+    def supersede_policy_rule(
+        self, old_rule_id: str, new_rule: PolicyRule
+    ) -> PolicyRule:
+        """Insert the new version and disable the old row in one transaction."""
+        with self._sf() as session:
+            old = session.get(PolicyRuleRow, old_rule_id)
+            if old is None:
+                raise PolicyRuleNotFound(f"policy rule {old_rule_id} not found")
+            old.enabled = False
+            row = self._policy_rule_row(new_rule)
             session.add(row)
             session.commit()
             session.refresh(row)

@@ -5,7 +5,34 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
-### Added — M4-T06 result envelope validation, redaction, caps and safe summary (2026-12-22)
+### Added - M4-T07 deterministic policy rules, versioned admin API and fail-closed errors (2026-12-22)
+
+- `policy/conditions.py`: validated condition subset (`risk_class`, `arg_keys`, `arg_equals`,
+  `arg_max_length`) with ANDed literal JSON predicates; unknown keys/malformed shapes raise
+  `PolicyEvaluationError`.
+- `policy/engine.py`: deterministic first-match evaluation (priority first; at equal priority
+  deny > require_approval > allow, then higher `rule_version`, then rule id; default deny);
+  `evaluate_policy_fail_closed` maps malformed stored rules to deny `policy_unavailable`.
+- `policy/service.py`: `PolicyService.evaluate` wraps rule lookup + evaluation and fails closed
+  on any repository/evaluation error without logging payloads; `create_rule`/`update_rule`
+  enforce validation and versioned supersede semantics.
+- `api/policies.py`: `POST /policies` (201, versioned rule), `PATCH /policies/{id}` (new version
+  + disable old atomically; identical patch idempotent no-op; 404 `policy_rule_not_found`; 422
+  validation); repo `get_policy_rule`/`supersede_policy_rule` for SQL and in-memory.
+- Gateway uses `PolicyService`, records `policy_rule_id`/`rule_version` in tool-call and audit
+  metadata for allow/deny/approval decisions, denies `policy_unavailable` on injected policy
+  errors before any provider call, and keeps `require_approval` fail-closed denied
+  (`approval_required`) until M4-T08 approval rows land.
+- Tests: 15-row rule-combination truth table + conditions/malformed tests in
+  `tests/unit/test_policy_engine.py`, `tests/unit/test_policy_service.py` (4),
+  `tests/api/test_policies_api.py` (12), 7 new `tests/api/test_tool_calls_api.py` tests and a
+  PostgreSQL supersede/conditions/fail-closed integration test. Local: 456 non-integration
+  (451 passed, 5 Windows-only skips), 68 integration passed, ruff clean.
+- Docs: design 004 §5.2/§5.4, M4 milestone, TASK_BOARD (M4 7/17, total 59/95), STATUS, README,
+  ROADMAP, architecture, CONSTRAINTS, GLOSSARY, docs map sync, design_notes Vietnamese log,
+  M4 session log.
+
+### Added - M4-T06 result envelope validation, redaction, caps and safe summary (2026-12-22)
 
 - `mcp/envelope.py`: recursive secret/PII redaction (sensitive keys, Bearer/Basic, key=value,
   e-mail), cycle/unsupported-value rejection, 256 KiB raw and 32 KiB model caps with

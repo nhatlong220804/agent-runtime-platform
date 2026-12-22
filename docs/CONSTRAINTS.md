@@ -80,6 +80,10 @@ affected milestone.
 | Tool call replay key | `(run_id, attempt_token, step)` | unique `tool_calls` constraint; second delivery → denied `replay_rejected` without provider call |
 | Tool result caps | 256 KiB raw / 32 KiB model | canonical JSON caps (`RAW_RESULT_CAP_BYTES` / `MODEL_RESULT_CAP_BYTES`); over cap → preview wrapper with `truncated=true`; raw/preview never persisted in summary/audit |
 | Tool result redaction | sensitive keys + Bearer/Basic + key=value + e-mail | recursive redaction before envelope/summary; cycles/objects/non-finite floats → failed `result_invalid` |
+| Policy rule ordering | priority desc, then deny > require_approval > allow, then rule_version desc, then rule id | first matching enabled rule in tool/version scope decides; no match → deny `tool_not_allowed`; audit stores `policy_rule_id`/`rule_version` |
+| Policy conditions | `risk_class`, `arg_keys`, `arg_equals`, `arg_max_length` | all present predicates ANDed; literal JSON values; unknown/malformed condition or effect → `policy_unavailable` fail-closed deny before provider call |
+| Policy rule versions | per `(tool_name, tool_version)` scope, starting at 1 | `POST /policies` creates next version; `PATCH /policies/{id}` inserts new version row + disables old in one transaction; identical PATCH no-op; unknown 404 `policy_rule_not_found` |
+| Policy error handling | fail closed | `PolicyService` catches rule lookup/evaluation errors → deny `policy_unavailable` (no provider call, audited); `require_approval` is denied `approval_required` with no invoke until M4-T08 |
 
 ## Security
 

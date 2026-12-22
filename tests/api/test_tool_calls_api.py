@@ -501,3 +501,194 @@ def test_tool_call_request_validation_and_version_resolution(gateway_env):
     ):
         resp = env.client.post("/tool-calls", json=bad)
         assert resp.status_code == 422, (bad, resp.status_code, resp.text)
+
+
+def test_tool_call_equal_priority_deny_beats_allow_and_audit_records_rule_version(
+    gateway_env,
+):
+    env = gateway_env
+    allow_rule = env.add_policy(effect="allow", priority=100, rule_version=2)
+    deny_rule = env.add_policy(effect="deny", priority=100, rule_version=1)
+    run = env.new_running_run()
+
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "denied"
+    assert body["reason_code"] == "tool_not_allowed"
+    assert env.adapter.calls == []
+
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "denied_by_policy"
+    assert call.reason_code == "tool_not_allowed"
+    assert call.policy_rule_id == deny_rule.id
+    assert call.policy_rule_id != allow_rule.id
+    audit = env.repo.list_audit_events(run_id=run.id)[0]
+    assert audit.decision == "deny" and audit.reason_code == "tool_not_allowed"
+    assert audit.meta["policy_rule_id"] == deny_rule.id
+    assert audit.meta["rule_version"] == deny_rule.rule_version == 1
+
+
+def test_tool_call_higher_priority_allow_overrides_lower_priority_deny(gateway_env):
+    env = gateway_env
+    deny_rule = env.add_policy(effect="deny", priority=100)
+    allow_rule = env.add_policy(effect="allow", priority=200, rule_version=2)
+    run = env.new_running_run()
+
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "succeeded"
+    assert len(env.adapter.calls) == 1
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "succeeded"
+    assert call.policy_rule_id == allow_rule.id and call.policy_rule_id != deny_rule.id
+    audit = env.repo.list_audit_events(run_id=run.id)[0]
+    assert audit.decision == "allow" and audit.reason_code is None
+    assert audit.meta["policy_rule_id"] == allow_rule.id
+    assert audit.meta["rule_version"] == 2
+
+
+def test_tool_call_require_approval_never_invokes_provider(gateway_env):
+    env = gateway_env
+    allow_rule = env.add_policy(effect="allow", priority=100, rule_version=1)
+    ask_rule = env.add_policy(
+        effect="require_approval", priority=200, rule_version=2
+    )
+    run = env.new_running_run()
+
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "denied"
+    assert body["reason_code"] == "approval_required"
+    assert env.adapter.calls == []
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "denied_by_policy"
+    assert call.reason_code == "approval_required"
+    assert call.policy_rule_id == ask_rule.id
+    assert call.policy_rule_id != allow_rule.id
+    audit = env.repo.list_audit_events(run_id=run.id)[0]
+    assert audit.decision == "deny" and audit.reason_code == "approval_required"
+    assert audit.meta["policy_rule_id"] == ask_rule.id
+    assert audit.meta["rule_version"] == 2
+
+
+def test_tool_call_argument_conditions_gate_policy_allow(gateway_env):
+    env = gateway_env
+    allow_rule = env.add_policy(
+        effect="allow",
+        priority=100,
+        conditions={"arg_keys": ["query"], "arg_max_length": {"query": 10}},
+    )
+    run = env.new_running_run()
+
+    allowed = env.client.post(
+        "/tool-calls", json=_request(run, arguments={"query": "late fee"}, step=1)
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["outcome"] == "succeeded"
+    assert len(env.adapter.calls) == 1
+
+    denied = env.client.post(
+        "/tool-calls",
+        json=_request(run, arguments={"query": "late fees!!"}, step=2),
+    )
+    assert denied.status_code == 200
+    assert denied.json()["outcome"] == "denied"
+    assert denied.json()["reason_code"] == "tool_not_allowed"
+    assert len(env.adapter.calls) == 1
+    denied_call = env.repo.get_tool_call(denied.json()["tool_call_id"])
+    assert denied_call.policy_rule_id is None
+    assert denied_call.status == "denied_by_policy"
+    assert allow_rule.id  # rule existed but its condition did not match
+
+
+def test_tool_call_policy_service_error_fails_closed(gateway_env, monkeypatch):
+    env = gateway_env
+    env.add_policy(effect="allow", priority=100)
+    run = env.new_running_run()
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("policy store unreachable: secret=leak-me")
+
+    monkeypatch.setattr(env.repo, "list_policy_rules", explode)
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "denied"
+    assert body["reason_code"] == "policy_unavailable"
+    assert body["tool_call_id"] is not None
+    assert env.adapter.calls == []
+
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "denied_by_policy"
+    assert call.reason_code == "policy_unavailable"
+    assert call.policy_rule_id is None
+    audit = env.repo.list_audit_events(run_id=run.id)[0]
+    assert audit.decision == "deny"
+    assert audit.reason_code == "policy_unavailable"
+    assert "leak-me" not in json.dumps(audit.meta)
+
+    # Once the policy service recovers, subsequent calls are admitted normally.
+    monkeypatch.undo()
+    run2 = env.new_running_run()
+    recovered = env.client.post("/tool-calls", json=_request(run2, step=1))
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["outcome"] == "succeeded"
+    assert len(env.adapter.calls) == 1
+
+
+def test_tool_call_malformed_stored_rule_fails_closed(gateway_env):
+    env = gateway_env
+    bad_rule = env.add_policy(
+        effect="allow", priority=100, conditions={"query_prefix": "late"}
+    )
+    run = env.new_running_run()
+
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "denied"
+    assert body["reason_code"] == "policy_unavailable"
+    assert env.adapter.calls == []
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "denied_by_policy"
+    assert call.reason_code == "policy_unavailable"
+    assert call.policy_rule_id is None
+    audit = env.repo.list_audit_events(run_id=run.id)[0]
+    assert audit.decision == "deny" and audit.reason_code == "policy_unavailable"
+    assert bad_rule.id  # malformed rule stored but never authorized the call
+
+
+def test_policy_admin_api_rule_drives_gateway_end_to_end(gateway_env):
+    env = gateway_env
+    run = env.new_running_run()
+
+    created = env.client.post(
+        "/policies",
+        json={
+            "scope": {"tool": "search_policy", "version": "1.0.0"},
+            "effect": "allow",
+            "conditions": {"arg_max_length": {"query": 20}},
+            "priority": 100,
+            "enabled": True,
+            "actor": "alice",
+        },
+    )
+    assert created.status_code == 201, created.text
+    first = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert first.status_code == 200 and first.json()["outcome"] == "succeeded"
+    call = env.repo.get_tool_call(first.json()["tool_call_id"])
+    assert call.policy_rule_id == created.json()["id"]
+
+    patched = env.client.patch(
+        f"/policies/{created.json()['id']}",
+        json={"enabled": False, "actor": "ops"},
+    )
+    assert patched.status_code == 200, patched.text
+    second = env.client.post("/tool-calls", json=_request(run, step=2))
+    assert second.status_code == 200
+    assert second.json()["outcome"] == "denied"
+    assert second.json()["reason_code"] == "tool_not_allowed"
+    assert len(env.adapter.calls) == 1

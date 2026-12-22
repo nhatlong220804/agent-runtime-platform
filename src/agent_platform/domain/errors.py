@@ -87,6 +87,11 @@ class ToolVersionConflict(DomainError):
     http_status = 409
 
 
+class PolicyRuleNotFound(DomainError):
+    code = "policy_rule_not_found"
+    http_status = 404
+
+
 class IdempotencyKeyExists(Exception):
     """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
 

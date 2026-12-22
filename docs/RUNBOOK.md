@@ -78,8 +78,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
 - Approval stuck in `pending`: check expiry (default 24 h); after expiry the call is denied.
   An approval bound to an older `attempt_token` is `stale` — the tool call must be requested again
   under the new attempt. Do not edit approval rows in SQL.
-- To disable a tool: `PATCH /policies/{id}` (disable) or mark its server unhealthy — record the
-  change and who made it.
+- To disable a tool: `PATCH /policies/{id}` (disable) or mark its server unhealthy - record the
+  change and who made it. Each PATCH inserts a new rule version and disables the previous row;
+  create rules with `POST /policies` (conditions are validated literal JSON predicates).
+- `require_approval` currently fails closed as a denied `approval_required` call with no provider
+  invocation until approval rows/resume land (M4-T08+). Do not treat that denial as an approval
+  grant; fix the rule or wait for the approval lifecycle milestone.
 
 ## 6. PostgreSQL outage
 

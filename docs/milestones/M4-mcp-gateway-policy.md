@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress — M4-T01..T06 complete (6/17 tasks): enums/order; registry/policy migration; registry API; adapters; gateway call path; result envelope validation, secret/PII redaction, 256 KiB raw / 32 KiB model caps with `truncated=true`, safe summary persisted (raw never stored) and injection-stays-data tests |
+| Status | in progress - M4-T01..T07 complete (7/17 tasks): enums/order; registry/policy migration; registry API; adapters; gateway call path; result envelope validation, secret/PII redaction, 256 KiB raw / 32 KiB model caps with `truncated=true`, safe summary persisted (raw never stored) and injection-stays-data tests; deterministic rule matching (priority, deny > require_approval > allow ties, conditions), versioned admin API and fail-closed policy errors |
 | Milestone | M4 of 6 |
 | Objective | Govern every model/tool action with validated inputs, explicit authorization, bounded cost and auditable outcomes |
 | Dependencies | M1-M3 gates passed |

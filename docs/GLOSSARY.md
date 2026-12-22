@@ -26,7 +26,7 @@ Terms used consistently across designs, milestones, reports and code.
 | **Baseline** | The named comparison point for a performance claim: naive filesystem copy or tar in M2; same-run baseline for CI regression checks. |
 | **MCP** | Model Context Protocol. Tools are registered with server, name, version, schema; the gateway is the only invocation path (M4). |
 | **Tool gateway** | M4 single path: resolve → validate args → ownership → policy decision → approval/budget → invoke → validate/truncate/redact → audit. |
-| **Policy rule** | Row with effect `allow`, `deny`, `require_approval`, priority and conditions; evaluated in fixed order; first match decides; deny > allow at equal priority. |
+| **Policy rule** | Row with effect `allow`, `deny`, `require_approval`, priority and conditions (`risk_class`, `arg_keys`, `arg_equals`, `arg_max_length`; ANDed as data); evaluated in fixed order; first matching enabled rule decides; higher priority first, then deny > require_approval > allow, higher rule version, rule id; no match denies. |
 | **Fail closed** | A policy/authorization service error denies a privileged action rather than allowing it. |
 | **Approval** | One-time decision row bound to `(run_id, attempt_token, tool_call_id)` with expiry and `used_at`. Transitions `pending → approved|denied`; may become `stale`/`expired`. |
 | **Blocked** | Run status in M4 when a tool call requires approval. Holds no worker slot; resumed by a job after approval. |

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T06 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); 6/17 tasks) |
+| Status | in progress (M4-T01..T07 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; 7/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -122,10 +122,18 @@ GET    /tools?server=&name=               registered tool definitions with versi
 # Policy (admin)
 POST   /policies                          {scope: {"tool": "query_sql", "version": "1.0.0"},
                                             effect: "allow"|"deny"|"require_approval",
-                                            conditions: {...}, priority: int, enabled: bool}
-PATCH  /policies/{id}                     enable/disable; edits create a new policy version effective
-                                          for calls admitted after the change (in-flight calls keep the
-                                          version they were admitted with; recorded in audit)
+                                            conditions: {...}, priority: int, enabled: bool,
+                                            actor?: string}
+       201: PolicyRule {id, rule_version, tool_name, tool_version, effect, conditions,
+                         priority, enabled, created_at, created_by}; new scope rule starts at
+        rule_version 1 and increments per (tool_name, tool_version) scope.
+PATCH  /policies/{id}                     enable/disable and/or edit effect/conditions/priority,
+                                          optional actor; edits insert a new rule version row and
+                                          disable the previous row in one transaction so calls
+                                          admitted afterwards use the new version while in-flight
+                                          calls keep the version they were admitted with
+                                          (recorded in audit). Identical PATCH is an idempotent
+                                          no-op; unknown id → 404 policy_rule_not_found.
 
 # Gateway call path (internal service call; also exposed for tests and console read-only)
 POST   /tool-calls                         body: ToolCallRequest
@@ -221,8 +229,8 @@ is denied. Every decision stores the matched `rule_version` in audit.
 | 1 | Tool resolves by (name, version?) from registry; schema hash matches discovery | `tool_unknown`, `version_unknown` | deny, no provider call | yes |
 | 2 | Arguments validate against captured input JSON schema; size <= `args_max_bytes` | `schema_invalid`, `args_too_large` | deny, no provider call | yes |
 | 3 | Run is `running`, `attempt_token` matches, `(run_id, attempt_token, tool_call_id)` not replayed | `attempt_not_owner`, `replay_rejected` | deny or 409, no provider call | yes |
-| 4 | First matching policy rule: `deny` wins over `allow` at equal priority; higher priority first | `tool_not_allowed` | deny | yes |
-| 5 | `require_approval` → create approval row, suspend run (`blocked`), emit `approval.requested` | `approval_required` | pause | yes |
+| 4 | First matching policy rule: higher priority first; at equal priority deny > require_approval > allow, then higher `rule_version`, then rule id | `tool_not_allowed` | deny | yes |
+| 5 | `require_approval` → create approval row, suspend run (`blocked`), emit `approval.requested` (M4-T08); until then fail-closed denied with no provider call | `approval_required` | pause | yes |
 | 6 | Expiry, one-time and attempt binding: approval must be `approved`, unexpired, matched to this exact `attempt_token` and not already used | `approval_expired`, `approval_replayed`, `approval_stale` | deny | yes |
 | 7 | Budgets: per-tool timeout, output cap, run token/cost remaining, rate limit | `budget_exceeded`, `timeout`, `rate_limited` | deny or terminate bounded | yes |
 | 8 | Invoke through the single MCP adapter; apply timeout and stream cap; no shell wrapper | `server_unavailable`, `malformed_reply`, `timeout` | typed failure, no blanket success | yes |
@@ -230,7 +238,24 @@ is denied. Every decision stores the matched `rule_version` in audit.
 | 10 | Policy service error before a privileged action | `policy_unavailable` | **fail closed** | yes |
 
 A policy rule change mid-run affects only calls admitted afterwards: the rule version is stored
-on the call row and shown in audit.
+on the call row and shown in audit. Policy decisions record `policy_rule_id` and `rule_version`
+in the tool call and audit metadata; a policy lookup or evaluation error (`policy_unavailable`)
+is audited and denies before any provider call.
+
+**Rule conditions (M4-T07).** `conditions` is an object whose optional predicates are ANDed;
+condition values are literal JSON data, never code:
+
+| Key | Shape | Matches when |
+|---|---|---|
+| `risk_class` | string or non-empty list of strings | tool definition `risk_class` equals / is in the list |
+| `arg_keys` | non-empty list of strings | every named top-level argument key is present |
+| `arg_equals` | non-empty object | each named argument is deep-JSON-equal (canonical JSON, so `true != 1`) |
+| `arg_max_length` | non-empty object of string → integer ≥ 0 | each named argument is a string of at most that length |
+
+An empty `{}` matches every call in scope. Unknown keys, wrong types, non-finite/non-JSON values
+or an invalid stored effect make the rule unevaluable → `PolicyEvaluationError` → fail-closed
+`policy_unavailable` deny for that tool scope (rules for other tool/version scopes are ignored).
+`POST /policies` and `PATCH /policies/{id}` validate the same condition subset (422 otherwise).
 
 ### 5.5 Approval binding and resume
 

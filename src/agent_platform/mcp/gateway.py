@@ -11,8 +11,9 @@ from typing import Any
 
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import InvalidRequest, ToolCallExists
-from ..policy.engine import evaluate_policy
+from ..policy.engine import fail_closed_decision
 from ..policy.enums import PolicyEffect, ReasonCode, ToolCallStatus
+from ..policy.service import PolicyService
 from .adapters.base import AdapterCallResult
 from .contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
 from .envelope import ResultEnvelopeError, build_result_envelope
@@ -75,6 +76,7 @@ class ToolGateway:
         clock: Clock | None = None,
         *,
         args_max_bytes: int = DEFAULT_ARGS_MAX_BYTES,
+        policy_service: Any = None,
     ) -> None:
         if args_max_bytes <= 0:
             raise ValueError("args_max_bytes must be positive")
@@ -82,6 +84,11 @@ class ToolGateway:
         self.adapter = adapter
         self.clock = clock or SystemClock()
         self.args_max_bytes = args_max_bytes
+        self.policy = (
+            policy_service
+            if policy_service is not None
+            else PolicyService(repository, clock=self.clock)
+        )
 
     def _record_audit(
         self,
@@ -128,11 +135,21 @@ class ToolGateway:
         args_summary: dict[str, Any],
         status: str = ToolCallStatus.DENIED.value,
         policy_rule_id: str | None = None,
+        rule_version: int | None = None,
         http_status: int = 200,
         persist_call: bool = True,
     ) -> GatewayResult:
         now = self.clock.now()
         audit_id = str(uuid.uuid4())
+        audit_meta: dict[str, Any] = {
+            "step": step,
+            "outcome": "denied",
+            "status": status,
+        }
+        if policy_rule_id is not None:
+            audit_meta["policy_rule_id"] = policy_rule_id
+        if rule_version is not None:
+            audit_meta["rule_version"] = rule_version
         audit = self._record_audit(
             audit_id=audit_id,
             ts=now,
@@ -143,7 +160,7 @@ class ToolGateway:
             decision="deny",
             reason_code=reason.value,
             latency_ms=None,
-            meta={"step": step, "outcome": "denied", "status": status},
+            meta=audit_meta,
         )
         tool_call_id: str | None = None
         if persist_call and run is not None:
@@ -343,10 +360,19 @@ class ToolGateway:
                 },
             )
 
-        # 4. Policy: deterministic first match, deny by default.
-        rules = self.repo.list_policy_rules(enabled=True, tool_name=tool.name)
-        decision = evaluate_policy(rules, tool.name, tool.version)
+        # 4. Policy: deterministic first match, deny by default, fail closed on error.
+        try:
+            decision = self.policy.evaluate(
+                tool_name=tool.name,
+                tool_version=tool.version,
+                arguments=arguments,
+                risk_class=tool.risk_class,
+            )
+        except Exception:
+            decision = fail_closed_decision()
         if decision.effect is PolicyEffect.REQUIRE_APPROVAL:
+            # Approval rows, run suspension and the 202 response are wired in M4-T08;
+            # until then require_approval fails closed and never invokes the provider.
             return self._deny(
                 run=run,
                 run_id=run_id,
@@ -359,6 +385,7 @@ class ToolGateway:
                 args_summary=args_summary,
                 status=ToolCallStatus.DENIED_BY_POLICY.value,
                 policy_rule_id=decision.rule_id,
+                rule_version=decision.rule_version,
             )
         if decision.effect is not PolicyEffect.ALLOW:
             return self._deny(
@@ -368,11 +395,12 @@ class ToolGateway:
                 tool_name=tool.name,
                 tool_version=tool.version,
                 step=step,
-                reason=ReasonCode.TOOL_NOT_ALLOWED,
+                reason=decision.reason_code or ReasonCode.TOOL_NOT_ALLOWED,
                 args_hash=args_hash,
                 args_summary=args_summary,
                 status=ToolCallStatus.DENIED_BY_POLICY.value,
                 policy_rule_id=decision.rule_id,
+                rule_version=decision.rule_version,
             )
 
         # 5. Insert the running row first so a concurrent duplicate delivery of the same
@@ -515,6 +543,8 @@ class ToolGateway:
                 "step": step,
                 "outcome": "failed" if is_error else "succeeded",
                 "status": call_status,
+                "policy_rule_id": decision.rule_id,
+                "rule_version": decision.rule_version,
             },
         )
         body: dict[str, Any] = {
