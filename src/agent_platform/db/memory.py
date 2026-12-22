@@ -12,10 +12,12 @@ import threading
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from ..domain.errors import (
     ApprovalExists,
+    BudgetExists,
     IdempotencyKeyExists,
     McpServerNameExists,
     PolicyRuleNotFound,
@@ -26,6 +28,7 @@ from ..domain.errors import (
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
 from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from ..model.contracts import ModelCall, RunBudget
 from ..policy.approvals import Approval
 from ..policy.contracts import PolicyRule
 
@@ -45,6 +48,8 @@ class InMemoryRepository:
         self._policy_rules: dict[str, PolicyRule] = {}
         self._tool_calls: dict[str, ToolCall] = {}
         self._approvals: dict[str, Approval] = {}
+        self._run_budgets: dict[str, RunBudget] = {}
+        self._model_calls: dict[str, ModelCall] = {}
         self._audit_events: dict[str, AuditEvent] = {}
         self.healthy = True
 
@@ -316,6 +321,70 @@ class InMemoryRepository:
             if run_id is not None:
                 calls = [call for call in calls if call.run_id == run_id]
             calls.sort(key=lambda call: (call.step, call.id))
+            return [copy.deepcopy(call) for call in calls]
+
+    # -- run budgets and model calls --------------------------------------
+
+    def create_run_budget(self, budget: RunBudget) -> RunBudget:
+        with self._lock:
+            if budget.run_id in self._run_budgets:
+                raise BudgetExists(f"budget for run {budget.run_id} already exists")
+            stored = copy.deepcopy(budget)
+            self._run_budgets[stored.run_id] = stored
+            return copy.deepcopy(stored)
+
+    def get_run_budget(self, run_id: str) -> RunBudget | None:
+        with self._lock:
+            budget = self._run_budgets.get(run_id)
+            return copy.deepcopy(budget) if budget is not None else None
+
+    def record_model_call(
+        self,
+        call: ModelCall,
+        *,
+        tokens_in_delta: int = 0,
+        tokens_out_delta: int = 0,
+        cost_delta: Decimal = Decimal("0"),
+        check_overrun: bool = True,
+    ) -> ModelCall:
+        with self._lock:
+            stored = copy.deepcopy(call)
+            self._model_calls[stored.id] = stored
+            budget = self._run_budgets.get(call.run_id)
+            if budget is not None:
+                delta_cost = (
+                    cost_delta if isinstance(cost_delta, Decimal) else Decimal(str(cost_delta))
+                )
+                new_in = budget.tokens_in_used + tokens_in_delta
+                new_out = budget.tokens_out_used + tokens_out_delta
+                new_cost = budget.cost_used_usd + delta_cost
+                overruns = budget.overruns
+                if check_overrun and (
+                    new_in > budget.tokens_in_limit
+                    or new_out > budget.tokens_out_limit
+                    or new_cost > budget.cost_limit_usd
+                ):
+                    overruns += 1
+                self._run_budgets[call.run_id] = replace(
+                    budget,
+                    tokens_in_used=new_in,
+                    tokens_out_used=new_out,
+                    cost_used_usd=new_cost,
+                    overruns=overruns,
+                )
+            return copy.deepcopy(stored)
+
+    def get_model_call(self, model_call_id: str) -> ModelCall | None:
+        with self._lock:
+            call = self._model_calls.get(model_call_id)
+            return copy.deepcopy(call) if call is not None else None
+
+    def list_model_calls(self, *, run_id: str | None = None) -> list[ModelCall]:
+        with self._lock:
+            calls = list(self._model_calls.values())
+            if run_id is not None:
+                calls = [call for call in calls if call.run_id == run_id]
+            calls.sort(key=lambda call: (call.created_at, call.id))
             return [copy.deepcopy(call) for call in calls]
 
     # -- approval rows ----------------------------------------------------

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from agent_platform.config import Settings
@@ -28,6 +30,35 @@ def test_settings_approval_ttl_defaults_and_env_parsing(monkeypatch):
 
     monkeypatch.setenv("APPROVAL_TTL_SECONDS", "120")
     assert Settings.from_env().approval_ttl_seconds == 120
+
+
+def test_settings_model_budget_defaults_and_env_parsing(monkeypatch):
+    for name in (
+        "MODEL_TOKENS_IN_LIMIT",
+        "MODEL_TOKENS_OUT_LIMIT",
+        "MODEL_COST_LIMIT_USD",
+        "MODEL_PRICING_JSON",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    defaults = Settings.from_env()
+    assert defaults.model_tokens_in_limit == 8000
+    assert defaults.model_tokens_out_limit == 4000
+    assert defaults.model_cost_limit_usd == Decimal("0")
+    assert defaults.model_pricing_json == ""
+
+    monkeypatch.setenv("MODEL_TOKENS_IN_LIMIT", "1234")
+    monkeypatch.setenv("MODEL_TOKENS_OUT_LIMIT", "456")
+    monkeypatch.setenv("MODEL_COST_LIMIT_USD", "0.25")
+    monkeypatch.setenv("MODEL_PRICING_JSON", '{"version": "v1"}')
+    overridden = Settings.from_env()
+    assert overridden.model_tokens_in_limit == 1234
+    assert overridden.model_tokens_out_limit == 456
+    assert overridden.model_cost_limit_usd == Decimal("0.25")
+    assert overridden.model_pricing_json == '{"version": "v1"}'
+
+    monkeypatch.setenv("MODEL_COST_LIMIT_USD", "not-a-number")
+    with pytest.raises(ValueError):
+        Settings.from_env()
 
 
 def test_settings_webhook_secrets_env_parsing(monkeypatch):

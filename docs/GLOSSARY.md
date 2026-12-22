@@ -35,6 +35,8 @@ Terms used consistently across designs, milestones, reports and code.
 | **`tokens_unknown`** | Flag set when a provider gives no usage data; cost is null, never zero. |
 | **Tool result envelope** | Typed wrapper for every tool call: status, tool name/version, data, error code, output count/bytes, latency, truncated. `data` is untrusted data. |
 | **Prompt injection** | Malicious instruction text inside tool output/documents. Treated as data; must not change policy, approvals or trigger follow-on calls. |
+| **Run budget** | Per-run token in/out and USD cost limits with used counters and `overruns`; pre-check refuses `budget_exceeded`, post-accounting records actual usage and overruns. |
+| **tokens_unknown** | `model_calls` flag when provider usage data is missing; `cost_usd` is NULL (never zero) and budget usage is not changed. |
 | **Agent version** | M5 immutable config row (`version`, `model`, `prompt_ref`, `tools`, `settings`) with `config_hash = sha256(canonical JSON)`. |
 | **Fixture set** | M5 named, versioned, content-hashed list of inputs (from `rag-banking-assistant` golden set + small deterministic fixtures). |
 | **Diff job** | M5 async job comparing base and candidate versions on the same fixture set: paired per-case rows, summary, exclusions, provenance. |

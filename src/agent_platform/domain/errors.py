@@ -147,6 +147,10 @@ class ApprovalExists(Exception):
     """Internal: raised by a repository when an approval for a tool call already exists."""
 
 
+class BudgetExists(Exception):
+    """Internal: raised by a repository when a run budget row already exists."""
+
+
 class TriggerKeyExists(Exception):
     """Internal: raised by a repository when a non-null trigger_key already exists."""
 

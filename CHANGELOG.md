@@ -5,6 +5,30 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T11 run budgets, model call accounting and versioned pricing (2026-12-23)
+
+- Migration `0009_m4_budgets` + ORM `RunBudgetRow`/`ModelCallRow`: `run_budgets` (token in/out
+  limits, cost limit USD, used counters, `overruns`, non-negative checks) and `model_calls`
+  (provider, model, `pricing_version`, nullable prompt/completion/cost, `tokens_unknown`,
+  outcome, created_at, run/created index), both FK cascade to `runs`.
+- `model/contracts.py`, `model/pricing.py`, `model/budgets.py`: versioned pricing table
+  (`MODEL_PRICING_JSON`, default `local-free-v1`, USD per 1k tokens, 6dp quantized cost),
+  `BudgetService.ensure_budget` (Settings limits 8000/4000/0), `check_before_call` pre-check
+  (tokens in/out + pricing-estimated cost → `budget_exceeded` detail `tokens_in_limit`/
+  `tokens_out_limit`/`cost_limit_usd`), `record_usage` exact post-accounting (atomic
+  model_call + budget usage update; `overruns` +1 once per call that exceeds any limit; missing
+  token fields → `tokens_unknown=true`, `cost_usd=NULL`, no budget usage/overrun delta), and
+  SQL + in-memory repo methods (`BudgetExists`).
+- Settings/env: `MODEL_TOKENS_IN_LIMIT`, `MODEL_TOKENS_OUT_LIMIT`, `MODEL_COST_LIMIT_USD`,
+  `MODEL_PRICING_JSON`.
+- Tests: `tests/unit/test_model_budgets.py` (5), config test, PostgreSQL
+  `tests/integration/test_budgets_postgres.py` (migration upgrade/downgrade + exact/overrun/
+  unknown/pricing-version accounting). Local: 483 non-integration (478 passed, 5 Windows-only
+  skips), 75 integration passed, ruff clean.
+- Docs: design 004 §5.8, M4 milestone, TASK_BOARD (M4 11/17, total 63/95), STATUS, README/
+  ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes Vietnamese log,
+  M4 session log, `.env.example`.
+
 ### Added - M4-T10 approval resume job, persisted step cursor and same-attempt re-entry (2026-12-23)
 
 - Migration `0008_m4_resume` adds `runs.state` JSONB (default `{}`); `Run.state` persisted through

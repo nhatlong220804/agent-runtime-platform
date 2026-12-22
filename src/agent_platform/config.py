@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://agent:agent@localhost:5432/agent_platform"
 DEFAULT_REDIS_URL = "redis://localhost:6379/0"
@@ -34,6 +35,19 @@ def _bool(name: str, default: bool) -> bool:
     if value in {"0", "false", "no", "off"}:
         return False
     raise ValueError(f"{name} must be a boolean (got {raw!r})")
+
+
+def _decimal(name: str, default: Decimal) -> Decimal:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = Decimal(raw.strip())
+    except InvalidOperation as exc:
+        raise ValueError(f"{name} must be a decimal (got {raw!r})") from exc
+    if not value.is_finite() or value < 0:
+        raise ValueError(f"{name} must be a finite non-negative decimal (got {raw!r})")
+    return value
 
 
 def _webhook_secrets() -> dict[str, str]:
@@ -86,6 +100,10 @@ class Settings:
     heartbeat_seconds: float = 5.0
     lease_ttl_seconds: float = 30.0
     approval_ttl_seconds: int = 86_400
+    model_tokens_in_limit: int = 8_000
+    model_tokens_out_limit: int = 4_000
+    model_cost_limit_usd: Decimal = Decimal("0")
+    model_pricing_json: str = ""
     reaper_enabled: bool = False
     reaper_tick_seconds: float = 1.0
     reaper_grace_seconds: float = 10.0
@@ -119,6 +137,10 @@ class Settings:
             heartbeat_seconds=_float("HEARTBEAT_SECONDS", 5.0),
             lease_ttl_seconds=_float("LEASE_TTL_SECONDS", 30.0),
             approval_ttl_seconds=_int("APPROVAL_TTL_SECONDS", 86_400),
+            model_tokens_in_limit=_int("MODEL_TOKENS_IN_LIMIT", 8_000),
+            model_tokens_out_limit=_int("MODEL_TOKENS_OUT_LIMIT", 4_000),
+            model_cost_limit_usd=_decimal("MODEL_COST_LIMIT_USD", Decimal("0")),
+            model_pricing_json=os.environ.get("MODEL_PRICING_JSON") or "",
             reaper_enabled=_bool("REAPER_ENABLED", False),
             reaper_tick_seconds=_float("REAPER_TICK_SECONDS", 1.0),
             reaper_grace_seconds=_float("REAPER_GRACE_SECONDS", 10.0),

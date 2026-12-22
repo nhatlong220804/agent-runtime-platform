@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -239,6 +240,62 @@ class ToolCallRow(Base):
             name="ck_tool_calls_status",
         ),
         Index("ix_tool_calls_run_id", "run_id"),
+    )
+
+
+class RunBudgetRow(Base):
+    __tablename__ = "run_budgets"
+
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("runs.id", name="fk_run_budgets_run_id_runs", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tokens_in_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+    tokens_out_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+    cost_limit_usd: Mapped[Any] = mapped_column(Numeric(12, 6), nullable=False)
+    tokens_in_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tokens_out_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_used_usd: Mapped[Any] = mapped_column(
+        Numeric(12, 6), nullable=False, default=0
+    )
+    overruns: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        CheckConstraint(
+            "tokens_in_limit >= 0 AND tokens_out_limit >= 0 AND cost_limit_usd >= 0",
+            name="ck_run_budgets_limits_nonnegative",
+        ),
+        CheckConstraint(
+            "tokens_in_used >= 0 AND tokens_out_used >= 0 AND cost_used_usd >= 0 "
+            "AND overruns >= 0",
+            name="ck_run_budgets_usage_nonnegative",
+        ),
+    )
+
+
+class ModelCallRow(Base):
+    __tablename__ = "model_calls"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("runs.id", name="fk_model_calls_run_id_runs", ondelete="CASCADE"),
+        nullable=False,
+    )
+    attempt_token: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    provider: Mapped[str] = mapped_column(String(100), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    pricing_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_usd: Mapped[Any] = mapped_column(Numeric(12, 6), nullable=True)
+    tokens_unknown: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        Index("ix_model_calls_run_created", "run_id", "created_at"),
     )
 
 

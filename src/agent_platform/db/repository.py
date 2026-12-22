@@ -5,14 +5,16 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import create_engine, func, select, text, update
+from sqlalchemy import case, create_engine, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..domain.errors import (
     ApprovalExists,
+    BudgetExists,
     IdempotencyKeyExists,
     McpServerNameExists,
     PolicyRuleNotFound,
@@ -23,13 +25,16 @@ from ..domain.errors import (
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
 from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from ..model.contracts import ModelCall, RunBudget
 from ..policy.approvals import Approval
 from ..policy.contracts import PolicyRule
 from .models import (
     ApprovalRow,
     AuditEventRow,
     McpServerRow,
+    ModelCallRow,
     PolicyRuleRow,
+    RunBudgetRow,
     RunEventRow,
     RunRow,
     ScheduleRow,
@@ -180,6 +185,36 @@ def row_to_tool_call(row: ToolCallRow) -> ToolCall:
         error_code=row.error_code,
         audit_id=row.audit_id,
         approval_id=row.approval_id,
+    )
+
+
+def row_to_run_budget(row: RunBudgetRow) -> RunBudget:
+    return RunBudget(
+        run_id=row.run_id,
+        tokens_in_limit=row.tokens_in_limit,
+        tokens_out_limit=row.tokens_out_limit,
+        cost_limit_usd=Decimal(row.cost_limit_usd),
+        tokens_in_used=row.tokens_in_used,
+        tokens_out_used=row.tokens_out_used,
+        cost_used_usd=Decimal(row.cost_used_usd),
+        overruns=row.overruns,
+    )
+
+
+def row_to_model_call(row: ModelCallRow) -> ModelCall:
+    return ModelCall(
+        id=row.id,
+        run_id=row.run_id,
+        attempt_token=str(row.attempt_token),
+        provider=row.provider,
+        model=row.model,
+        pricing_version=row.pricing_version,
+        prompt_tokens=row.prompt_tokens,
+        completion_tokens=row.completion_tokens,
+        cost_usd=Decimal(row.cost_usd) if row.cost_usd is not None else None,
+        tokens_unknown=row.tokens_unknown,
+        outcome=row.outcome,
+        created_at=row.created_at,
     )
 
 
@@ -642,6 +677,112 @@ class SqlRepository:
                 .all()
             )
             return [row_to_policy_rule(row) for row in rows]
+
+    # -- run budgets and model calls --------------------------------------
+
+    def create_run_budget(self, budget: RunBudget) -> RunBudget:
+        with self._sf() as session:
+            row = RunBudgetRow(
+                run_id=budget.run_id,
+                tokens_in_limit=budget.tokens_in_limit,
+                tokens_out_limit=budget.tokens_out_limit,
+                cost_limit_usd=budget.cost_limit_usd,
+                tokens_in_used=budget.tokens_in_used,
+                tokens_out_used=budget.tokens_out_used,
+                cost_used_usd=budget.cost_used_usd,
+                overruns=budget.overruns,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise BudgetExists(
+                    f"budget for run {budget.run_id} already exists"
+                ) from exc
+            session.refresh(row)
+            return row_to_run_budget(row)
+
+    def get_run_budget(self, run_id: str) -> RunBudget | None:
+        with self._sf() as session:
+            row = session.get(RunBudgetRow, run_id)
+            return row_to_run_budget(row) if row is not None else None
+
+    def record_model_call(
+        self,
+        call: ModelCall,
+        *,
+        tokens_in_delta: int = 0,
+        tokens_out_delta: int = 0,
+        cost_delta: Decimal = Decimal("0"),
+        check_overrun: bool = True,
+    ) -> ModelCall:
+        with self._sf() as session:
+            row = ModelCallRow(
+                id=call.id,
+                run_id=call.run_id,
+                attempt_token=call.attempt_token,
+                provider=call.provider,
+                model=call.model,
+                pricing_version=call.pricing_version,
+                prompt_tokens=call.prompt_tokens,
+                completion_tokens=call.completion_tokens,
+                cost_usd=call.cost_usd,
+                tokens_unknown=call.tokens_unknown,
+                outcome=call.outcome,
+                created_at=call.created_at,
+            )
+            session.add(row)
+            values: dict[str, Any] = {
+                "tokens_in_used": RunBudgetRow.tokens_in_used + tokens_in_delta,
+                "tokens_out_used": RunBudgetRow.tokens_out_used + tokens_out_delta,
+                "cost_used_usd": RunBudgetRow.cost_used_usd + cost_delta,
+            }
+            if check_overrun:
+                overrun_condition = or_(
+                    RunBudgetRow.tokens_in_used + tokens_in_delta
+                    > RunBudgetRow.tokens_in_limit,
+                    RunBudgetRow.tokens_out_used + tokens_out_delta
+                    > RunBudgetRow.tokens_out_limit,
+                    RunBudgetRow.cost_used_usd + cost_delta
+                    > RunBudgetRow.cost_limit_usd,
+                )
+                values["overruns"] = RunBudgetRow.overruns + case(
+                    (overrun_condition, 1), else_=0
+                )
+            session.execute(
+                update(RunBudgetRow)
+                .where(RunBudgetRow.run_id == call.run_id)
+                .values(**values)
+            )
+            session.commit()
+            session.refresh(row)
+            return row_to_model_call(row)
+
+    def get_model_call(self, model_call_id: str) -> ModelCall | None:
+        try:
+            uuid.UUID(str(model_call_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(ModelCallRow, model_call_id)
+            return row_to_model_call(row) if row is not None else None
+
+    def list_model_calls(self, *, run_id: str | None = None) -> list[ModelCall]:
+        conditions = []
+        if run_id is not None:
+            conditions.append(ModelCallRow.run_id == run_id)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(ModelCallRow)
+                    .where(*conditions)
+                    .order_by(ModelCallRow.created_at.asc(), ModelCallRow.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_model_call(row) for row in rows]
 
     def create_tool_call(self, call: ToolCall) -> ToolCall:
         with self._sf() as session:

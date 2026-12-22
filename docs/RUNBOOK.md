@@ -93,6 +93,11 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   approvals deny and fail the resumed run with the reason code; changed arguments at the pending
   step are `replay_rejected` without consuming the approval. Do not edit approval rows or run
   state in SQL.
+- Model budget overruns: `run_budgets.overruns` increments once per call whose known usage
+  exceeds any token/cost limit (full usage is recorded; pre-check should refuse most overruns,
+  post-accounting catches provider overrun). Rows with `tokens_unknown=true` have `cost_usd`
+  NULL and do not change budget usage — never treat them as zero cost. `pricing_version` on each
+  `model_calls` row names the pricing config used at call time.
 
 ## 6. PostgreSQL outage
 

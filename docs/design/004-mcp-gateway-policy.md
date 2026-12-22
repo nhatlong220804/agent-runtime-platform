@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T10 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; 10/17 tasks) |
+| Status | in progress (M4-T01..T11 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; 11/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -345,6 +345,36 @@ Each row becomes a named test with expected outcome and an observed-outcome colu
 | policy service unavailable before a privileged tool | fail closed (`policy_unavailable`) |
 | secrets in tool args or result | redacted from audit, never logged in full |
 | rate limit burst | bounded `rate_limited` responses, no queue storm |
+
+### 5.8 Model budgets and pricing (M4-T11)
+
+Migration `0009_m4_budgets` adds `run_budgets` (one row per run: token in/out limits, cost limit
+USD, used counters and `overruns`) and `model_calls` (provider, model, `pricing_version`,
+nullable prompt/completion tokens and `cost_usd`, `tokens_unknown`, `outcome`, `created_at`).
+Limits are initialized from settings when a budget row is first needed:
+`MODEL_TOKENS_IN_LIMIT` (default 8,000), `MODEL_TOKENS_OUT_LIMIT` (default 4,000),
+`MODEL_COST_LIMIT_USD` (default 0 for local/free runs).
+
+Pricing is a versioned table (`MODEL_PRICING_JSON`, schema in `model/pricing.py`): USD per 1,000
+input/output tokens per `provider/model`, with an optional default price and built-in
+`local-free-v1` zero-price table. Cost is quantized to 6 decimal places and stored with the
+`pricing_version` used at call time, so changing prices later never rewrites historical rows.
+
+`BudgetService`:
+- `ensure_budget(run_id)` is idempotent and raises `run_not_found` for unknown runs.
+- `check_before_call(run_id, provider?, model?, estimated_input_tokens, requested_output_tokens)`
+  is the pre-check: it refuses with `budget_exceeded` detail `tokens_in_limit`,
+  `tokens_out_limit` or `cost_limit_usd` (estimated cost from the pricing table), before any
+  provider call.
+- `record_usage(run_id, attempt_token, provider, model, prompt_tokens, completion_tokens,
+  outcome)` is post-accounting. Known usage writes an exact `model_calls` row and atomically adds
+  tokens/cost to `run_budgets`; if any limit is exceeded after the addition, `overruns`
+  increments once for that call (the full usage is still recorded, never hidden). If either
+  token field is missing/None, the row is written with `tokens_unknown=true`, `cost_usd=NULL`
+  and no budget usage/overrun change — unknown cost is never reported as zero. `pricing_version`
+  is always recorded.
+
+The model gateway wrapper and budget read API build on this in M4-T12.
 
 ## 6. Rollout and rollback
 
