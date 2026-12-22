@@ -24,6 +24,7 @@ class FakeQueue:
 
     def __init__(self) -> None:
         self.enqueued: list[tuple[str, float]] = []
+        self.resume_jobs: list[tuple[str, str]] = []
         self.healthy = True
         self.fail_next = False
 
@@ -34,6 +35,11 @@ class FakeQueue:
         if not self.healthy:
             raise QueueUnavailable("queue unavailable (fake)")
         self.enqueued.append((run_id, delay_seconds))
+
+    def enqueue_resume(self, run_id: str, approval_id: str | None = None) -> None:
+        if not self.healthy:
+            raise QueueUnavailable("queue unavailable (fake)")
+        self.resume_jobs.append((run_id, approval_id or ""))
 
     def ping(self) -> bool:
         return self.healthy

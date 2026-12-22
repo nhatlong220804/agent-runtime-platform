@@ -194,6 +194,20 @@ def test_rq_job_metadata_carries_traceparent(ctx):
         tracing.shutdown()
 
 
+def test_enqueue_resume_posts_job_with_run_and_approval_ids(ctx):
+    import uuid
+
+    run = create_run(ctx)
+    approval_id = str(uuid.uuid4())
+    ctx["queue"].enqueue_resume(run.id, approval_id)
+    job_id = ctx["queue"].queue.job_ids[0]
+    job = ctx["queue"].queue.fetch_job(job_id)
+    assert job is not None
+    assert job.func_name.endswith("process_resume_job")
+    assert tuple(job.args) == (run.id, approval_id)
+    assert run.id in ctx["queue"].pending_run_ids()
+
+
 def test_ping_reports_redis_health(ctx):
     assert ctx["queue"].ping() is True
     bad = RQQueue("redis://127.0.0.1:1/0")

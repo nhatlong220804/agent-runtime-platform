@@ -91,13 +91,15 @@ queued --claim--> running --success--> succeeded
   | cancel queued --> cancelled
   | cancel running -> running(cancel_requested flag) -> cancelled
 running --stale recovery policy--> queued or failed (reported; M3 fencing/chaos)
-M4: running -> blocked (approval, lease released) -> queued (resume) / cancelled
+M4: running -> blocked (approval, lease released) -> running (same attempt resume) / cancelled
 ```
 
 `blocked` is a public status: M4-T08 adds `running -> blocked` for approval gates; M4-T09
-records approve/deny decisions and reserves `blocked -> queued|cancelled` for resume/cancel
-(wired in M4-T10). No other transition enters or leaves blocked. Terminal runs are immutable.
-Rejecting an illegal transition raises `InvalidTransition`; it never silently returns success.
+records approve/deny decisions; M4-T10 resumes an approved run with `blocked -> running` on the
+same attempt token/cursor (direct, so the normal queued claim cannot mint a new attempt).
+`blocked -> cancelled` is reserved for cancellation. No other transition enters or leaves
+blocked. Terminal runs are immutable. Rejecting an illegal transition raises `InvalidTransition`;
+it never silently returns success.
 
 ## Writer and transaction rules
 

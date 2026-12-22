@@ -90,12 +90,13 @@ def create_app(
         mcp_adapter = StdioMcpAdapter()
     mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
     policy_service = PolicyService(repository, clock=clock)
-    approval_service = ApprovalService(repository, clock=clock)
+    approval_service = ApprovalService(repository, clock=clock, queue=queue)
     tool_gateway = ToolGateway(
         repository,
         adapter=mcp_adapter,
         clock=clock,
         policy_service=policy_service,
+        approval_service=approval_service,
         approval_ttl_seconds=settings.approval_ttl_seconds,
         run_service=service,
     )

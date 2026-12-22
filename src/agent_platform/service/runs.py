@@ -31,6 +31,7 @@ from ..domain.models import (
     EV_CANCELLED,
     EV_FAILED,
     EV_RECOVERED,
+    EV_RESUMED,
     EV_RETRY_SCHEDULED,
     EV_STARTED,
     EV_SUCCEEDED,
@@ -409,6 +410,14 @@ class RunService:
         if run.attempt_token is None:
             return None
         now = self.clock.now()
+        state = dict(run.state or {})
+        state.update(
+            {
+                "step_cursor": step,
+                "pending_tool_call_id": tool_call_id,
+                "approval_id": approval_id,
+            }
+        )
         return self.repo.guarded_update(
             run.id,
             expected_row_version=run.row_version,
@@ -417,6 +426,7 @@ class RunService:
                 "status": RunStatus.BLOCKED,
                 "lease_owner": None,
                 "lease_expires_at": None,
+                "state": state,
             },
             events=[
                 new_event(
@@ -441,6 +451,77 @@ class RunService:
                 )
             ],
             now=now,
+            extra_conditions={"attempt_token": run.attempt_token},
+        )
+
+    def claim_resume(
+        self,
+        run_id: str,
+        *,
+        worker_id: str | None = None,
+        approval_id: str | None = None,
+    ) -> Run | None:
+        """Re-enter a blocked run at the same attempt token and persisted step cursor."""
+        run = self.repo.get_run(run_id)
+        if run is None or run.status is not RunStatus.BLOCKED or run.attempt_token is None:
+            return None
+        state = dict(run.state or {})
+        if approval_id is not None and state.get("approval_id") != approval_id:
+            return None
+        now = self.clock.now()
+        lease_owner = (worker_id or self.settings.worker_id)[:128]
+        lease_expires_at = now + timedelta(seconds=self.settings.lease_ttl_seconds)
+        return self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.BLOCKED,
+            changes={
+                "status": RunStatus.RUNNING,
+                "lease_owner": lease_owner,
+                "lease_expires_at": lease_expires_at,
+                "heartbeat_at": now,
+                "deadline_at": deadline_for(now, run.timeout_seconds),
+                "error_code": None,
+                "error_message": None,
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_RESUMED,
+                    created_at=now,
+                    from_status=RunStatus.BLOCKED,
+                    to_status=RunStatus.RUNNING,
+                    attempt=run.attempt,
+                    details={
+                        "approval_id": state.get("approval_id"),
+                        "step_cursor": state.get("step_cursor"),
+                    },
+                )
+            ],
+            now=now,
+            extra_conditions={"attempt_token": run.attempt_token},
+        )
+
+    def advance_step_cursor(
+        self, run: Run, *, next_step: int, clear_pending: bool = True
+    ) -> Run | None:
+        """Persist the next step cursor without bumping row_version (not a status transition)."""
+        if run.attempt_token is None:
+            return None
+        state = dict(run.state or {})
+        state["step_cursor"] = next_step
+        if clear_pending:
+            state.pop("pending_tool_call_id", None)
+            state.pop("approval_id", None)
+        now = self.clock.now()
+        return self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={"state": state},
+            events=[],
+            now=now,
+            bump_version=False,
             extra_conditions={"attempt_token": run.attempt_token},
         )
 

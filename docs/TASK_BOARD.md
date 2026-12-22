@@ -90,7 +90,7 @@ or a report line.
 | M4-T07 | S3 Policy | Rule matching priority, deny>allow, require_approval, fail-closed | T05 | done |
 | M4-T08 | S3 Policy | Approval create → run blocked → events | T07 | done |
 | M4-T09 | S3 Policy | Decide API: approve/deny, idempotent, conflict, expire, stale, one-time | T08 | done |
-| M4-T10 | S3 Policy | Resume job: same attempt token, persisted step cursor | T09 | todo |
+| M4-T10 | S3 Policy | Resume job: same attempt token, persisted step cursor | T09 | done |
 | M4-T11 | S4 Budgets | run_budgets, model_calls, pricing version, unknown flag | T05 | todo |
 | M4-T12 | S4 Budgets | Model gateway pre-check + post-accounting + limits | T11 | todo |
 | M4-T13 | S5 Workload | Register/call search_policy + query_sql with limits | T06 | todo |
@@ -142,7 +142,7 @@ or a report line.
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
-| M4 | 17 | 9 |
+| M4 | 17 | 10 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **61** |
+| **Total** | **95** | **62** |

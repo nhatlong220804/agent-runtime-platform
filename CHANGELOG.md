@@ -5,6 +5,36 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T10 approval resume job, persisted step cursor and same-attempt re-entry (2026-12-23)
+
+- Migration `0008_m4_resume` adds `runs.state` JSONB (default `{}`); `Run.state` persisted through
+  SQL and in-memory repositories.
+- `RunService`: `suspend_for_approval` stores `step_cursor`, `pending_tool_call_id` and
+  `approval_id`; `claim_resume` performs guarded `blocked -> running` with the **same
+  `attempt_token`**/attempt (new lease, reset deadline) and emits `run.resumed`;
+  `advance_step_cursor` persists the next cursor without bumping `row_version`;
+  `ALLOWED_TRANSITIONS[BLOCKED] = {RUNNING, CANCELLED}` (normal `claim` never takes blocked runs).
+- Queue: `Queue.enqueue_resume` / `RQQueue.enqueue_resume` posts
+  `process_resume_job(run_id, approval_id)`; `ApprovalService.decide` approve enqueues resume
+  (duplicate jobs are safe; identical idempotent repeats re-enqueue to heal lost dispatch).
+- Worker: `ToolCallingRunner` executes a bounded 1..10 step `input.tool_calls` script through the
+  gateway, starting at the persisted `step_cursor`, raising `RunnerBlocked` on 202; `Worker`
+  handles blocked cleanly without a terminal write, adds `resume_run` claiming with the same
+  attempt token and start step, and `worker/jobs.py` exposes `process_resume_job`.
+- Gateway: `awaiting_approval` step re-entry requires identical tool/version/`args_hash`
+  (changed arguments `replay_rejected` without consuming the approval), consumes the approved
+  approval once via `ApprovalService.consume`, executes the existing call, audits with
+  `approval_id` and advances the cursor; expired/stale/replayed/not-approved approvals mark the
+  call `denied_by_policy` and return 409 reason codes; duplicate deliveries replay_rejected.
+- Tests: `tests/unit/test_approval_resume.py` (4), API resume lifecycle test,
+  PostgreSQL `tests/integration/test_approval_resume_postgres.py` (state migration +
+  end-to-end blocked → approved → same-token resume → succeeded once), Redis resume job enqueue
+  test. Local: 477 non-integration (472 passed, 5 Windows-only skips), 73 integration passed,
+  ruff clean.
+- Docs: design 001/004, M4 milestone, TASK_BOARD (M4 10/17, total 62/95), STATUS, README/
+  ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/OBSERVABILITY/docs map, design_notes
+  Vietnamese log, M4 session log.
+
 ### Added - supplementary architecture diagram via Diagram Design (2026-12-23)
 
 - `docs/diagrams/architecture-overview.html` (self-contained HTML + inline SVG, Diagram Design

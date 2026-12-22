@@ -13,6 +13,8 @@ from agent_platform.domain.status import RunStatus
 from agent_platform.mcp.adapters.fake import FakeToolAdapter
 from agent_platform.policy.contracts import PolicyRule
 from agent_platform.service.runs import RunService
+from agent_platform.worker.tool_runner import ToolCallingRunner
+from agent_platform.worker.worker import Worker
 
 SERVER_PAYLOAD = {
     "name": "policy-tools",
@@ -28,11 +30,27 @@ SEARCH_SCHEMA = {
 }
 
 
+class _FakeQueue:
+    def __init__(self) -> None:
+        self.enqueued: list[tuple[str, float]] = []
+        self.resume_jobs: list[tuple[str, str]] = []
+
+    def enqueue(self, run_id: str, delay_seconds: float = 0.0) -> None:
+        self.enqueued.append((run_id, delay_seconds))
+
+    def enqueue_resume(self, run_id: str, approval_id: str | None = None) -> None:
+        self.resume_jobs.append((run_id, approval_id or ""))
+
+    def ping(self) -> bool:
+        return True
+
+
 class ApprovalEnv:
     def __init__(self, test_settings):
         self.settings = test_settings
         self.clock = FakeClock()
         self.repo = InMemoryRepository()
+        self.queue = _FakeQueue()
         self.adapter = FakeToolAdapter()
         self.adapter.add_tool(
             "search_policy",
@@ -44,7 +62,7 @@ class ApprovalEnv:
         self.app = create_app(
             settings=test_settings,
             repository=self.repo,
-            queue=None,
+            queue=self.queue,
             clock=self.clock,
             mcp_adapter=self.adapter,
         )
@@ -83,6 +101,25 @@ class ApprovalEnv:
         claimed = self.service.claim(run.id, worker_id="worker-test")
         assert claimed is not None and claimed.attempt_token is not None
         return claimed
+
+    def new_queued_run(self, *, input=None):
+        return self.service.create_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "approval api test"} if input is None else input,
+            idempotency_key=f"approval-api-{uuid.uuid4().hex[:10]}",
+            timeout_seconds=60,
+            max_attempts=3,
+        ).run
+
+    def worker(self) -> Worker:
+        return Worker(
+            self.repo,
+            self.clock,
+            self.settings,
+            runner=ToolCallingRunner(self.app.state.tool_gateway),
+            worker_id="worker-api",
+        )
 
     def request_approval(self, *, step=1, arguments=None):
         run = self.new_running_run()
@@ -308,3 +345,71 @@ def test_decide_stale_approval_returns_409_and_marks_stale(approval_env):
     assert pending == {"items": [], "count": 0}
     stale = env.client.get("/approvals", params={"status": "stale"}).json()
     assert [item["id"] for item in stale["items"]] == [approval_id]
+
+
+def test_decide_approve_enqueues_resume_job_and_resume_completes_run(approval_env):
+    env = approval_env
+    run = env.new_queued_run(
+        input={
+            "message": "api resume",
+            "tool_calls": [
+                {
+                    "tool": {"name": "search_policy", "version": "1.0.0"},
+                    "arguments": {"query": "late fee"},
+                }
+            ],
+        }
+    )
+    worker = env.worker()
+    first = worker.process_run(run.id)
+    assert first.outcome == "blocked"
+    assert env.adapter.calls == []
+
+    pending = env.client.get("/approvals", params={"status": "pending"}).json()
+    assert pending["count"] == 1
+    approval_id = pending["items"][0]["id"]
+    tool_call_id = pending["items"][0]["tool_call_id"]
+    assert env.queue.resume_jobs == []
+
+    env.clock.advance(1)
+    decided = env.client.post(
+        f"/approvals/{approval_id}/decide",
+        json={"decision": "approve", "actor": "alice", "reason": "ok"},
+    )
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["status"] == "approved"
+    assert env.queue.resume_jobs == [(run.id, approval_id)]
+
+    env.clock.advance(1)
+    resumed = worker.resume_run(run.id, approval_id=approval_id)
+    assert resumed.outcome == "succeeded"
+    assert len(env.adapter.calls) == 1
+
+    run_body = env.client.get(f"/runs/{run.id}").json()
+    assert run_body["status"] == "succeeded"
+    assert run_body["attempt"] == 1
+    assert run_body["error_code"] is None
+
+    approved = env.client.get("/approvals", params={"status": "approved"}).json()
+    assert approved["count"] == 1
+    item = approved["items"][0]
+    assert item["used_at"] is not None
+    assert item["used_by_tool_call_id"] == tool_call_id
+    assert env.client.get("/approvals", params={"status": "pending"}).json() == {
+        "items": [],
+        "count": 0,
+    }
+
+    calls = env.repo.list_tool_calls(run_id=run.id)
+    assert [call.status for call in calls] == ["succeeded"]
+    audits = [
+        audit
+        for audit in env.repo.list_audit_events(run_id=run.id)
+        if audit.action == "tool.call"
+    ]
+    assert [audit.decision for audit in audits] == ["require_approval", "allow"]
+    assert audits[-1].approval_id == approval_id
+
+    # Duplicate resume delivery is skipped, never invokes the tool twice.
+    assert worker.resume_run(run.id, approval_id=approval_id).outcome == "skipped"
+    assert len(env.adapter.calls) == 1

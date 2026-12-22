@@ -36,6 +36,7 @@ EV_CANCEL_REQUESTED = "run.cancel_requested"
 EV_CANCELLED = "run.cancelled"
 EV_RECOVERED = "run.recovered"
 EV_APPROVAL_REQUESTED = "approval.requested"
+EV_RESUMED = "run.resumed"
 TAXONOMY_EVENTS = frozenset(
     {
         EV_CREATED,
@@ -50,6 +51,7 @@ TAXONOMY_EVENTS = frozenset(
         EV_CANCELLED,
         EV_RECOVERED,
         EV_APPROVAL_REQUESTED,
+        EV_RESUMED,
     }
 )
 
@@ -149,6 +151,7 @@ class Run:
     lease_owner: str | None = None
     lease_expires_at: datetime | None = None
     trace_id: str | None = None
+    state: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -261,6 +264,7 @@ def new_run(
         trigger_key=trigger_key,
         schedule_id=schedule_id,
         trace_id=trace_id,
+        state={},
     )
     events = [
         new_event(

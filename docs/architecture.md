@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T09 registry, adapters, gateway, policy, approval lifecycle implemented]
+    GW[MCP tool gateway · policy · approvals/resume · budgets<br/>M4-T01..T10 registry, adapters, gateway, policy, approval lifecycle + resume implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -67,14 +67,15 @@ queued --claim--> running --exit 0-------------> succeeded
   | cancel queued --> cancelled
   | cancel running -> running(cancel_requested) -> cancelled
 running --stale recovery primitive--> queued | failed   (M3: attempt-token fencing + lease expiry reaper)
-M4 (T08): running -> blocked (approval, lease released) -> queued (resume, T10) / cancelled
+M4 (T08/T10): running -> blocked (approval, lease released) -> running (same-attempt resume) / cancelled
 ```
 
 `blocked` is a public status: M4-T08 adds `running -> blocked` (approval gate, lease released,
 `attempt_token` kept); M4-T09 decides approvals (`pending -> approved|denied`, expiry/stale
-persisted) and reserves `blocked -> queued|cancelled` for the resume/cancel paths wired in
-M4-T10. Terminal runs are immutable. Illegal transitions raise `InvalidTransition`; they
-never return success.
+persisted); M4-T10 resumes an approved run directly `blocked -> running` with the same
+`attempt_token` and persisted step cursor (`run.resumed`) so the normal queued claim cannot mint
+a new attempt; `blocked -> cancelled` stays reserved. Terminal runs are immutable. Illegal
+transitions raise `InvalidTransition`; they never return success.
 
 ## Data and invariants
 
@@ -137,7 +138,7 @@ never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T09)
+## MCP tool governance (M4, in progress - M4-T01..T10)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -176,13 +177,21 @@ never return success.
   one-time approve/deny (guarded `pending -> approved|denied`, idempotent identical repeats,
   409 `decision_conflict`/`approval_expired`/`approval_stale`, audit `approval.decide`);
   `consume` atomically marks `used_at`/`used_by_tool_call_id` once for the bound
-  tool_call/attempt and rejects replay/wrong-call/expired/stale/not-approved. Resume wiring is
-  M4-T10.
+  tool_call/attempt and rejects replay/wrong-call/expired/stale/not-approved.
+- Resume path (M4-T10): migration `0008_m4_resume` adds `runs.state` JSONB. `require_approval`
+  persists `step_cursor`/`pending_tool_call_id`/`approval_id`; approve enqueues
+  `process_resume_job(run_id, approval_id)`; `RunService.claim_resume` guards
+  `blocked -> running` on the same `attempt_token`/attempt (new lease, `run.resumed` event);
+  `ToolCallingRunner` re-enters the tool script at the saved step, and the gateway resumes the
+  existing `awaiting_approval` call only with identical tool/version/args_hash, consumes the
+  approval once, executes the call once, audits `approval_id` and advances the cursor.
+  Changed args are `replay_rejected`; expired/stale/replayed approvals fail closed (call
+  `denied_by_policy`, run failed with that code); duplicate resume jobs skip.
 - `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
   and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
   a compact summary (never raw data) is persisted; injection text remains untrusted data.
-- Planned in M4-T10..T17: attempt-bound resume job, model/token/cost budgets, RAG tool
-  workloads, adversarial matrix and reports.
+- Planned in M4-T11..T17: model/token/cost budgets, RAG tool workloads, adversarial matrix and
+  reports.
 
 ## Trust zones and boundaries
 

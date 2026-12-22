@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T09 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; 9/17 tasks) |
+| Status | in progress (M4-T01..T10 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; 10/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -239,7 +239,7 @@ is denied. Every decision stores the matched `rule_version` in audit.
 | 3 | Run is `running`, `attempt_token` matches, `(run_id, attempt_token, tool_call_id)` not replayed | `attempt_not_owner`, `replay_rejected` | deny or 409, no provider call | yes |
 | 4 | First matching policy rule: higher priority first; at equal priority deny > require_approval > allow, then higher `rule_version`, then rule id | `tool_not_allowed` | deny | yes |
 | 5 | `require_approval` → insert `awaiting_approval` tool call with `approval_id`, create pending approval (default expiry 24 h), suspend run `blocked` with lease released (`attempt_token` kept), emit `approval.requested`; no provider call. Decide API is M4-T09 | `approval_required` | pause | yes |
-| 6 | Expiry, one-time and attempt binding: approval must be `approved`, unexpired, matched to this exact `attempt_token` and not already used (`ApprovalService.consume` atomic `used_at` guard; wired to invocation in M4-T10) | `approval_expired`, `approval_replayed`, `approval_stale` | deny | yes |
+| 6 | Expiry, one-time and attempt binding: an approved approval must be `approved`, unexpired, matched to this exact `attempt_token`/tool call and not already used; the gateway consumes it once (`used_at`) when re-entering an `awaiting_approval` step, with identical tool/version/args_hash only | `approval_expired`, `approval_replayed`, `approval_stale` | deny | yes |
 | 7 | Budgets: per-tool timeout, output cap, run token/cost remaining, rate limit | `budget_exceeded`, `timeout`, `rate_limited` | deny or terminate bounded | yes |
 | 8 | Invoke through the single MCP adapter; apply timeout and stream cap; no shell wrapper | `server_unavailable`, `malformed_reply`, `timeout` | typed failure, no blanket success | yes |
 | 9 | Validate result envelope shape, truncate to asked size, redact secrets, persist summary + audit | `result_invalid` | fail the call, not the run | yes |
@@ -285,7 +285,23 @@ one-time consume guard requires `status=approved`, matching `tool_call_id`/`atte
 unexpired, and `used_at IS NULL`, then atomically sets `used_at`/`used_by_tool_call_id`;
 replay/wrong-call/used returns `approval_replayed`, mismatch `approval_stale`, expiry
 `approval_expired`. `GET /approvals` lazily persists overdue/stale pending rows before listing.
-Resume job wiring is M4-T10.
+M4-T10 wires the resume path. `runs.state` (JSONB, migration `0008_m4_resume`) persists
+`step_cursor`, `pending_tool_call_id` and `approval_id` when `require_approval` suspends the run.
+`POST /approvals/{id}/decide` on approve enqueues a resume job (`enqueue_resume(run_id,
+approval_id)` → `process_resume_job`; duplicate jobs are safe). The resume worker's
+`claim_resume` guarded update moves `blocked -> running` with the **same `attempt_token`** and
+attempt number (new lease, reset deadline) and emits `run.resumed`; a normal `claim()` never
+takes a blocked run, and a duplicate resume job is skipped. The worker re-enters the agent driver
+at the persisted `step_cursor` (the `ToolCallingRunner` re-issues the pending step with the same
+tool/arguments). For an existing `awaiting_approval` tool call at that step the gateway requires
+the same tool, version and `args_hash`, consumes the approved approval once via
+`ApprovalService.consume`, updates the existing call from `awaiting_approval` to
+`running -> succeeded|failed`, audits the invocation with `approval_id`, and advances
+`step_cursor` to `step + 1` (clearing pending ids) without bumping `row_version`. Changed
+arguments at the pending step are `replay_rejected` without consuming the approval; expired,
+stale or replayed approvals deny `approval_expired`/`approval_stale`/`approval_replayed`, mark
+the call `denied_by_policy` and fail the resumed run with that reason code. Duplicate resume
+jobs or retries after terminal state skip without extra invocations.
 
 Resuming: the agent driver records a `step` cursor in the run's persisted state. When a call
 needs approval, the worker writes `blocked` and exits cleanly; the worker slot is released.

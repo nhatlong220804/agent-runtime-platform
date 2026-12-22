@@ -1,7 +1,9 @@
 """Run status enum and the explicit transition table.
 
-`blocked` is the approval gate (M4-T08): running -> blocked, then resume blocked -> queued
-(M4-T10) or cancellation blocked -> cancelled. No other transition enters or leaves blocked.
+`blocked` is the approval gate (M4-T08): running -> blocked when a tool call needs approval.
+The resume job re-enters the same attempt directly with blocked -> running (M4-T10), keeping
+the attempt_token and persisted step cursor; blocked -> cancelled reserves operator cancel.
+No other transition enters or leaves blocked.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ ALLOWED_TRANSITIONS: dict[RunStatus, frozenset[RunStatus]] = {
             RunStatus.BLOCKED,
         }
     ),
-    RunStatus.BLOCKED: frozenset({RunStatus.QUEUED, RunStatus.CANCELLED}),
+    RunStatus.BLOCKED: frozenset({RunStatus.RUNNING, RunStatus.CANCELLED}),
     RunStatus.SUCCEEDED: frozenset(),
     RunStatus.FAILED: frozenset(),
     RunStatus.TIMED_OUT: frozenset(),

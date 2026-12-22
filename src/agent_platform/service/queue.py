@@ -13,6 +13,7 @@ from ..domain.errors import QueueUnavailable
 from ..observability.tracing import current_traceparent
 
 DEFAULT_JOB_PATH = "agent_platform.worker.jobs.process_run_job"
+DEFAULT_RESUME_JOB_PATH = "agent_platform.worker.jobs.process_resume_job"
 
 
 def ceil_schedule_time(now: datetime, delay_seconds: float) -> datetime:
@@ -32,6 +33,7 @@ def ceil_schedule_time(now: datetime, delay_seconds: float) -> datetime:
 
 class Queue(Protocol):
     def enqueue(self, run_id: str, delay_seconds: float = 0.0) -> None: ...
+    def enqueue_resume(self, run_id: str, approval_id: str | None = None) -> None: ...
     def ping(self) -> bool: ...
 
 
@@ -44,10 +46,12 @@ class RQQueue:
         *,
         queue_name: str = "runs",
         job_path: str = DEFAULT_JOB_PATH,
+        resume_job_path: str = DEFAULT_RESUME_JOB_PATH,
     ) -> None:
         self._redis_url = redis_url
         self._queue_name = queue_name
         self._job_path = job_path
+        self._resume_job_path = resume_job_path
         self._connection: Any = None
         self._queue: Any = None
 
@@ -86,6 +90,17 @@ class RQQueue:
                 )
             else:
                 queue.enqueue(self._job_path, run_id, **kwargs)
+        except Exception as exc:  # redis/RQ connection or serialization error
+            raise QueueUnavailable(f"queue unavailable: {exc}") from exc
+
+    def enqueue_resume(self, run_id: str, approval_id: str | None = None) -> None:
+        """Enqueue a resume job for an approved blocked run (run id + approval id only)."""
+        try:
+            queue = self._connect()
+            traceparent = current_traceparent()
+            meta = {"traceparent": traceparent} if traceparent else None
+            kwargs = {"meta": meta} if meta is not None else {}
+            queue.enqueue(self._resume_job_path, run_id, approval_id, **kwargs)
         except Exception as exc:  # redis/RQ connection or serialization error
             raise QueueUnavailable(f"queue unavailable: {exc}") from exc
 

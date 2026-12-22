@@ -45,11 +45,18 @@ class RunnerCancelled(RunnerError):
     """Cooperative cancellation was requested while running."""
 
 
+class RunnerBlocked(RunnerError):
+    """Execution paused on an approval gate; a resume job will re-enter the saved step."""
+
+    default_code = "approval_required"
+
+
 @dataclass(frozen=True)
 class RunContext:
     run: Run
     clock: Clock
     check_continue: Callable[[], None]
+    start_step: int = 1
 
 
 class Runner(Protocol):

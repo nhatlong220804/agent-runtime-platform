@@ -26,6 +26,7 @@ from .runner import (
     EchoRunner,
     RunContext,
     Runner,
+    RunnerBlocked,
     RunnerCancelled,
     RunnerPermanentError,
     RunnerTimeout,
@@ -102,7 +103,39 @@ class Worker:
             claim_span.set_attribute("agent_name", run.agent_name)
             claim_span.set_attribute("agent_version", run.agent_version)
             claim_span.set_attribute("trigger_type", run.trigger_type)
+        return self._drive_claimed(run, start_step=1, claim_span=claim_span)
 
+    def resume_run(
+        self,
+        run_id: str,
+        *,
+        approval_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> WorkerOutcome:
+        """Resume a blocked run with the same attempt_token at its persisted step cursor."""
+        parent_context = extract_traceparent(traceparent) or Context()
+        with self.tracing.span(
+            "worker.resume_claim",
+            attributes={"run_id": run_id},
+            context=parent_context,
+        ) as claim_span:
+            run = self.service.claim_resume(
+                run_id, worker_id=self.worker_id, approval_id=approval_id
+            )
+            if run is None:
+                claim_span.set_attribute("skipped", True)
+                return WorkerOutcome("skipped", run_id)
+            claim_span.set_attribute("attempt", run.attempt)
+            claim_span.set_attribute("agent_name", run.agent_name)
+            claim_span.set_attribute("agent_version", run.agent_version)
+            claim_span.set_attribute("trigger_type", run.trigger_type)
+        start_step = int((run.state or {}).get("step_cursor", 1) or 1)
+        return self._drive_claimed(run, start_step=start_step, claim_span=claim_span)
+
+    def _drive_claimed(
+        self, run: Run, *, start_step: int, claim_span: Span
+    ) -> WorkerOutcome:
+        run_id = run.id
         attrs = {
             "run_id": run.id,
             "attempt": run.attempt,
@@ -144,7 +177,12 @@ class Worker:
                     heartbeat_lost_logged = True
                 last_heartbeat = now
 
-        ctx = RunContext(run=run, clock=self.clock, check_continue=check_continue)
+        ctx = RunContext(
+            run=run,
+            clock=self.clock,
+            check_continue=check_continue,
+            start_step=start_step,
+        )
         with self.tracing.span(
             "sandbox.execute", attributes=attrs, context=claim_context
         ) as execute_span:
@@ -171,6 +209,8 @@ class Worker:
             return _ExecutionResult("cancelled")
         except RunnerTimeout:
             return _ExecutionResult("timeout")
+        except RunnerBlocked:
+            return _ExecutionResult("blocked")
         except RunnerTransientError as exc:
             return _ExecutionResult("transient", error=exc)
         except RunnerPermanentError as exc:
@@ -186,6 +226,8 @@ class Worker:
         return _ExecutionResult("success", output=output)
 
     def _finalize(self, run: Run, execution: _ExecutionResult) -> WorkerOutcome:
+        if execution.kind == "blocked":
+            return WorkerOutcome("blocked", run.id)
         if execution.kind == "cancelled":
             return self._finish_cancel(run)
         if execution.kind == "timeout":
@@ -210,6 +252,8 @@ class Worker:
 
     @staticmethod
     def _execution_error_code(execution: _ExecutionResult) -> str:
+        if execution.kind == "blocked":
+            return "approval_required"
         if execution.kind == "cancelled":
             return "runner_cancelled"
         if execution.kind == "timeout":

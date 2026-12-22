@@ -77,6 +77,7 @@ def row_to_run(row: RunRow) -> Run:
         lease_owner=row.lease_owner,
         lease_expires_at=row.lease_expires_at,
         trace_id=row.trace_id,
+        state=row.state or {},
     )
 
 
@@ -229,6 +230,7 @@ RUN_FIELDS = (
     "lease_owner",
     "lease_expires_at",
     "trace_id",
+    "state",
     "input",
     "request_hash",
     "idempotency_key",

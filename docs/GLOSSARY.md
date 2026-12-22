@@ -29,7 +29,7 @@ Terms used consistently across designs, milestones, reports and code.
 | **Policy rule** | Row with effect `allow`, `deny`, `require_approval`, priority and conditions (`risk_class`, `arg_keys`, `arg_equals`, `arg_max_length`; ANDed as data); evaluated in fixed order; first matching enabled rule decides; higher priority first, then deny > require_approval > allow, higher rule version, rule id; no match denies. |
 | **Fail closed** | A policy/authorization service error denies a privileged action rather than allowing it. |
 | **Approval** | One-time decision row bound to `(run_id, attempt_token, tool_call_id)` with expiry and `used_at`. Transitions `pending → approved|denied`; may become `stale`/`expired`; `decide` is idempotent for the same decision, conflicts for a different one; `consume` atomically uses it once. |
-| **Blocked** | Run status in M4 when a tool call requires approval. Holds no worker slot; resumed by a job after approval. |
+| **Blocked** | Run status in M4 when a tool call requires approval. Holds no worker slot; an approved decision enqueues a resume job that re-enters the same `attempt_token` at the persisted step cursor (`run.resumed`). |
 | **Budget** | Per-run limits: tokens in/out, cost (USD), tool call timeout, result size caps. Pre-checked where possible, post-accounted always. |
 | **Pricing version** | Label of the pricing config used for a `model_calls` cost row, so cost numbers reproduce after prices change. |
 | **`tokens_unknown`** | Flag set when a provider gives no usage data; cost is null, never zero. |

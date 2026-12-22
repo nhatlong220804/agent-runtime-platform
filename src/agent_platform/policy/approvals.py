@@ -47,9 +47,18 @@ class Approval:
 
 
 class ApprovalService:
-    def __init__(self, repository: Any, clock: Clock | None = None) -> None:
+    def __init__(self, repository: Any, clock: Clock | None = None, queue: Any = None) -> None:
         self.repo = repository
         self.clock = clock or SystemClock()
+        self.queue = queue
+
+    def _enqueue_resume(self, approval: Approval) -> None:
+        if (
+            self.queue is not None
+            and approval.status == "approved"
+            and approval.decision == "approve"
+        ):
+            self.queue.enqueue_resume(approval.run_id, approval.id)
 
     # -- reads -----------------------------------------------------------
 
@@ -122,6 +131,7 @@ class ApprovalService:
             raise ApprovalExpired("approval has expired")
         if approval.status in {"approved", "denied"}:
             if approval.decision == decision:
+                self._enqueue_resume(approval)
                 return approval
             raise ApprovalConflict(
                 f"approval already decided as {approval.decision!r}"
@@ -161,12 +171,14 @@ class ApprovalService:
                 raise ApprovalStale("approval is stale for an older attempt")
             if current.status in {"approved", "denied"}:
                 if current.decision == decision:
+                    self._enqueue_resume(current)
                     return current
                 raise ApprovalConflict(
                     f"approval already decided as {current.decision!r}"
                 )
             raise ApprovalConflict("approval decision raced; retry")
         self._record_decision_audit(updated, actor=actor, decision=decision)
+        self._enqueue_resume(updated)
         return updated
 
     def _record_decision_audit(

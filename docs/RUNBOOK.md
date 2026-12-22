@@ -87,9 +87,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   `POST /approvals/{id}/decide` (`approve`/`deny` + actor + reason): identical repeats are
   idempotent; conflicting decisions return 409 `decision_conflict`; expired/old-attempt
   approvals return 409 `approval_expired`/`approval_stale`; `GET /approvals?status=pending`
-  lists waiting work. Approved runs remain `blocked` until the resume job path (M4-T10) is
-  wired; blocked runs reject new tool calls (`run_not_running`). Do not edit approval rows in
-  SQL.
+  lists waiting work. An approve decision enqueues a resume job; the worker re-enters the same
+  `attempt_token` at the persisted `step_cursor` (`run.resumed`), consumes the approval once and
+  executes the pending tool call once; duplicate resume jobs are skipped. Expired/stale/replayed
+  approvals deny and fail the resumed run with the reason code; changed arguments at the pending
+  step are `replay_rejected` without consuming the approval. Do not edit approval rows or run
+  state in SQL.
 
 ## 6. PostgreSQL outage
 
