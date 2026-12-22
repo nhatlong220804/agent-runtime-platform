@@ -94,10 +94,10 @@ running --stale recovery policy--> queued or failed (reported; M3 fencing/chaos)
 M4: running -> blocked (approval, lease released) -> queued (resume) / cancelled
 ```
 
-`blocked` is a public status: M4-T08 adds `running -> blocked` for approval gates and
-`blocked -> queued|cancelled` transitions for resume/cancel (M4-T09/T10 wire the paths). No
-other transition enters or leaves blocked. Terminal runs are immutable. Rejecting an illegal
-transition raises `InvalidTransition`; it never silently returns success.
+`blocked` is a public status: M4-T08 adds `running -> blocked` for approval gates; M4-T09
+records approve/deny decisions and reserves `blocked -> queued|cancelled` for resume/cancel
+(wired in M4-T10). No other transition enters or leaves blocked. Terminal runs are immutable.
+Rejecting an illegal transition raises `InvalidTransition`; it never silently returns success.
 
 ## Writer and transaction rules
 

@@ -5,6 +5,32 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T09 approval decide API, lifecycle guards and one-time consume (2026-12-23)
+
+- `policy/approvals.py` `ApprovalService`: `list_approvals` (lazy sweep marks overdue or
+  attempt-changed pending approvals `expired`/`stale`), `decide` (approve/deny with actor/reason
+  validation; guarded `pending -> approved|denied`; identical repeat returns the original
+  decision; conflicting decision 409 `decision_conflict`; expiry 409 `approval_expired` with
+  persisted `expired`; attempt mismatch 409 `approval_stale` with persisted `stale`; successful
+  decisions write audit action `approval.decide`), and `consume` (atomic one-time
+  `used_at`/`used_by_tool_call_id` guard; replay/wrong-call `approval_replayed`, mismatch
+  `approval_stale`, expiry `approval_expired`, not-approved `approval_required`).
+- Repository SQL + in-memory `transition_approval` (guarded status/attempt update) and
+  `mark_approval_used` (atomic update guarded by approved + matching tool_call_id/attempt_token
+  + unused + unexpired); domain errors `ApprovalConflict`, `ApprovalExpired`, `ApprovalStale`,
+  `ApprovalReplayed`, `ApprovalNotApproved`.
+- `api/approvals.py` + app wiring: `GET /approvals?status=` (item includes run, attempt,
+  tool/name/version/step, arguments summary keys/size, reason, status, expiry, decision fields)
+  and `POST /approvals/{id}/decide` (404/409/422 domain errors).
+- Tests: `tests/unit/test_approval_service.py` (4), `tests/api/test_approvals_api.py` (5),
+  PostgreSQL `tests/integration/test_approvals_postgres.py` (lifecycle/idempotent/conflict/
+  one-time consume/expiry/stale + concurrent conflicting decisions with one winner).
+  Local: 472 non-integration (467 passed, 5 Windows-only skips), 70 integration passed,
+  ruff clean.
+- Docs: design 004 §5.2/§5.4/§5.5, design 001 blocked note, M4 milestone, TASK_BOARD
+  (M4 9/17, total 61/95), STATUS, README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/
+  docs map, design_notes Vietnamese log, M4 session log.
+
 ### Added - M4-T08 approval rows, blocked run suspension and `approval.requested` event (2026-12-22)
 
 - Migration `0007_m4_approvals` + ORM `ApprovalRow`: `approvals` table with unique

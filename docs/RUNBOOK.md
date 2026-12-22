@@ -83,9 +83,13 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   create rules with `POST /policies` (conditions are validated literal JSON predicates).
 - `require_approval` creates a pending approval row and moves the run to `blocked`
   (`approval.requested` event, lease released, `attempt_token` kept); the tool call is
-  `awaiting_approval` and no provider call is made. Until the decide API lands (M4-T09), no
-  decision can be recorded and the run stays blocked; blocked runs reject new tool calls
-  (`run_not_running`). Do not edit approval rows in SQL.
+  `awaiting_approval` and no provider call is made. Decide with
+  `POST /approvals/{id}/decide` (`approve`/`deny` + actor + reason): identical repeats are
+  idempotent; conflicting decisions return 409 `decision_conflict`; expired/old-attempt
+  approvals return 409 `approval_expired`/`approval_stale`; `GET /approvals?status=pending`
+  lists waiting work. Approved runs remain `blocked` until the resume job path (M4-T10) is
+  wired; blocked runs reject new tool calls (`run_not_running`). Do not edit approval rows in
+  SQL.
 
 ## 6. PostgreSQL outage
 

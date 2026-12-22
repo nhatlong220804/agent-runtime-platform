@@ -381,6 +381,65 @@ class InMemoryRepository:
             self._approvals[approval_id] = updated
             return copy.deepcopy(updated)
 
+    def transition_approval(
+        self,
+        approval_id: str,
+        *,
+        expected_status: str,
+        changes: dict[str, Any],
+        expected_attempt_token: str | None = None,
+    ) -> Approval | None:
+        with self._lock:
+            approval = self._approvals.get(approval_id)
+            if approval is None or approval.status != expected_status:
+                return None
+            if (
+                expected_attempt_token is not None
+                and approval.attempt_token != expected_attempt_token
+            ):
+                return None
+            allowed = {
+                "status",
+                "decision",
+                "decided_by",
+                "decision_reason",
+                "decided_at",
+                "expires_at",
+                "used_at",
+                "used_by_tool_call_id",
+            }
+            updated = replace(
+                approval,
+                **{key: value for key, value in changes.items() if key in allowed},
+            )
+            self._approvals[approval_id] = updated
+            return copy.deepcopy(updated)
+
+    def mark_approval_used(
+        self,
+        approval_id: str,
+        *,
+        attempt_token: str,
+        tool_call_id: str,
+        now: datetime,
+    ) -> Approval | None:
+        with self._lock:
+            approval = self._approvals.get(approval_id)
+            if (
+                approval is None
+                or approval.status != "approved"
+                or approval.attempt_token != attempt_token
+                or approval.tool_call_id != tool_call_id
+                or approval.used_at is not None
+                or approval.expires_at <= now
+            ):
+                return None
+            updated = replace(
+                approval, used_at=now, used_by_tool_call_id=tool_call_id
+            )
+            self._approvals[approval_id] = updated
+            return copy.deepcopy(updated)
+
     def create_audit_event(self, event: AuditEvent) -> AuditEvent:
         with self._lock:
             stored = copy.deepcopy(event)

@@ -841,6 +841,80 @@ class SqlRepository:
             session.refresh(row)
             return row_to_approval(row)
 
+    def transition_approval(
+        self,
+        approval_id: str,
+        *,
+        expected_status: str,
+        changes: dict[str, Any],
+        expected_attempt_token: str | None = None,
+    ) -> Approval | None:
+        """Guarded state update; zero matching rows returns None."""
+        try:
+            uuid.UUID(str(approval_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        allowed = {
+            "status",
+            "decision",
+            "decided_by",
+            "decision_reason",
+            "decided_at",
+            "expires_at",
+            "used_at",
+            "used_by_tool_call_id",
+        }
+        values = {key: value for key, value in changes.items() if key in allowed}
+        with self._sf() as session:
+            stmt = update(ApprovalRow).where(
+                ApprovalRow.id == approval_id,
+                ApprovalRow.status == expected_status,
+            )
+            if expected_attempt_token is not None:
+                stmt = stmt.where(
+                    ApprovalRow.attempt_token == expected_attempt_token
+                )
+            result = session.execute(stmt.values(**values))
+            if result.rowcount == 0:
+                session.rollback()
+                return None
+            session.commit()
+            row = session.get(ApprovalRow, approval_id)
+            return row_to_approval(row) if row is not None else None
+
+    def mark_approval_used(
+        self,
+        approval_id: str,
+        *,
+        attempt_token: str,
+        tool_call_id: str,
+        now: datetime,
+    ) -> Approval | None:
+        """Atomically consume one approved, unexpired approval for its bound call."""
+        try:
+            uuid.UUID(str(approval_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            result = session.execute(
+                update(ApprovalRow)
+                .where(
+                    ApprovalRow.id == approval_id,
+                    ApprovalRow.status == "approved",
+                    ApprovalRow.attempt_token == attempt_token,
+                    ApprovalRow.tool_call_id == tool_call_id,
+                    ApprovalRow.used_at.is_(None),
+                    ApprovalRow.expires_at > now,
+                )
+                .values(used_at=now, used_by_tool_call_id=tool_call_id)
+            )
+            if result.rowcount == 0:
+                session.rollback()
+                return None
+            session.commit()
+            row = session.get(ApprovalRow, approval_id)
+            return row_to_approval(row) if row is not None else None
+
     def create_audit_event(self, event: AuditEvent) -> AuditEvent:
         with self._sf() as session:
             row = AuditEventRow(

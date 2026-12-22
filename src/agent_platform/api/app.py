@@ -26,10 +26,12 @@ from ..mcp.registry import McpRegistry
 from ..observability.logs import configure_json_logging
 from ..observability.metrics import Metrics
 from ..observability.tracing import Tracing, tracing_from_settings
+from ..policy.approvals import ApprovalService
 from ..policy.service import PolicyService
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
+from .approvals import build_approvals_router
 from .events import build_events_router
 from .mcp import build_mcp_router
 from .metrics import build_metrics_router
@@ -88,6 +90,7 @@ def create_app(
         mcp_adapter = StdioMcpAdapter()
     mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
     policy_service = PolicyService(repository, clock=clock)
+    approval_service = ApprovalService(repository, clock=clock)
     tool_gateway = ToolGateway(
         repository,
         adapter=mcp_adapter,
@@ -113,6 +116,7 @@ def create_app(
     app.state.schedule_service = schedule_service
     app.state.mcp_registry = mcp_registry
     app.state.policy_service = policy_service
+    app.state.approval_service = approval_service
     app.state.tool_gateway = tool_gateway
     app.state.tracing = tracing
     app.state.metrics = metrics
@@ -260,6 +264,7 @@ def create_app(
     app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(build_mcp_router(registry=mcp_registry))
     app.include_router(build_policies_router(service=policy_service))
+    app.include_router(build_approvals_router(service=approval_service))
     app.include_router(build_tool_calls_router(gateway=tool_gateway))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(

@@ -102,6 +102,31 @@ class InvalidApprovalDecision(DomainError):
     http_status = 422
 
 
+class ApprovalExpired(DomainError):
+    code = "approval_expired"
+    http_status = 409
+
+
+class ApprovalStale(DomainError):
+    code = "approval_stale"
+    http_status = 409
+
+
+class ApprovalReplayed(DomainError):
+    code = "approval_replayed"
+    http_status = 409
+
+
+class ApprovalConflict(DomainError):
+    code = "decision_conflict"
+    http_status = 409
+
+
+class ApprovalNotApproved(DomainError):
+    code = "approval_required"
+    http_status = 409
+
+
 class IdempotencyKeyExists(Exception):
     """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
 

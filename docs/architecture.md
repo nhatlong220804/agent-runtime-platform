@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T08 registry, adapters, gateway, policy, approval suspension implemented]
+    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T09 registry, adapters, gateway, policy, approval lifecycle implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -71,8 +71,9 @@ M4 (T08): running -> blocked (approval, lease released) -> queued (resume, T10) 
 ```
 
 `blocked` is a public status: M4-T08 adds `running -> blocked` (approval gate, lease released,
-`attempt_token` kept) and reserves `blocked -> queued|cancelled` for resume/cancel (wired in
-M4-T09/T10). Terminal runs are immutable. Illegal transitions raise `InvalidTransition`; they
+`attempt_token` kept); M4-T09 decides approvals (`pending -> approved|denied`, expiry/stale
+persisted) and reserves `blocked -> queued|cancelled` for the resume/cancel paths wired in
+M4-T10. Terminal runs are immutable. Illegal transitions raise `InvalidTransition`; they
 never return success.
 
 ## Data and invariants
@@ -136,7 +137,7 @@ never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T08)
+## MCP tool governance (M4, in progress - M4-T01..T09)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -169,12 +170,19 @@ never return success.
   `attempt_token`, emits `approval.requested`, and never invokes the provider. A lost suspension
   guard race marks the approval `stale` and denies the call `run_not_running` (409); blocked
   runs reject duplicate/new calls (409) and the reaper ignores them (worker slot released).
+- `policy/approvals.py` `ApprovalService` + `api/approvals.py`: `GET /approvals?status=` lists
+  approvals with run/tool/arguments-summary/reason/expiry after lazily marking overdue or
+  attempt-changed pending rows `expired`/`stale`; `POST /approvals/{id}/decide` records
+  one-time approve/deny (guarded `pending -> approved|denied`, idempotent identical repeats,
+  409 `decision_conflict`/`approval_expired`/`approval_stale`, audit `approval.decide`);
+  `consume` atomically marks `used_at`/`used_by_tool_call_id` once for the bound
+  tool_call/attempt and rejects replay/wrong-call/expired/stale/not-approved. Resume wiring is
+  M4-T10.
 - `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
   and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
   a compact summary (never raw data) is persisted; injection text remains untrusted data.
-- Planned in M4-T09..T17: decide API (approve/deny, expiry, stale, one-time `used_at`),
-  attempt-bound resume, model/token/cost budgets, RAG tool workloads, adversarial matrix and
-  reports.
+- Planned in M4-T10..T17: attempt-bound resume job, model/token/cost budgets, RAG tool
+  workloads, adversarial matrix and reports.
 
 ## Trust zones and boundaries
 
