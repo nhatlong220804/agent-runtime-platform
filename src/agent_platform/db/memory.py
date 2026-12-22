@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from ..domain.errors import (
+    ApprovalExists,
     IdempotencyKeyExists,
     McpServerNameExists,
     PolicyRuleNotFound,
@@ -25,6 +26,7 @@ from ..domain.errors import (
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
 from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from ..policy.approvals import Approval
 from ..policy.contracts import PolicyRule
 
 
@@ -42,6 +44,7 @@ class InMemoryRepository:
         self._tool_definitions: dict[str, ToolDefinition] = {}
         self._policy_rules: dict[str, PolicyRule] = {}
         self._tool_calls: dict[str, ToolCall] = {}
+        self._approvals: dict[str, Approval] = {}
         self._audit_events: dict[str, AuditEvent] = {}
         self.healthy = True
 
@@ -299,6 +302,7 @@ class InMemoryRepository:
                 "result_summary",
                 "error_code",
                 "audit_id",
+                "approval_id",
             }
             updated = replace(
                 call, **{key: value for key, value in changes.items() if key in allowed}
@@ -313,6 +317,69 @@ class InMemoryRepository:
                 calls = [call for call in calls if call.run_id == run_id]
             calls.sort(key=lambda call: (call.step, call.id))
             return [copy.deepcopy(call) for call in calls]
+
+    # -- approval rows ----------------------------------------------------
+
+    def create_approval(self, approval: Approval) -> Approval:
+        with self._lock:
+            for existing in self._approvals.values():
+                if existing.tool_call_id == approval.tool_call_id:
+                    raise ApprovalExists(
+                        f"approval for tool call {approval.tool_call_id} already exists"
+                    )
+            stored = copy.deepcopy(approval)
+            self._approvals[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def get_approval(self, approval_id: str) -> Approval | None:
+        with self._lock:
+            approval = self._approvals.get(approval_id)
+            return copy.deepcopy(approval) if approval is not None else None
+
+    def get_approval_by_tool_call(self, tool_call_id: str) -> Approval | None:
+        with self._lock:
+            for approval in self._approvals.values():
+                if approval.tool_call_id == tool_call_id:
+                    return copy.deepcopy(approval)
+            return None
+
+    def list_approvals(
+        self, *, status: str | None = None, run_id: str | None = None
+    ) -> list[Approval]:
+        with self._lock:
+            approvals = list(self._approvals.values())
+            if status is not None:
+                approvals = [
+                    approval for approval in approvals if approval.status == status
+                ]
+            if run_id is not None:
+                approvals = [
+                    approval for approval in approvals if approval.run_id == run_id
+                ]
+            approvals.sort(key=lambda approval: (approval.expires_at, approval.id))
+            return [copy.deepcopy(approval) for approval in approvals]
+
+    def update_approval(self, approval_id: str, **changes: Any) -> Approval | None:
+        with self._lock:
+            approval = self._approvals.get(approval_id)
+            if approval is None:
+                return None
+            allowed = {
+                "status",
+                "decision",
+                "decided_by",
+                "decision_reason",
+                "decided_at",
+                "expires_at",
+                "used_at",
+                "used_by_tool_call_id",
+            }
+            updated = replace(
+                approval,
+                **{key: value for key, value in changes.items() if key in allowed},
+            )
+            self._approvals[approval_id] = updated
+            return copy.deepcopy(updated)
 
     def create_audit_event(self, event: AuditEvent) -> AuditEvent:
         with self._lock:

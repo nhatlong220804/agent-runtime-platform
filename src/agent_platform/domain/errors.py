@@ -92,6 +92,16 @@ class PolicyRuleNotFound(DomainError):
     http_status = 404
 
 
+class ApprovalNotFound(DomainError):
+    code = "approval_not_found"
+    http_status = 404
+
+
+class InvalidApprovalDecision(DomainError):
+    code = "invalid_approval_decision"
+    http_status = 422
+
+
 class IdempotencyKeyExists(Exception):
     """Internal: raised by a repository when (agent_name, idempotency_key) already exists."""
 
@@ -106,6 +116,10 @@ class ToolDefinitionExists(Exception):
 
 class ToolCallExists(Exception):
     """Internal: raised by a repository on duplicate (run_id, attempt_token, step)."""
+
+
+class ApprovalExists(Exception):
+    """Internal: raised by a repository when an approval for a tool call already exists."""
 
 
 class TriggerKeyExists(Exception):

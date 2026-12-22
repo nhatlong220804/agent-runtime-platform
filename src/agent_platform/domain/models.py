@@ -35,6 +35,7 @@ EV_TIMED_OUT = "run.timed_out"
 EV_CANCEL_REQUESTED = "run.cancel_requested"
 EV_CANCELLED = "run.cancelled"
 EV_RECOVERED = "run.recovered"
+EV_APPROVAL_REQUESTED = "approval.requested"
 TAXONOMY_EVENTS = frozenset(
     {
         EV_CREATED,
@@ -48,6 +49,7 @@ TAXONOMY_EVENTS = frozenset(
         EV_CANCEL_REQUESTED,
         EV_CANCELLED,
         EV_RECOVERED,
+        EV_APPROVAL_REQUESTED,
     }
 )
 

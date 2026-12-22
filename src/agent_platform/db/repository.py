@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..domain.errors import (
+    ApprovalExists,
     IdempotencyKeyExists,
     McpServerNameExists,
     PolicyRuleNotFound,
@@ -22,8 +23,10 @@ from ..domain.errors import (
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
 from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
+from ..policy.approvals import Approval
 from ..policy.contracts import PolicyRule
 from .models import (
+    ApprovalRow,
     AuditEventRow,
     McpServerRow,
     PolicyRuleRow,
@@ -175,6 +178,25 @@ def row_to_tool_call(row: ToolCallRow) -> ToolCall:
         result_summary=row.result_summary,
         error_code=row.error_code,
         audit_id=row.audit_id,
+        approval_id=row.approval_id,
+    )
+
+
+def row_to_approval(row: ApprovalRow) -> Approval:
+    return Approval(
+        id=row.id,
+        tool_call_id=row.tool_call_id,
+        run_id=row.run_id,
+        attempt_token=str(row.attempt_token),
+        reason=row.reason,
+        decision=row.decision,
+        decided_by=row.decided_by,
+        decision_reason=row.decision_reason,
+        decided_at=row.decided_at,
+        expires_at=row.expires_at,
+        status=row.status,
+        used_at=row.used_at,
+        used_by_tool_call_id=row.used_by_tool_call_id,
     )
 
 
@@ -640,6 +662,7 @@ class SqlRepository:
                 result_summary=call.result_summary,
                 error_code=call.error_code,
                 audit_id=call.audit_id,
+                approval_id=call.approval_id,
             )
             session.add(row)
             try:
@@ -686,6 +709,7 @@ class SqlRepository:
             "result_summary",
             "error_code",
             "audit_id",
+            "approval_id",
         }
         with self._sf() as session:
             row = session.get(ToolCallRow, tool_call_id)
@@ -713,6 +737,109 @@ class SqlRepository:
                 .all()
             )
             return [row_to_tool_call(row) for row in rows]
+
+    # -- approval rows ----------------------------------------------------
+
+    def create_approval(self, approval: Approval) -> Approval:
+        with self._sf() as session:
+            row = ApprovalRow(
+                id=approval.id,
+                tool_call_id=approval.tool_call_id,
+                run_id=approval.run_id,
+                attempt_token=approval.attempt_token,
+                reason=approval.reason,
+                decision=approval.decision,
+                decided_by=approval.decided_by,
+                decision_reason=approval.decision_reason,
+                decided_at=approval.decided_at,
+                expires_at=approval.expires_at,
+                status=approval.status,
+                used_at=approval.used_at,
+                used_by_tool_call_id=approval.used_by_tool_call_id,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                existing = session.execute(
+                    select(ApprovalRow.id).where(
+                        ApprovalRow.tool_call_id == approval.tool_call_id
+                    )
+                ).scalar_one_or_none()
+                if existing is not None:
+                    raise ApprovalExists(
+                        f"approval for tool call {approval.tool_call_id} already exists"
+                    ) from exc
+                raise
+            session.refresh(row)
+            return row_to_approval(row)
+
+    def get_approval(self, approval_id: str) -> Approval | None:
+        try:
+            uuid.UUID(str(approval_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(ApprovalRow, approval_id)
+            return row_to_approval(row) if row is not None else None
+
+    def get_approval_by_tool_call(self, tool_call_id: str) -> Approval | None:
+        try:
+            uuid.UUID(str(tool_call_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.execute(
+                select(ApprovalRow).where(ApprovalRow.tool_call_id == tool_call_id)
+            ).scalar_one_or_none()
+            return row_to_approval(row) if row is not None else None
+
+    def list_approvals(
+        self, *, status: str | None = None, run_id: str | None = None
+    ) -> list[Approval]:
+        conditions = []
+        if status is not None:
+            conditions.append(ApprovalRow.status == status)
+        if run_id is not None:
+            conditions.append(ApprovalRow.run_id == run_id)
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(ApprovalRow)
+                    .where(*conditions)
+                    .order_by(ApprovalRow.expires_at.asc(), ApprovalRow.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_approval(row) for row in rows]
+
+    def update_approval(self, approval_id: str, **changes: Any) -> Approval | None:
+        try:
+            uuid.UUID(str(approval_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        allowed = {
+            "status",
+            "decision",
+            "decided_by",
+            "decision_reason",
+            "decided_at",
+            "expires_at",
+            "used_at",
+            "used_by_tool_call_id",
+        }
+        with self._sf() as session:
+            row = session.get(ApprovalRow, approval_id)
+            if row is None:
+                return None
+            for key, value in changes.items():
+                if key in allowed:
+                    setattr(row, key, value)
+            session.commit()
+            session.refresh(row)
+            return row_to_approval(row)
 
     def create_audit_event(self, event: AuditEvent) -> AuditEvent:
         with self._sf() as session:

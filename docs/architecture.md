@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T05 registry, adapters, basic call path implemented]
+    GW[MCP tool gateway · policy · approvals · budgets<br/>M4-T01..T08 registry, adapters, gateway, policy, approval suspension implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -67,12 +67,13 @@ queued --claim--> running --exit 0-------------> succeeded
   | cancel queued --> cancelled
   | cancel running -> running(cancel_requested) -> cancelled
 running --stale recovery primitive--> queued | failed   (M3: attempt-token fencing + lease expiry reaper)
-M4 (T08/T10): running -> blocked (approval) -> queued/cancelled
+M4 (T08): running -> blocked (approval, lease released) -> queued (resume, T10) / cancelled
 ```
 
-`blocked` is defined as a public status; its transitions are planned for M4-T08/T10 and are
-currently rejected. Terminal runs are immutable. Illegal transitions raise `InvalidTransition`;
-they never return success.
+`blocked` is a public status: M4-T08 adds `running -> blocked` (approval gate, lease released,
+`attempt_token` kept) and reserves `blocked -> queued|cancelled` for resume/cancel (wired in
+M4-T09/T10). Terminal runs are immutable. Illegal transitions raise `InvalidTransition`; they
+never return success.
 
 ## Data and invariants
 
@@ -135,7 +136,7 @@ they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T07)
+## MCP tool governance (M4, in progress - M4-T01..T08)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -157,13 +158,23 @@ they never return success.
   condition subset (`risk_class`, `arg_keys`, `arg_equals`, `arg_max_length`; ANDed literal
   JSON), versioned admin `POST /policies` and `PATCH /policies/{id}` (new version row + old row
   disabled in one transaction; identical patch no-op), and fail-closed `policy_unavailable`
-  denials when rule lookup or evaluation fails. `require_approval` currently denies
-  `approval_required` without provider invocation until approval rows/resume land (M4-T08/T10).
+  denials when rule lookup or evaluation fails.
+- `approvals` + `policy/approvals.py` (Pydantic-free dataclass) + migration `0007_m4_approvals`:
+  one pending approval per `require_approval` tool call bound to `(run_id, attempt_token,
+  tool_call_id)` with `expires_at` (default 24 h), status `pending/approved/denied/expired/stale`
+  and one-time `used_at`/`used_by_tool_call_id` guard columns; `tool_calls.approval_id` links the
+  call. Gateway returns 202 `awaiting_approval`, inserts the tool call, creates the approval,
+  moves the run `running -> blocked` through `RunService.suspend_for_approval` (guarded on
+  running/row_version/attempt_token), clears `lease_owner`/`lease_expires_at`, keeps
+  `attempt_token`, emits `approval.requested`, and never invokes the provider. A lost suspension
+  guard race marks the approval `stale` and denies the call `run_not_running` (409); blocked
+  runs reject duplicate/new calls (409) and the reaper ignores them (worker slot released).
 - `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
   and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
   a compact summary (never raw data) is persisted; injection text remains untrusted data.
-- Planned in M4-T08..T17: attempt-bound approvals + resume, model/token/cost budgets, RAG tool
-  workloads, adversarial matrix and reports.
+- Planned in M4-T09..T17: decide API (approve/deny, expiry, stale, one-time `used_at`),
+  attempt-bound resume, model/token/cost budgets, RAG tool workloads, adversarial matrix and
+  reports.
 
 ## Trust zones and boundaries
 

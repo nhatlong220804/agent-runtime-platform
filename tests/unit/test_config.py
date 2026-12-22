@@ -22,6 +22,14 @@ def test_settings_scheduler_defaults_and_env_parsing(monkeypatch):
     assert Settings.from_env().scheduler_enabled is False
 
 
+def test_settings_approval_ttl_defaults_and_env_parsing(monkeypatch):
+    monkeypatch.delenv("APPROVAL_TTL_SECONDS", raising=False)
+    assert Settings.from_env().approval_ttl_seconds == 86_400
+
+    monkeypatch.setenv("APPROVAL_TTL_SECONDS", "120")
+    assert Settings.from_env().approval_ttl_seconds == 120
+
+
 def test_settings_webhook_secrets_env_parsing(monkeypatch):
     monkeypatch.delenv("WEBHOOK_SECRETS", raising=False)
     assert Settings.from_env().webhook_secrets == {}

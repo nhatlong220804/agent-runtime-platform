@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -549,29 +549,183 @@ def test_tool_call_higher_priority_allow_overrides_lower_priority_deny(gateway_e
     assert audit.meta["rule_version"] == 2
 
 
-def test_tool_call_require_approval_never_invokes_provider(gateway_env):
+def test_tool_call_require_approval_creates_pending_approval_and_blocks_run(
+    gateway_env,
+):
     env = gateway_env
     allow_rule = env.add_policy(effect="allow", priority=100, rule_version=1)
     ask_rule = env.add_policy(
         effect="require_approval", priority=200, rule_version=2
     )
     run = env.new_running_run()
+    env.clock.advance(5)
+    requested_at = env.clock.now()
 
     response = env.client.post("/tool-calls", json=_request(run, step=1))
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["outcome"] == "awaiting_approval"
+    assert body["reason_code"] == "approval_required"
+    uuid.UUID(body["tool_call_id"])
+    uuid.UUID(body["approval_id"])
+    uuid.UUID(body["audit_id"])
+    assert body["expires_at"] == (
+        requested_at + timedelta(seconds=env.settings.approval_ttl_seconds)
+    ).isoformat().replace("+00:00", "Z")
+    assert env.adapter.calls == []
+
+    call = env.repo.get_tool_call(body["tool_call_id"])
+    assert call.status == "awaiting_approval"
+    assert call.reason_code == "approval_required"
+    assert call.policy_rule_id == ask_rule.id and call.policy_rule_id != allow_rule.id
+    assert call.approval_id == body["approval_id"]
+    assert call.started_at is None and call.finished_at is None
+    assert call.result_summary is None and call.error_code is None
+    assert call.audit_id == body["audit_id"]
+
+    approval = env.repo.get_approval(body["approval_id"])
+    assert approval is not None
+    assert approval.tool_call_id == call.id
+    assert approval.run_id == run.id
+    assert approval.attempt_token == run.attempt_token
+    assert approval.status == "pending"
+    assert approval.decision is None and approval.decided_by is None
+    assert approval.decision_reason is None and approval.decided_at is None
+    assert approval.used_at is None and approval.used_by_tool_call_id is None
+    assert approval.reason == "policy requires approval for search_policy@1.0.0"
+    assert approval.expires_at == requested_at + timedelta(seconds=86_400)
+    assert env.repo.get_approval_by_tool_call(call.id) == approval
+    assert env.repo.list_approvals(status="pending", run_id=run.id) == [approval]
+
+    run_after = env.repo.get_run(run.id)
+    assert run_after.status.value == "blocked"
+    assert run_after.attempt_token == run.attempt_token
+    assert run_after.attempt == 1
+    assert run_after.lease_owner is None and run_after.lease_expires_at is None
+    assert run_after.finished_at is None
+
+    events, total = env.repo.list_events(run.id, limit=100)
+    assert total == 4 and len(events) == 4
+    assert [event.type for event in events] == [
+        "run.created",
+        "run.queued",
+        "run.started",
+        "approval.requested",
+    ]
+    event = events[-1]
+    assert event.from_status is not None and event.from_status.value == "running"
+    assert event.to_status is not None and event.to_status.value == "blocked"
+    assert event.attempt == 1
+    assert event.code == "approval_required"
+    assert event.details == {
+        "approval_id": approval.id,
+        "tool_call_id": call.id,
+        "tool_name": "search_policy",
+        "tool_version": "1.0.0",
+        "step": 1,
+        "expires_at": approval.expires_at.isoformat(),
+    }
+
+    audit = env.repo.list_audit_events(run_id=run.id)
+    assert len(audit) == 1
+    assert audit[0].actor == "tool_gateway" and audit[0].action == "tool.call"
+    assert audit[0].decision == "require_approval"
+    assert audit[0].reason_code == "approval_required"
+    assert audit[0].approval_id == approval.id
+    assert audit[0].tool_name == "search_policy"
+    assert audit[0].tool_version == "1.0.0"
+    assert audit[0].meta["policy_rule_id"] == ask_rule.id
+    assert audit[0].meta["rule_version"] == 2
+    assert audit[0].meta["outcome"] == "awaiting_approval"
+    assert audit[0].meta["status"] == "awaiting_approval"
+    assert audit[0].meta["step"] == 1
+
+    run_response = env.client.get(f"/runs/{run.id}")
+    assert run_response.status_code == 200
+    assert run_response.json()["status"] == "blocked"
+
+    # The worker slot is released: heartbeat, completion and claim all fail; the
+    # reaper ignores the blocked run even after the old lease would have expired.
+    assert env.service.heartbeat(run) is False
+    assert env.service.complete_success(run, {"ok": True}) is False
+    assert env.service.claim(run.id, worker_id="worker-b") is None
+    env.clock.advance(120)
+    assert env.repo.list_expired_leases(env.clock.now()) == []
+
+
+def test_tool_call_blocked_run_rejects_duplicate_and_new_calls(gateway_env):
+    env = gateway_env
+    env.add_policy(effect="require_approval", priority=100)
+    run = env.new_running_run()
+
+    first = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert first.status_code == 202, first.text
+    first_body = first.json()
+
+    env.clock.advance(1)
+    duplicate = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert duplicate.status_code == 409
+    assert duplicate.json()["outcome"] == "denied"
+    assert duplicate.json()["reason_code"] == "run_not_running"
+
+    env.clock.advance(1)
+    next_step = env.client.post("/tool-calls", json=_request(run, step=2))
+    assert next_step.status_code == 409
+    assert next_step.json()["outcome"] == "denied"
+    assert next_step.json()["reason_code"] == "run_not_running"
+
+    assert env.adapter.calls == []
+    assert len(env.repo.list_approvals(run_id=run.id)) == 1
+    assert env.repo.list_approvals(run_id=run.id)[0].tool_call_id == first_body[
+        "tool_call_id"
+    ]
+    calls = env.repo.list_tool_calls(run_id=run.id)
+    assert [call.id for call in calls] == [first_body["tool_call_id"]]
+    audits = env.repo.list_audit_events(run_id=run.id)
+    assert [audit.decision for audit in audits] == [
+        "require_approval",
+        "deny",
+        "deny",
+    ]
+    assert [audit.reason_code for audit in audits[1:]] == [
+        "run_not_running",
+        "run_not_running",
+    ]
+
+
+def test_tool_call_require_approval_suspend_race_fails_closed(
+    gateway_env, monkeypatch
+):
+    env = gateway_env
+    env.add_policy(effect="require_approval", priority=100)
+    run = env.new_running_run()
+
+    monkeypatch.setattr(env.repo, "guarded_update", lambda *args, **kwargs: None)
+    response = env.client.post("/tool-calls", json=_request(run, step=1))
+    assert response.status_code == 409
     body = response.json()
     assert body["outcome"] == "denied"
-    assert body["reason_code"] == "approval_required"
+    assert body["reason_code"] == "run_not_running"
+    assert body["tool_call_id"] is not None
+    assert body["approval_id"] is not None
     assert env.adapter.calls == []
+
     call = env.repo.get_tool_call(body["tool_call_id"])
-    assert call.status == "denied_by_policy"
-    assert call.reason_code == "approval_required"
-    assert call.policy_rule_id == ask_rule.id
-    assert call.policy_rule_id != allow_rule.id
-    audit = env.repo.list_audit_events(run_id=run.id)[0]
-    assert audit.decision == "deny" and audit.reason_code == "approval_required"
-    assert audit.meta["policy_rule_id"] == ask_rule.id
-    assert audit.meta["rule_version"] == 2
+    assert call.status == "denied"
+    assert call.reason_code == "run_not_running"
+    assert call.approval_id == body["approval_id"]
+    approval = env.repo.get_approval(body["approval_id"])
+    assert approval.status == "stale"
+    assert approval.decision is None and approval.used_at is None
+
+    events, total = env.repo.list_events(run.id, limit=100)
+    assert total == 3
+    assert "approval.requested" not in [event.type for event in events]
+    audit = env.repo.list_audit_events(run_id=run.id)
+    assert len(audit) == 1
+    assert audit[0].decision == "deny"
+    assert audit[0].reason_code == "run_not_running"
+    assert audit[0].approval_id == approval.id
 
 
 def test_tool_call_argument_conditions_gate_policy_allow(gateway_env):

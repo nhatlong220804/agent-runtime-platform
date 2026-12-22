@@ -85,6 +85,7 @@ class Settings:
     sse_heartbeat_seconds: float = 15.0
     heartbeat_seconds: float = 5.0
     lease_ttl_seconds: float = 30.0
+    approval_ttl_seconds: int = 86_400
     reaper_enabled: bool = False
     reaper_tick_seconds: float = 1.0
     reaper_grace_seconds: float = 10.0
@@ -117,6 +118,7 @@ class Settings:
             sse_heartbeat_seconds=_float("SSE_HEARTBEAT_SECONDS", 15.0),
             heartbeat_seconds=_float("HEARTBEAT_SECONDS", 5.0),
             lease_ttl_seconds=_float("LEASE_TTL_SECONDS", 30.0),
+            approval_ttl_seconds=_int("APPROVAL_TTL_SECONDS", 86_400),
             reaper_enabled=_bool("REAPER_ENABLED", False),
             reaper_tick_seconds=_float("REAPER_TICK_SECONDS", 1.0),
             reaper_grace_seconds=_float("REAPER_GRACE_SECONDS", 10.0),

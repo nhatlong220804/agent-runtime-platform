@@ -6,14 +6,16 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import InvalidRequest, ToolCallExists
-from ..policy.engine import fail_closed_decision
-from ..policy.enums import PolicyEffect, ReasonCode, ToolCallStatus
+from ..policy.approvals import Approval
+from ..policy.engine import PolicyDecision, fail_closed_decision
+from ..policy.enums import ApprovalStatus, PolicyEffect, ReasonCode, ToolCallStatus
 from ..policy.service import PolicyService
+from ..service.runs import RunService
 from .adapters.base import AdapterCallResult
 from .contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
 from .envelope import ResultEnvelopeError, build_result_envelope
@@ -77,17 +79,27 @@ class ToolGateway:
         *,
         args_max_bytes: int = DEFAULT_ARGS_MAX_BYTES,
         policy_service: Any = None,
+        approval_ttl_seconds: int = 86_400,
+        run_service: Any = None,
     ) -> None:
         if args_max_bytes <= 0:
             raise ValueError("args_max_bytes must be positive")
+        if approval_ttl_seconds <= 0:
+            raise ValueError("approval_ttl_seconds must be positive")
         self.repo = repository
         self.adapter = adapter
         self.clock = clock or SystemClock()
         self.args_max_bytes = args_max_bytes
+        self.approval_ttl_seconds = approval_ttl_seconds
         self.policy = (
             policy_service
             if policy_service is not None
             else PolicyService(repository, clock=self.clock)
+        )
+        self.run_service = (
+            run_service
+            if run_service is not None
+            else RunService(repository, self.clock)
         )
 
     def _record_audit(
@@ -103,6 +115,7 @@ class ToolGateway:
         reason_code: str | None,
         latency_ms: int | None,
         meta: dict[str, Any],
+        approval_id: str | None = None,
     ) -> AuditEvent:
         event = AuditEvent(
             id=audit_id,
@@ -115,7 +128,7 @@ class ToolGateway:
             tool_version=tool_version,
             decision=decision,
             reason_code=reason_code,
-            approval_id=None,
+            approval_id=approval_id,
             latency_ms=latency_ms,
             meta=meta,
         )
@@ -231,6 +244,165 @@ class ToolGateway:
         if server is None:
             return tool, None, ReasonCode.SERVER_UNAVAILABLE
         return tool, server, None
+
+    def _request_approval(
+        self,
+        *,
+        run: Any,
+        attempt_token: str,
+        tool: ToolDefinition,
+        step: int,
+        args_hash: str,
+        args_summary: dict[str, Any],
+        decision: PolicyDecision,
+    ) -> GatewayResult:
+        now = self.clock.now()
+        tool_call_id = str(uuid.uuid4())
+        audit_id = str(uuid.uuid4())
+        approval_id = str(uuid.uuid4())
+        expires_at = now + timedelta(seconds=self.approval_ttl_seconds)
+        initial = ToolCall(
+            id=tool_call_id,
+            run_id=run.id,
+            attempt_token=attempt_token,
+            step=step,
+            tool_name=tool.name,
+            tool_version=tool.version,
+            args_hash=args_hash,
+            args_summary=args_summary,
+            status=ToolCallStatus.AWAITING_APPROVAL.value,
+            policy_rule_id=decision.rule_id,
+            reason_code=ReasonCode.APPROVAL_REQUIRED.value,
+            started_at=None,
+            finished_at=None,
+            latency_ms=None,
+            output_bytes=None,
+            result_summary=None,
+            error_code=None,
+            audit_id=audit_id,
+        )
+        try:
+            self.repo.create_tool_call(initial)
+        except ToolCallExists:
+            existing = self.repo.get_tool_call_by_step(run.id, attempt_token, step)
+            audit = self._record_audit(
+                audit_id=str(uuid.uuid4()),
+                ts=self.clock.now(),
+                run_id=run.id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                decision="deny",
+                reason_code=ReasonCode.REPLAY_REJECTED.value,
+                latency_ms=None,
+                meta={"step": step, "outcome": "denied", "status": "replay"},
+            )
+            return GatewayResult(
+                200,
+                {
+                    "outcome": "denied",
+                    "reason_code": ReasonCode.REPLAY_REJECTED.value,
+                    "tool_call_id": existing.id if existing is not None else None,
+                    "audit_id": audit.id,
+                },
+            )
+
+        approval = Approval(
+            id=approval_id,
+            tool_call_id=tool_call_id,
+            run_id=run.id,
+            attempt_token=attempt_token,
+            reason=f"policy requires approval for {tool.name}@{tool.version}",
+            decision=None,
+            decided_by=None,
+            decision_reason=None,
+            decided_at=None,
+            expires_at=expires_at,
+            status=ApprovalStatus.PENDING.value,
+            used_at=None,
+            used_by_tool_call_id=None,
+        )
+        self.repo.create_approval(approval)
+        self.repo.update_tool_call(tool_call_id, approval_id=approval.id)
+
+        suspended = self.run_service.suspend_for_approval(
+            run,
+            approval_id=approval.id,
+            tool_call_id=tool_call_id,
+            tool_name=tool.name,
+            tool_version=tool.version,
+            step=step,
+            expires_at=expires_at,
+        )
+        if suspended is None:
+            # A concurrent transition moved the run between ownership check and suspend.
+            # Fail closed: the approval can never authorise anything and the call is denied.
+            self.repo.update_approval(approval.id, status=ApprovalStatus.STALE.value)
+            self.repo.update_tool_call(
+                tool_call_id,
+                status=ToolCallStatus.DENIED.value,
+                reason_code=ReasonCode.RUN_NOT_RUNNING.value,
+            )
+            audit = self._record_audit(
+                audit_id=audit_id,
+                ts=self.clock.now(),
+                run_id=run.id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                decision="deny",
+                reason_code=ReasonCode.RUN_NOT_RUNNING.value,
+                latency_ms=None,
+                approval_id=approval.id,
+                meta={
+                    "step": step,
+                    "outcome": "denied",
+                    "status": ToolCallStatus.DENIED.value,
+                    "policy_rule_id": decision.rule_id,
+                    "rule_version": decision.rule_version,
+                },
+            )
+            return GatewayResult(
+                409,
+                {
+                    "outcome": "denied",
+                    "reason_code": ReasonCode.RUN_NOT_RUNNING.value,
+                    "tool_call_id": tool_call_id,
+                    "approval_id": approval.id,
+                    "audit_id": audit.id,
+                },
+            )
+
+        self._record_audit(
+            audit_id=audit_id,
+            ts=now,
+            run_id=run.id,
+            attempt_token=attempt_token,
+            tool_name=tool.name,
+            tool_version=tool.version,
+            decision="require_approval",
+            reason_code=ReasonCode.APPROVAL_REQUIRED.value,
+            latency_ms=None,
+            approval_id=approval.id,
+            meta={
+                "step": step,
+                "outcome": "awaiting_approval",
+                "status": ToolCallStatus.AWAITING_APPROVAL.value,
+                "policy_rule_id": decision.rule_id,
+                "rule_version": decision.rule_version,
+            },
+        )
+        return GatewayResult(
+            202,
+            {
+                "outcome": "awaiting_approval",
+                "tool_call_id": tool_call_id,
+                "approval_id": approval.id,
+                "reason_code": ReasonCode.APPROVAL_REQUIRED.value,
+                "expires_at": _iso(expires_at),
+                "audit_id": audit_id,
+            },
+        )
 
     def handle_tool_call(
         self,
@@ -371,21 +543,14 @@ class ToolGateway:
         except Exception:
             decision = fail_closed_decision()
         if decision.effect is PolicyEffect.REQUIRE_APPROVAL:
-            # Approval rows, run suspension and the 202 response are wired in M4-T08;
-            # until then require_approval fails closed and never invokes the provider.
-            return self._deny(
+            return self._request_approval(
                 run=run,
-                run_id=run_id,
                 attempt_token=attempt_token,
-                tool_name=tool.name,
-                tool_version=tool.version,
+                tool=tool,
                 step=step,
-                reason=ReasonCode.APPROVAL_REQUIRED,
                 args_hash=args_hash,
                 args_summary=args_summary,
-                status=ToolCallStatus.DENIED_BY_POLICY.value,
-                policy_rule_id=decision.rule_id,
-                rule_version=decision.rule_version,
+                decision=decision,
             )
         if decision.effect is not PolicyEffect.ALLOW:
             return self._deny(

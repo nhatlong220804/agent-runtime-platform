@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,8 @@ from sqlalchemy.orm import sessionmaker
 from agent_platform.config import Settings
 from agent_platform.db.repository import SqlRepository
 from agent_platform.domain.clock import FakeClock
-from agent_platform.domain.errors import PolicyRuleNotFound
+from agent_platform.domain.errors import ApprovalExists, PolicyRuleNotFound
+from agent_platform.domain.status import RunStatus
 from agent_platform.mcp.adapters.fake import FakeToolAdapter
 from agent_platform.mcp.gateway import ToolGateway
 from agent_platform.mcp.registry import McpRegistry
@@ -49,8 +51,8 @@ def _truncate(engine) -> None:
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE audit_events, tool_calls, policy_rules, tool_definitions, "
-                "mcp_servers RESTART IDENTITY CASCADE"
+                "TRUNCATE TABLE approvals, audit_events, tool_calls, policy_rules, "
+                "tool_definitions, mcp_servers RESTART IDENTITY CASCADE"
             )
         )
 
@@ -349,6 +351,206 @@ def test_policy_service_versioning_conditions_and_fail_closed_persist_on_postgre
         assert failed.effect is PolicyEffect.DENY
         assert failed.reason_code.value == "policy_unavailable"
         assert failed.rule_id is None and broken.id
+    finally:
+        try:
+            _truncate(engine)
+        finally:
+            engine.dispose()
+
+
+def test_m4_approvals_migration_and_gateway_suspend_on_postgres():
+    cfg = _config()
+    command.upgrade(cfg, "head")
+    engine = create_engine(_database_url(), pool_pre_ping=True, future=True)
+    try:
+        insp = inspect(engine)
+        assert "approvals" in insp.get_table_names()
+        approval_columns = {c["name"] for c in insp.get_columns("approvals")}
+        assert {
+            "id",
+            "tool_call_id",
+            "run_id",
+            "attempt_token",
+            "reason",
+            "decision",
+            "decided_by",
+            "decision_reason",
+            "decided_at",
+            "expires_at",
+            "status",
+            "used_at",
+            "used_by_tool_call_id",
+        } <= approval_columns
+        unique = {uc["name"]: uc for uc in insp.get_unique_constraints("approvals")}
+        assert unique["uq_approvals_tool_call_id"]["column_names"] == ["tool_call_id"]
+        checks = {ck["name"]: ck for ck in insp.get_check_constraints("approvals")}
+        assert "pending" in checks["ck_approvals_status"]["sqltext"]
+        assert "stale" in checks["ck_approvals_status"]["sqltext"]
+        assert "approve" in checks["ck_approvals_decision"]["sqltext"]
+        approval_fks = {fk["name"]: fk for fk in insp.get_foreign_keys("approvals")}
+        assert approval_fks["fk_approvals_tool_call_id_tool_calls"]["referred_table"] == (
+            "tool_calls"
+        )
+        assert approval_fks["fk_approvals_run_id_runs"]["referred_table"] == "runs"
+        call_columns = {c["name"] for c in insp.get_columns("tool_calls")}
+        assert "approval_id" in call_columns
+        call_fks = {fk["name"]: fk for fk in insp.get_foreign_keys("tool_calls")}
+        assert call_fks["fk_tool_calls_approval_id_approvals"]["referred_table"] == (
+            "approvals"
+        )
+
+        command.downgrade(cfg, "0006_m4_tool_calls")
+        insp = inspect(engine)
+        assert "approvals" not in insp.get_table_names()
+        call_columns = {c["name"] for c in insp.get_columns("tool_calls")}
+        assert "approval_id" not in call_columns
+        command.upgrade(cfg, "head")
+        assert "approvals" in inspect(engine).get_table_names()
+
+        _truncate(engine)
+        repo = SqlRepository(sessionmaker(bind=engine, expire_on_commit=False, future=True))
+        clock = FakeClock()
+        settings = Settings.from_env()
+        runs = RunService(repo, clock, settings)
+        adapter = FakeToolAdapter()
+        adapter.add_tool(
+            "search_policy",
+            lambda arguments: {"query": arguments["query"]},
+            input_schema=QUERY_SCHEMA,
+            output_schema={"type": "object"},
+            risk_class="read_only",
+        )
+        registry = McpRegistry(repo, adapter=adapter, clock=clock)
+        server = registry.register_server(
+            name="policy-tools",
+            transport="stdio",
+            endpoint="python -m policy_tools",
+            version="1.0.0",
+        )
+        registry.discover_server(server.id)
+        rule = repo.create_policy_rule(
+            PolicyRule(
+                id=str(uuid.uuid4()),
+                rule_version=1,
+                tool_name="search_policy",
+                tool_version="1.0.0",
+                effect="require_approval",
+                conditions={},
+                priority=100,
+                enabled=True,
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                created_by="admin",
+            )
+        )
+        run = runs.create_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "pg approval"},
+            idempotency_key=f"pg-approval-{uuid.uuid4().hex[:10]}",
+            timeout_seconds=60,
+            max_attempts=3,
+        ).run
+        claimed = runs.claim(run.id, worker_id="worker-pg")
+        assert claimed is not None and claimed.attempt_token is not None
+        clock.advance(5)
+        requested_at = clock.now()
+        gateway = ToolGateway(repo, adapter=adapter, clock=clock)
+
+        result = gateway.handle_tool_call(
+            run_id=run.id,
+            attempt_token=str(claimed.attempt_token),
+            tool_name="search_policy",
+            tool_version="1.0.0",
+            arguments={"query": "late fee"},
+            step=1,
+        )
+        assert result.status_code == 202, result.body
+        body = result.body
+        assert body["outcome"] == "awaiting_approval"
+        assert body["reason_code"] == "approval_required"
+        assert adapter.calls == []
+
+        call = repo.get_tool_call(body["tool_call_id"])
+        assert call is not None
+        assert call.status == "awaiting_approval"
+        assert call.reason_code == "approval_required"
+        assert call.policy_rule_id == rule.id
+        assert call.approval_id == body["approval_id"]
+        assert call.started_at is None and call.result_summary is None
+
+        approval = repo.get_approval(body["approval_id"])
+        assert approval is not None
+        assert approval.tool_call_id == call.id
+        assert approval.run_id == run.id
+        assert approval.attempt_token == str(claimed.attempt_token)
+        assert approval.status == "pending"
+        assert approval.decision is None and approval.decided_at is None
+        assert approval.used_at is None and approval.used_by_tool_call_id is None
+        assert approval.reason == "policy requires approval for search_policy@1.0.0"
+        assert approval.expires_at == requested_at + timedelta(seconds=86_400)
+        assert repo.get_approval_by_tool_call(call.id) == approval
+        assert repo.list_approvals(status="pending", run_id=run.id) == [approval]
+
+        duplicate = replace(approval, id=str(uuid.uuid4()))
+        with pytest.raises(ApprovalExists):
+            repo.create_approval(duplicate)
+
+        run_after = repo.get_run(run.id)
+        assert run_after is not None
+        assert run_after.status is RunStatus.BLOCKED
+        assert run_after.attempt_token == claimed.attempt_token
+        assert run_after.lease_owner is None and run_after.lease_expires_at is None
+        assert run_after.row_version == claimed.row_version + 1
+
+        events, total = repo.list_events(run.id, limit=100)
+        assert total == 4 and len(events) == 4
+        assert [event.type for event in events] == [
+            "run.created",
+            "run.queued",
+            "run.started",
+            "approval.requested",
+        ]
+        event = events[-1]
+        assert event.from_status is RunStatus.RUNNING
+        assert event.to_status is RunStatus.BLOCKED
+        assert event.code == "approval_required"
+        assert event.details == {
+            "approval_id": approval.id,
+            "tool_call_id": call.id,
+            "tool_name": "search_policy",
+            "tool_version": "1.0.0",
+            "step": 1,
+            "expires_at": approval.expires_at.isoformat(),
+        }
+
+        audits = repo.list_audit_events(run_id=run.id)
+        assert len(audits) == 1
+        assert audits[0].decision == "require_approval"
+        assert audits[0].reason_code == "approval_required"
+        assert audits[0].approval_id == approval.id
+        assert audits[0].meta["policy_rule_id"] == rule.id
+        assert audits[0].meta["rule_version"] == 1
+        assert audits[0].meta["outcome"] == "awaiting_approval"
+        assert audits[0].meta["status"] == "awaiting_approval"
+
+        duplicate_call = gateway.handle_tool_call(
+            run_id=run.id,
+            attempt_token=str(claimed.attempt_token),
+            tool_name="search_policy",
+            tool_version="1.0.0",
+            arguments={"query": "late fee"},
+            step=1,
+        )
+        assert duplicate_call.status_code == 409
+        assert duplicate_call.body["outcome"] == "denied"
+        assert duplicate_call.body["reason_code"] == "run_not_running"
+        assert adapter.calls == []
+        assert len(repo.list_approvals(run_id=run.id)) == 1
+        assert len(repo.list_tool_calls(run_id=run.id)) == 1
+
+        stale = repo.update_approval(approval.id, status="stale")
+        assert stale is not None and stale.status == "stale"
+        assert repo.list_approvals(status="pending", run_id=run.id) == []
     finally:
         try:
             _truncate(engine)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 
@@ -315,3 +316,40 @@ def test_unknown_runner_config_is_rejected(env):
     settings = replace(env.settings, runner="unknown-runner")
     with pytest.raises(ValueError, match="unsupported RUNNER"):
         Worker(env.repo, env.clock, settings)
+
+
+def test_worker_suspended_for_approval_cannot_emit_terminal(env, caplog):
+    run = create(env)
+    approval_id = str(uuid.uuid4())
+    tool_call_id = str(uuid.uuid4())
+    expires_at = env.clock.now() + timedelta(seconds=60)
+
+    class SuspendingRunner:
+        def run(self, ctx):
+            suspended = env.service.suspend_for_approval(
+                ctx.run,
+                approval_id=approval_id,
+                tool_call_id=tool_call_id,
+                tool_name="search_policy",
+                tool_version="1.0.0",
+                step=1,
+                expires_at=expires_at,
+            )
+            assert suspended is not None
+            assert suspended.status == RunStatus.BLOCKED
+            return {"should_not_persist": True}
+
+    outcome = worker_for(env, runner=SuspendingRunner()).process_run(run.id)
+    assert outcome.outcome == "stale"
+    final = env.repo.get_run(run.id)
+    assert final.status == RunStatus.BLOCKED
+    assert final.attempt_token is not None
+    assert final.lease_owner is None and final.lease_expires_at is None
+    assert final.output is None
+    assert event_types(env, run.id) == [
+        "run.created",
+        "run.queued",
+        "run.started",
+        "approval.requested",
+    ]
+    assert "stale_worker_rejected" in caplog.text

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T07 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; 7/17 tasks) |
+| Status | in progress (M4-T01..T08 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; 8/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -143,7 +143,8 @@ POST   /tool-calls                         body: ToolCallRequest
   Response 200: {outcome: "denied", reason_code: "tool_not_allowed"|"tool_unknown"|"version_unknown"|
                  "schema_invalid"|"args_too_large"|"attempt_not_owner"|"budget_exceeded"|
                  "rate_limited", tool_call_id, audit_id}
-  Response 202: {outcome: "awaiting_approval", tool_call_id, approval_id, reason_code:"approval_required"}
+  Response 202: {outcome: "awaiting_approval", tool_call_id, approval_id,
+                 reason_code:"approval_required", expires_at, audit_id}
   Response 409: {reason_code: "approval_expired"|"approval_replayed"|"run_not_running"}
 
 GET    /approvals?status=pending          list with run, tool, arguments summary, reason, expiry
@@ -193,12 +194,13 @@ tool_calls(id uuid pk, run_id fk, attempt_token uuid, tool_name, tool_version, a
            running, succeeded, failed, timeout, denied_by_policy, budget_exceeded),
            policy_rule_id fk null, reason_code text null, started_at, finished_at,
            latency_ms int, output_bytes int, result_summary jsonb, error_code text,
-           audit_id uuid)
+           audit_id uuid, approval_id fk null)
 
 approvals(id uuid pk, tool_call_id fk unique, run_id fk, attempt_token uuid, reason text,
           decision text null check in (approve, deny), decided_by text null, decision_reason text,
           decided_at timestamptz null, expires_at timestamptz not null,
-          status text check in (pending, approved, denied, expired, stale))
+          status text check in (pending, approved, denied, expired, stale),
+          used_at timestamptz null, used_by_tool_call_id fk null)
 
 run_budgets(run_id uuid pk fk, tokens_in_limit int, tokens_out_limit int, cost_limit_usd numeric,
             tokens_in_used int default 0, tokens_out_used int default 0,
@@ -230,7 +232,7 @@ is denied. Every decision stores the matched `rule_version` in audit.
 | 2 | Arguments validate against captured input JSON schema; size <= `args_max_bytes` | `schema_invalid`, `args_too_large` | deny, no provider call | yes |
 | 3 | Run is `running`, `attempt_token` matches, `(run_id, attempt_token, tool_call_id)` not replayed | `attempt_not_owner`, `replay_rejected` | deny or 409, no provider call | yes |
 | 4 | First matching policy rule: higher priority first; at equal priority deny > require_approval > allow, then higher `rule_version`, then rule id | `tool_not_allowed` | deny | yes |
-| 5 | `require_approval` → create approval row, suspend run (`blocked`), emit `approval.requested` (M4-T08); until then fail-closed denied with no provider call | `approval_required` | pause | yes |
+| 5 | `require_approval` → insert `awaiting_approval` tool call with `approval_id`, create pending approval (default expiry 24 h), suspend run `blocked` with lease released (`attempt_token` kept), emit `approval.requested`; no provider call. Decide API is M4-T09 | `approval_required` | pause | yes |
 | 6 | Expiry, one-time and attempt binding: approval must be `approved`, unexpired, matched to this exact `attempt_token` and not already used | `approval_expired`, `approval_replayed`, `approval_stale` | deny | yes |
 | 7 | Budgets: per-tool timeout, output cap, run token/cost remaining, rate limit | `budget_exceeded`, `timeout`, `rate_limited` | deny or terminate bounded | yes |
 | 8 | Invoke through the single MCP adapter; apply timeout and stream cap; no shell wrapper | `server_unavailable`, `malformed_reply`, `timeout` | typed failure, no blanket success | yes |
@@ -262,7 +264,12 @@ or an invalid stored effect make the rule unevaluable → `PolicyEvaluationError
 `approval` row carries `run_id`, `attempt_token`, `tool_call_id`, `expires_at`, `status`.
 It is one-time: a decision can only move `pending → approved|denied`. The gateway records
 `approval_id` on the tool call and a separate `used_at`/`used_by_tool_call_id` guard means an
-approval authorises exactly one invocation.
+approval authorises exactly one invocation. M4-T08 creates the pending row on
+`require_approval`, sets the tool call `awaiting_approval`, moves the run `running -> blocked`
+(clearing `lease_owner`/`lease_expires_at`, emitting `approval.requested` and preserving
+`attempt_token` for binding), and returns 202 with `approval_id`/`expires_at` without invoking
+the provider. If the guarded suspension loses a race with another run transition, the approval
+is marked `stale`, the call is denied, no event is emitted and the response is 409.
 
 Resuming: the agent driver records a `step` cursor in the run's persisted state. When a call
 needs approval, the worker writes `blocked` and exits cleanly; the worker slot is released.

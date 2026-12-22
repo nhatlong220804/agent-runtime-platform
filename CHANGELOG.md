@@ -5,6 +5,36 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T08 approval rows, blocked run suspension and `approval.requested` event (2026-12-22)
+
+- Migration `0007_m4_approvals` + ORM `ApprovalRow`: `approvals` table with unique
+  `tool_call_id`, run/attempt binding, reason, decision fields, `expires_at`, status/decision
+  checks (`pending/approved/denied/expired/stale`), one-time `used_at`/`used_by_tool_call_id`
+  columns, lookup indexes; `tool_calls.approval_id` FK (`SET NULL`). `policy/approvals.py`
+  `Approval` contract; SQL + in-memory repo `create_approval` (duplicate `ApprovalExists`),
+  `get_approval`, `get_approval_by_tool_call`, `list_approvals`, `update_approval`, and
+  `ToolCall.approval_id` persistence.
+- Run transitions `running -> blocked` and `blocked -> queued|cancelled`; `approval.requested`
+  event in the taxonomy; `RunService.suspend_for_approval` guarded on
+  `running`/`row_version`/`attempt_token`, clears `lease_owner`/`lease_expires_at`, keeps
+  `attempt_token`, emits `approval.requested` with approval/tool/step/expiry details.
+- `Settings.approval_ttl_seconds` default 86,400 (`APPROVAL_TTL_SECONDS`).
+- Gateway `require_approval` path: inserts `awaiting_approval` tool call, creates a pending
+  approval, links `approval_id`, suspends the run, audits `decision="require_approval"` with
+  `approval_id`/`policy_rule_id`/`rule_version`, returns 202
+  `{outcome:"awaiting_approval", tool_call_id, approval_id, reason_code, expires_at, audit_id}`
+  and never invokes the provider. Guarded-suspend race marks the approval `stale`, denies the
+  call `run_not_running` (409) without an event; blocked runs reject duplicate/new calls 409;
+  worker lease/slot released (heartbeat/complete/claim fail, reaper ignores blocked, in-flight
+  worker completion is stale with no terminal event).
+- Tests: `tests/unit/test_approvals.py` (3), updated domain/config/worker tests (blocked
+  transitions, approval TTL, suspended worker stale), API tool-call T08 tests, and PostgreSQL
+  `test_m4_approvals_migration_and_gateway_suspend_on_postgres`. Local: 463 non-integration
+  (458 passed, 5 Windows-only skips), 69 integration passed, ruff clean.
+- Docs: design 004 §5.2-§5.5, design 001 blocked transition, M4 milestone, TASK_BOARD
+  (M4 8/17, total 60/95), STATUS, README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/
+  event taxonomy/docs map, design_notes Vietnamese log, M4 session log.
+
 ### Added - M4-T07 deterministic policy rules, versioned admin API and fail-closed errors (2026-12-22)
 
 - `policy/conditions.py`: validated condition subset (`risk_class`, `arg_keys`, `arg_equals`,

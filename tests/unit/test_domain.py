@@ -33,10 +33,15 @@ def test_terminal_statuses_have_no_outgoing_transitions():
             assert not can_transition(terminal, dst)
 
 
-def test_blocked_is_reserved_in_m1():
-    assert ALLOWED_TRANSITIONS[RunStatus.BLOCKED] == frozenset()
-    for src in RunStatus:
-        assert not can_transition(src, RunStatus.BLOCKED)
+def test_blocked_transitions_are_approval_gated():
+    assert RunStatus.BLOCKED in ALLOWED_TRANSITIONS[RunStatus.RUNNING]
+    assert ALLOWED_TRANSITIONS[RunStatus.BLOCKED] == frozenset(
+        {RunStatus.QUEUED, RunStatus.CANCELLED}
+    )
+    assert not can_transition(RunStatus.BLOCKED, RunStatus.RUNNING)
+    assert not can_transition(RunStatus.BLOCKED, RunStatus.SUCCEEDED)
+    assert not can_transition(RunStatus.BLOCKED, RunStatus.FAILED)
+    assert not can_transition(RunStatus.BLOCKED, RunStatus.TIMED_OUT)
 
 
 def test_illegal_transition_raises_with_details():

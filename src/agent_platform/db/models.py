@@ -14,6 +14,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -217,6 +218,15 @@ class ToolCallRow(Base):
     result_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     audit_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    approval_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "approvals.id",
+            name="fk_tool_calls_approval_id_approvals",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -228,6 +238,58 @@ class ToolCallRow(Base):
             name="ck_tool_calls_status",
         ),
         Index("ix_tool_calls_run_id", "run_id"),
+    )
+
+
+class ApprovalRow(Base):
+    __tablename__ = "approvals"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    tool_call_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "tool_calls.id",
+            name="fk_approvals_tool_call_id_tool_calls",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("runs.id", name="fk_approvals_run_id_runs", ondelete="CASCADE"),
+        nullable=False,
+    )
+    attempt_token: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    decision: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_by_tool_call_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "tool_calls.id",
+            name="fk_approvals_used_by_tool_call_id_tool_calls",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tool_call_id", name="uq_approvals_tool_call_id"),
+        CheckConstraint(
+            "status IN ('pending','approved','denied','expired','stale')",
+            name="ck_approvals_status",
+        ),
+        CheckConstraint(
+            "decision IS NULL OR decision IN ('approve','deny')",
+            name="ck_approvals_decision",
+        ),
+        Index("ix_approvals_status_expires_at", "status", "expires_at"),
+        Index("ix_approvals_run_id", "run_id"),
     )
 
 

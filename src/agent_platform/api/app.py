@@ -93,6 +93,8 @@ def create_app(
         adapter=mcp_adapter,
         clock=clock,
         policy_service=policy_service,
+        approval_ttl_seconds=settings.approval_ttl_seconds,
+        run_service=service,
     )
 
     app = FastAPI(

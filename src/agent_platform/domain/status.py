@@ -1,7 +1,7 @@
 """Run status enum and the explicit transition table.
 
-`blocked` is a public status reserved for M4 (approval gate). In M1 there is no transition
-into it; any attempt to move to or from it is rejected as an illegal transition.
+`blocked` is the approval gate (M4-T08): running -> blocked, then resume blocked -> queued
+(M4-T10) or cancellation blocked -> cancelled. No other transition enters or leaves blocked.
 """
 
 from __future__ import annotations
@@ -36,9 +36,10 @@ ALLOWED_TRANSITIONS: dict[RunStatus, frozenset[RunStatus]] = {
             RunStatus.TIMED_OUT,
             RunStatus.CANCELLED,
             RunStatus.QUEUED,
+            RunStatus.BLOCKED,
         }
     ),
-    RunStatus.BLOCKED: frozenset(),
+    RunStatus.BLOCKED: frozenset({RunStatus.QUEUED, RunStatus.CANCELLED}),
     RunStatus.SUCCEEDED: frozenset(),
     RunStatus.FAILED: frozenset(),
     RunStatus.TIMED_OUT: frozenset(),

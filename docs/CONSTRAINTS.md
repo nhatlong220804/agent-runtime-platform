@@ -83,7 +83,9 @@ affected milestone.
 | Policy rule ordering | priority desc, then deny > require_approval > allow, then rule_version desc, then rule id | first matching enabled rule in tool/version scope decides; no match → deny `tool_not_allowed`; audit stores `policy_rule_id`/`rule_version` |
 | Policy conditions | `risk_class`, `arg_keys`, `arg_equals`, `arg_max_length` | all present predicates ANDed; literal JSON values; unknown/malformed condition or effect → `policy_unavailable` fail-closed deny before provider call |
 | Policy rule versions | per `(tool_name, tool_version)` scope, starting at 1 | `POST /policies` creates next version; `PATCH /policies/{id}` inserts new version row + disables old in one transaction; identical PATCH no-op; unknown 404 `policy_rule_not_found` |
-| Policy error handling | fail closed | `PolicyService` catches rule lookup/evaluation errors → deny `policy_unavailable` (no provider call, audited); `require_approval` is denied `approval_required` with no invoke until M4-T08 |
+| Policy error handling | fail closed | `PolicyService` catches rule lookup/evaluation errors → deny `policy_unavailable` (no provider call, audited) |
+| Approval TTL | `86_400` s (`APPROVAL_TTL_SECONDS`) | `require_approval` creates a pending approval with `expires_at = now + APPROVAL_TTL_SECONDS`, `awaiting_approval` tool call, run `blocked` (lease released, `attempt_token` kept), `approval.requested` event, 202 response, no provider call |
+| Approval binding | `(run_id, attempt_token, tool_call_id)`, one row per tool call | `approvals.tool_call_id` unique; statuses pending/approved/denied/expired/stale; one-time `used_at`/`used_by_tool_call_id` guard columns; lost suspend race marks `stale` and denies `run_not_running` (409) |
 
 ## Security
 

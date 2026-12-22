@@ -26,6 +26,7 @@ from ..domain.errors import (
 )
 from ..domain.fingerprint import request_fingerprint
 from ..domain.models import (
+    EV_APPROVAL_REQUESTED,
     EV_CANCEL_REQUESTED,
     EV_CANCELLED,
     EV_FAILED,
@@ -392,6 +393,56 @@ class RunService:
                 updated.trigger_type, (now - updated.created_at).total_seconds()
             )
         return updated
+
+    def suspend_for_approval(
+        self,
+        run: Run,
+        *,
+        approval_id: str,
+        tool_call_id: str,
+        tool_name: str,
+        tool_version: str,
+        step: int,
+        expires_at: datetime,
+    ) -> Run | None:
+        """Move running -> blocked, release the lease, keep attempt_token for binding."""
+        if run.attempt_token is None:
+            return None
+        now = self.clock.now()
+        return self.repo.guarded_update(
+            run.id,
+            expected_row_version=run.row_version,
+            expected_status=RunStatus.RUNNING,
+            changes={
+                "status": RunStatus.BLOCKED,
+                "lease_owner": None,
+                "lease_expires_at": None,
+            },
+            events=[
+                new_event(
+                    run_id=run.id,
+                    event_type=EV_APPROVAL_REQUESTED,
+                    created_at=now,
+                    from_status=RunStatus.RUNNING,
+                    to_status=RunStatus.BLOCKED,
+                    attempt=run.attempt,
+                    code="approval_required",
+                    message=(
+                        f"approval required for {tool_name}@{tool_version} step {step}"
+                    ),
+                    details={
+                        "approval_id": approval_id,
+                        "tool_call_id": tool_call_id,
+                        "tool_name": tool_name,
+                        "tool_version": tool_version,
+                        "step": step,
+                        "expires_at": expires_at.isoformat(),
+                    },
+                )
+            ],
+            now=now,
+            extra_conditions={"attempt_token": run.attempt_token},
+        )
 
     def _observe_terminal(
         self,

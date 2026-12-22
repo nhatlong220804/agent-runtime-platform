@@ -82,6 +82,7 @@ class ToolCall:
     result_summary: dict[str, Any] | None
     error_code: str | None
     audit_id: str | None
+    approval_id: str | None = None
 
 
 @dataclass(frozen=True)
