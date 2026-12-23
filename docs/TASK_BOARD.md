@@ -94,7 +94,7 @@ or a report line.
 | M4-T11 | S4 Budgets | run_budgets, model_calls, pricing version, unknown flag | T10 | done |
 | M4-T12 | S4 Budgets | Model gateway pre-check + post-accounting + limits | T11 | done |
 | M4-T13 | S5 Workload | Register/call search_policy + query_sql with limits | T06 | done |
-| M4-T14 | S5 Workload | Tool-call history + audit endpoint (sanitised) | T05 | todo |
+| M4-T14 | S5 Workload | Tool-call history + audit endpoint (sanitised) | T05 | done |
 | M4-T15 | S6 Adversarial | Full adversarial matrix as named tests + report | T10,T12,T13 | todo |
 | M4-T16 | S6 Adversarial | Prompt-injection via real search_policy output; no follow-on action | T13 | todo |
 | M4-T17 | S6 Close | ADR 006 accepted; Spec vs reality; M1-M3 green | T14-T16 | todo |
@@ -142,7 +142,7 @@ or a report line.
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
-| M4 | 17 | 13 |
+| M4 | 17 | 14 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **65** |
+| **Total** | **95** | **66** |

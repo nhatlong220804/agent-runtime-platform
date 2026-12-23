@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T13 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T14 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T13)
+## MCP tool governance (M4, in progress - M4-T01..T14)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -215,7 +215,15 @@ transitions raise `InvalidTransition`; they never return success.
   `default_timeout_seconds` (10 s in app/worker) and `tool_timeouts` (5 s/3 s) with bounded
   future invocation mapping timeout to failed/timeout + audit error. Both tools are
   registered, discovered, policy-ruled and audited through the same gateway path.
-- Planned in M4-T14..T17: history/audit API, adversarial matrix, prompt-injection scenario and reports.
+- History and sanitised audit query (M4-T14): `api/audit.py` adds `GET /runs/{run_id}/tool-calls`
+  (`{run_id, items, count}` ordered by step/id; status, policy rule id/version/effect, latency,
+  args hash/summary, compact result summary, audit/approval ids; no raw output or arguments)
+  and `GET /audit?run_id=` (optional run filter, sorted `(ts, id)`; actor/run/attempt/action/
+  tool/version/decision/reason_code/approval_id/latency/meta). Both validate run ids (404
+  `run_not_found`) and sanitise again at read time (`redact_text` + `sanitize_fields`,
+  sensitive keys/Bearer/key=value/e-mail redacted). `scripts/audit_sample.py` produces the
+  committed supporting sample `reports/m4-audit_sample.md`; audit listing is unpaginated in M4.
+- Planned in M4-T15..T17: adversarial matrix, prompt-injection scenario and gate reports.
 
 ## Trust zones and boundaries
 
