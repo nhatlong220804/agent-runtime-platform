@@ -26,6 +26,8 @@ semantic versioning once `v0.1.0` is tagged (M6).
 - Tests: `tests/unit/test_model_gateway.py` (8), `tests/api/test_budget_api.py` (1), PostgreSQL
   `tests/integration/test_model_gateway_postgres.py` (1), config env assertions. Local: 492
   non-integration (487 passed, 5 Windows-only skips), 76 integration passed, ruff clean.
+- Runtime dependency: moved `httpx` into project dependencies (used by the HTTP provider and
+  needed in the compose image; CI compose-smoke initially failed with missing `httpx`).
 - Docs: design 004 §5.2/§5.9, M4 milestone, TASK_BOARD (M4 12/17, total 64/95), STATUS, README/
   ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes Vietnamese log,
   M4 session log, `.env.example`.
