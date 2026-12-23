@@ -5,6 +5,31 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T12 model gateway wrapper, pre/post budget outcomes and budget read API (2026-12-23)
+
+- `model/providers.py`: deterministic `FakeModelProvider` and `OpenAICompatibleProvider`
+  (`/chat/completions`, env-only bearer key, optional `max_tokens`, usage parsing with
+  null/partial handling, safe typed errors); default provider is fake unless
+  `MODEL_PROVIDER_URL` is configured.
+- `model/gateway.py` `ModelGateway.generate`: input-token estimate (4 UTF-8 bytes/token),
+  requested-output and estimated-cost pre-check → `budget_exceeded` before call with a refusal
+  `model_calls` row (no provider call, NULL tokens/cost, `tokens_unknown=false`); successful
+  exact accounting; post-call overrun records full usage/cost, increments `overruns` and
+  withholds text with `budget_exceeded`/`overrun=true`; unknown usage returns text with
+  `tokens_unknown` outcome and NULL cost/no budget delta; provider error returns safe
+  `provider_error`/`provider_call_failed` with no raw exception text.
+- `api/budgets.py` `GET /runs/{id}/budget`: limits/used, remaining clamped at 0, overruns and
+  per-limit exceeded flags, USD 6dp strings, 404 `run_not_found`; app wiring exposes
+  `budget_service`/`model_gateway` and optional provider/pricing injection.
+- Settings/env: `MODEL_PROVIDER_URL`, `MODEL_PROVIDER_API_KEY`,
+  `MODEL_PROVIDER_TIMEOUT_SECONDS`.
+- Tests: `tests/unit/test_model_gateway.py` (8), `tests/api/test_budget_api.py` (1), PostgreSQL
+  `tests/integration/test_model_gateway_postgres.py` (1), config env assertions. Local: 492
+  non-integration (487 passed, 5 Windows-only skips), 76 integration passed, ruff clean.
+- Docs: design 004 §5.2/§5.9, M4 milestone, TASK_BOARD (M4 12/17, total 64/95), STATUS, README/
+  ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes Vietnamese log,
+  M4 session log, `.env.example`.
+
 ### Added - M4-T11 run budgets, model call accounting and versioned pricing (2026-12-23)
 
 - Migration `0009_m4_budgets` + ORM `RunBudgetRow`/`ModelCallRow`: `run_budgets` (token in/out

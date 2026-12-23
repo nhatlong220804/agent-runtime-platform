@@ -110,6 +110,9 @@ class Settings:
     reconcile_enabled: bool = False
     reconcile_tick_seconds: float = 5.0
     reconcile_age_seconds: float = 30.0
+    model_provider_url: str = ""
+    model_provider_api_key: str = ""
+    model_provider_timeout_seconds: float = 30.0
     otel_enabled: bool = False
     log_json: bool = False
 
@@ -141,6 +144,9 @@ class Settings:
             model_tokens_out_limit=_int("MODEL_TOKENS_OUT_LIMIT", 4_000),
             model_cost_limit_usd=_decimal("MODEL_COST_LIMIT_USD", Decimal("0")),
             model_pricing_json=os.environ.get("MODEL_PRICING_JSON") or "",
+            model_provider_url=os.environ.get("MODEL_PROVIDER_URL") or "",
+            model_provider_api_key=os.environ.get("MODEL_PROVIDER_API_KEY") or "",
+            model_provider_timeout_seconds=_float("MODEL_PROVIDER_TIMEOUT_SECONDS", 30.0),
             reaper_enabled=_bool("REAPER_ENABLED", False),
             reaper_tick_seconds=_float("REAPER_TICK_SECONDS", 1.0),
             reaper_grace_seconds=_float("REAPER_GRACE_SECONDS", 10.0),

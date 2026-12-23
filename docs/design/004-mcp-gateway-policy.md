@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T11 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; 11/17 tasks) |
+| Status | in progress (M4-T01..T12 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; 12/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -162,7 +162,14 @@ GET    /runs/{id}/tool-calls              history: status, policy rule, latency,
 GET    /audit?run_id=                     sanitised audit rows
 
 # Budgets
-GET    /runs/{id}/budget                  tokens_in/out, cost, limits, overrun flags
+GET    /runs/{id}/budget                  {run_id, tokens_in_limit, tokens_out_limit,
+                                          cost_limit_usd, tokens_in_used, tokens_out_used,
+                                          cost_used_usd, overruns, tokens_in_remaining,
+                                          tokens_out_remaining, cost_remaining_usd,
+                                          tokens_in_exceeded, tokens_out_exceeded,
+                                          cost_exceeded}; USD fields are 6dp strings, remaining
+                                          clamped at 0; lazily creates the budget row from
+                                          settings; 404 run_not_found
 ```
 
 **Tool result envelope** — every invocation returns this, from any tool:
@@ -374,7 +381,32 @@ input/output tokens per `provider/model`, with an optional default price and bui
   and no budget usage/overrun change — unknown cost is never reported as zero. `pricing_version`
   is always recorded.
 
-The model gateway wrapper and budget read API build on this in M4-T12.
+### 5.9 Model gateway wrapper and budget read API (M4-T12)
+
+`model/gateway.py` `ModelGateway.generate(run_id, attempt_token, provider, model, prompt,
+max_output_tokens?)` is the single model-call wrapper:
+- Deterministic pre-check estimate: `estimate_input_tokens(prompt)` = 4 UTF-8 bytes per token
+  (minimum 1, `model/providers.py`); `max_output_tokens` is optional 1..100,000. Pre-check calls
+  `BudgetService.check_before_call` for estimated input, requested output and estimated cost.
+- Outcome `budget_exceeded` before the call: provider is not called, no text is returned, a
+  `model_calls` refusal row is written (`outcome=budget_exceeded`, tokens/cost NULL,
+  `tokens_unknown=false`, pricing version recorded) and the budget is unchanged.
+- Outcome `succeeded`: exact provider usage/cost recorded, text returned, budget updated.
+- Outcome `budget_exceeded` after the call: provider returned known usage that pushes any
+  input/output/cost limit over; the full usage/cost is recorded, `overruns` increments +1 and
+  the response text is withheld (`called=true`, `overrun=true`, detail names the limit).
+- Outcome `tokens_unknown`: provider returned text without complete usage; text is returned,
+  `tokens_unknown=true`, `cost_usd=NULL`, no budget change/overrun.
+- Outcome `provider_error`: provider exception/malformed response is mapped to a typed result
+  with `detail="provider_call_failed"` (no raw exception message/secrets), `tokens_unknown=true`,
+  NULL cost and no budget change; the attempted call is recorded.
+- Providers: `FakeModelProvider` deterministic explicit usage/public `calls` for tests;
+  `OpenAICompatibleProvider` calls `{MODEL_PROVIDER_URL}/chat/completions` with bearer
+  `MODEL_PROVIDER_API_KEY` from env only (never DB/logs), optional `max_tokens`, parses
+  `choices[0].message.content` and optional `usage.prompt_tokens`/`completion_tokens`, maps
+  non-2xx/malformed/missing usage honestly. Default is fake when `MODEL_PROVIDER_URL` is empty.
+- `GET /runs/{id}/budget` (`api/budgets.py`) returns limits, usage, remaining clamped at 0,
+  overruns and per-limit exceeded flags; USD values are 6-decimal strings; unknown run 404.
 
 ## 6. Rollout and rollback
 

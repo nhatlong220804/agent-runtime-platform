@@ -38,6 +38,9 @@ def test_settings_model_budget_defaults_and_env_parsing(monkeypatch):
         "MODEL_TOKENS_OUT_LIMIT",
         "MODEL_COST_LIMIT_USD",
         "MODEL_PRICING_JSON",
+        "MODEL_PROVIDER_URL",
+        "MODEL_PROVIDER_API_KEY",
+        "MODEL_PROVIDER_TIMEOUT_SECONDS",
     ):
         monkeypatch.delenv(name, raising=False)
     defaults = Settings.from_env()
@@ -45,16 +48,25 @@ def test_settings_model_budget_defaults_and_env_parsing(monkeypatch):
     assert defaults.model_tokens_out_limit == 4000
     assert defaults.model_cost_limit_usd == Decimal("0")
     assert defaults.model_pricing_json == ""
+    assert defaults.model_provider_url == ""
+    assert defaults.model_provider_api_key == ""
+    assert defaults.model_provider_timeout_seconds == 30.0
 
     monkeypatch.setenv("MODEL_TOKENS_IN_LIMIT", "1234")
     monkeypatch.setenv("MODEL_TOKENS_OUT_LIMIT", "456")
     monkeypatch.setenv("MODEL_COST_LIMIT_USD", "0.25")
     monkeypatch.setenv("MODEL_PRICING_JSON", '{"version": "v1"}')
+    monkeypatch.setenv("MODEL_PROVIDER_URL", "http://127.0.0.1:9999/v1")
+    monkeypatch.setenv("MODEL_PROVIDER_API_KEY", "env-only-key")
+    monkeypatch.setenv("MODEL_PROVIDER_TIMEOUT_SECONDS", "7.5")
     overridden = Settings.from_env()
     assert overridden.model_tokens_in_limit == 1234
     assert overridden.model_tokens_out_limit == 456
     assert overridden.model_cost_limit_usd == Decimal("0.25")
     assert overridden.model_pricing_json == '{"version": "v1"}'
+    assert overridden.model_provider_url == "http://127.0.0.1:9999/v1"
+    assert overridden.model_provider_api_key == "env-only-key"
+    assert overridden.model_provider_timeout_seconds == 7.5
 
     monkeypatch.setenv("MODEL_COST_LIMIT_USD", "not-a-number")
     with pytest.raises(ValueError):

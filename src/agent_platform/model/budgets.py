@@ -35,6 +35,29 @@ def _validate_token_count(value: Any, name: str) -> int | None:
     return value
 
 
+def _validate_attempt_token(value: Any) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise InvalidRequest("attempt_token must be a UUID") from exc
+
+
+def _validate_call_labels(provider: Any, model: Any, outcome: Any) -> tuple[str, str, str]:
+    if not isinstance(provider, str) or not provider.strip() or len(provider) > 100:
+        raise InvalidRequest(
+            "provider must be a non-empty string of at most 100 characters"
+        )
+    if not isinstance(model, str) or not model.strip() or len(model) > 100:
+        raise InvalidRequest(
+            "model must be a non-empty string of at most 100 characters"
+        )
+    if not isinstance(outcome, str) or not outcome.strip() or len(outcome) > 32:
+        raise InvalidRequest(
+            "outcome must be a non-empty string of at most 32 characters"
+        )
+    return provider.strip(), model.strip(), outcome.strip()
+
+
 class BudgetService:
     def __init__(
         self,
@@ -73,6 +96,22 @@ class BudgetService:
 
     def list_model_calls(self, *, run_id: str | None = None) -> list[ModelCall]:
         return self.repo.list_model_calls(run_id=run_id)
+
+    def overrun_detail(
+        self,
+        budget: RunBudget,
+        *,
+        tokens_in_delta: int = 0,
+        tokens_out_delta: int = 0,
+        cost_delta: Decimal = ZERO,
+    ) -> str | None:
+        if budget.tokens_in_used + tokens_in_delta > budget.tokens_in_limit:
+            return "tokens_in_limit"
+        if budget.tokens_out_used + tokens_out_delta > budget.tokens_out_limit:
+            return "tokens_out_limit"
+        if budget.cost_used_usd + cost_delta > budget.cost_limit_usd:
+            return "cost_limit_usd"
+        return None
 
     def check_before_call(
         self,
@@ -121,6 +160,41 @@ class BudgetService:
             estimated_cost_usd=estimated_cost,
         )
 
+    def record_refusal(
+        self,
+        run_id: str,
+        *,
+        attempt_token: str,
+        provider: str,
+        model: str,
+        outcome: str = "budget_exceeded",
+    ) -> ModelCall:
+        """Record a call refused before any provider request (no usage/cost/budget delta)."""
+        token = _validate_attempt_token(attempt_token)
+        provider, model, outcome = _validate_call_labels(provider, model, outcome)
+        self.ensure_budget(run_id)
+        call = ModelCall(
+            id=str(uuid.uuid4()),
+            run_id=run_id,
+            attempt_token=token,
+            provider=provider,
+            model=model,
+            pricing_version=self.pricing.version,
+            prompt_tokens=None,
+            completion_tokens=None,
+            cost_usd=None,
+            tokens_unknown=False,
+            outcome=outcome,
+            created_at=self.clock.now(),
+        )
+        return self.repo.record_model_call(
+            call,
+            tokens_in_delta=0,
+            tokens_out_delta=0,
+            cost_delta=ZERO,
+            check_overrun=False,
+        )
+
     def record_usage(
         self,
         run_id: str,
@@ -132,18 +206,8 @@ class BudgetService:
         completion_tokens: int | None,
         outcome: str = "succeeded",
     ) -> ModelCall:
-        if not isinstance(provider, str) or not provider.strip() or len(provider) > 100:
-            raise InvalidRequest(
-                "provider must be a non-empty string of at most 100 characters"
-            )
-        if not isinstance(model, str) or not model.strip() or len(model) > 100:
-            raise InvalidRequest(
-                "model must be a non-empty string of at most 100 characters"
-            )
-        if not isinstance(outcome, str) or not outcome.strip() or len(outcome) > 32:
-            raise InvalidRequest(
-                "outcome must be a non-empty string of at most 32 characters"
-            )
+        token = _validate_attempt_token(attempt_token)
+        provider, model, outcome = _validate_call_labels(provider, model, outcome)
         prompt = _validate_token_count(prompt_tokens, "prompt_tokens")
         completion = _validate_token_count(completion_tokens, "completion_tokens")
         self.ensure_budget(run_id)
@@ -162,15 +226,15 @@ class BudgetService:
         call = ModelCall(
             id=str(uuid.uuid4()),
             run_id=run_id,
-            attempt_token=str(attempt_token),
-            provider=provider.strip(),
-            model=model.strip(),
+            attempt_token=token,
+            provider=provider,
+            model=model,
             pricing_version=self.pricing.version,
             prompt_tokens=prompt,
             completion_tokens=completion,
             cost_usd=cost,
             tokens_unknown=tokens_unknown,
-            outcome=outcome.strip(),
+            outcome=outcome,
             created_at=self.clock.now(),
         )
         return self.repo.record_model_call(

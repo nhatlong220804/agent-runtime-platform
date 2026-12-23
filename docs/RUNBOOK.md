@@ -98,6 +98,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   post-accounting catches provider overrun). Rows with `tokens_unknown=true` have `cost_usd`
   NULL and do not change budget usage — never treat them as zero cost. `pricing_version` on each
   `model_calls` row names the pricing config used at call time.
+- Model provider / gateway failures: inspect `model_calls` outcomes and `GET /runs/{id}/budget`.
+  `budget_exceeded` with `called=false` was refused before the provider; `budget_exceeded` with
+  `overrun=true` records the provider usage, withholds text and increments `overruns`;
+  `tokens_unknown` has NULL cost and no budget delta; `provider_error` records a safe detail and
+  no raw exception text. Provider URL/key come from env only (`MODEL_PROVIDER_URL`,
+  `MODEL_PROVIDER_API_KEY`); rotate the key via env, never store it in DB/logs.
 
 ## 6. PostgreSQL outage
 

@@ -23,6 +23,9 @@ from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNo
 from ..domain.models import chat_trigger_key
 from ..mcp.gateway import ToolGateway
 from ..mcp.registry import McpRegistry
+from ..model.budgets import BudgetService
+from ..model.gateway import ModelGateway
+from ..model.pricing import pricing_from_json
 from ..observability.logs import configure_json_logging
 from ..observability.metrics import Metrics
 from ..observability.tracing import Tracing, tracing_from_settings
@@ -32,6 +35,7 @@ from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
 from .approvals import build_approvals_router
+from .budgets import build_budgets_router
 from .events import build_events_router
 from .mcp import build_mcp_router
 from .metrics import build_metrics_router
@@ -67,6 +71,8 @@ def create_app(
     tracing: Tracing | None = None,
     metrics: Metrics | None = None,
     mcp_adapter: Any = None,
+    model_provider: Any = None,
+    model_pricing: Any = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     if settings.log_json:
@@ -91,6 +97,20 @@ def create_app(
     mcp_registry = McpRegistry(repository, adapter=mcp_adapter, clock=clock)
     policy_service = PolicyService(repository, clock=clock)
     approval_service = ApprovalService(repository, clock=clock, queue=queue)
+    pricing = (
+        model_pricing
+        if model_pricing is not None
+        else pricing_from_json(settings.model_pricing_json)
+    )
+    budget_service = BudgetService(repository, clock, settings, pricing=pricing)
+    model_gateway = ModelGateway(
+        repository,
+        clock,
+        settings,
+        pricing=pricing,
+        provider=model_provider,
+        budget_service=budget_service,
+    )
     tool_gateway = ToolGateway(
         repository,
         adapter=mcp_adapter,
@@ -118,6 +138,8 @@ def create_app(
     app.state.mcp_registry = mcp_registry
     app.state.policy_service = policy_service
     app.state.approval_service = approval_service
+    app.state.budget_service = budget_service
+    app.state.model_gateway = model_gateway
     app.state.tool_gateway = tool_gateway
     app.state.tracing = tracing
     app.state.metrics = metrics
@@ -266,6 +288,7 @@ def create_app(
     app.include_router(build_mcp_router(registry=mcp_registry))
     app.include_router(build_policies_router(service=policy_service))
     app.include_router(build_approvals_router(service=approval_service))
+    app.include_router(build_budgets_router(service=budget_service))
     app.include_router(build_tool_calls_router(gateway=tool_gateway))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(

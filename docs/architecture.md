@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · budgets<br/>M4-T01..T11 registry, adapters, gateway, policy, approval lifecycle + resume, budgets implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T12 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T11)
+## MCP tool governance (M4, in progress - M4-T01..T12)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -193,12 +193,18 @@ transitions raise `InvalidTransition`; they never return success.
   `ensure_budget` (Settings limits 8000/4000/0), `check_before_call` pre-check (tokens in/out +
   estimated cost → `budget_exceeded` detail), and `record_usage` atomic post-accounting (exact
   known usage/cost + `pricing_version`, `overruns` +1 per overrunning call, unknown tokens →
-  `tokens_unknown=true`, `cost_usd=NULL`, no budget delta). Model gateway wrapper/API is M4-T12.
+  `tokens_unknown=true`, `cost_usd=NULL`, no budget delta).
+- Model gateway wrapper & budget API (M4-T12): `model/providers.py` deterministic fake and
+  OpenAI-compatible HTTP `/chat/completions` provider (`MODEL_PROVIDER_URL`,
+  `MODEL_PROVIDER_API_KEY` env-only, default fake); `model/gateway.py` `ModelGateway.generate`
+  estimates input tokens + requested output, pre-checks tokens/cost, records refusal/outcome
+  rows, withholds text on post-call overrun, returns unknown-usage text with NULL cost and
+  maps provider failures to safe `provider_error`; `GET /runs/{id}/budget` returns limits,
+  usage, remaining/flags and USD 6dp strings.
 - `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
   and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
   a compact summary (never raw data) is persisted; injection text remains untrusted data.
-- Planned in M4-T12..T17: model gateway wrapper/budget read API, RAG tool workloads, adversarial
-  matrix and reports.
+- Planned in M4-T13..T17: RAG tool workloads, history/audit API, adversarial matrix and reports.
 
 ## Trust zones and boundaries
 
