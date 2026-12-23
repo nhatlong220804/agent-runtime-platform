@@ -112,6 +112,11 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   statement deadline (search 5 s, SQL 3 s; gateway default 10 s). The SQL tool opens SQLite
   `mode=ro` with an authorizer and allowlist - do not widen the allowlist during an incident
   without recording who changed it and why. The guard is adapted from `mcp-sql-agent` (MIT).
+- History/audit: `GET /runs/{id}/tool-calls` shows status, policy rule id/version/effect,
+  latency and compact summaries (never raw arguments/output); `GET /audit?run_id=` shows
+  sanitised audit rows (actor/run/attempt/action/tool/version/decision/reason_code/
+  approval_id/latency/meta). Both 404 unknown/malformed runs. Use `run_id` filtering because
+  `/audit` is unpaginated in M4; legacy sensitive meta is redacted at read time.
 
 ## 6. PostgreSQL outage
 

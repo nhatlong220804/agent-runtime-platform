@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T13 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T14 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + read-only history/audit implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T13)
+## MCP tool governance (M4, in progress - M4-T01..T14)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -215,7 +215,13 @@ transitions raise `InvalidTransition`; they never return success.
   `default_timeout_seconds` (10 s in app/worker) and `tool_timeouts` (5 s/3 s) with bounded
   future invocation mapping timeout to failed/timeout + audit error. Both tools are
   registered, discovered, policy-ruled and audited through the same gateway path.
-- Planned in M4-T14..T17: history/audit API, adversarial matrix, prompt-injection scenario and reports.
+- History + audit query (M4-T14): `api/audit.py` serves read-only `GET /runs/{run_id}/tool-calls`
+  and `GET /audit?run_id=` with explicit `(step, id)`/`(ts, id)` sorting, run existence checks
+  (404 `run_not_found`), per-request policy-rule cache, no raw output/arguments, and read-time
+  redaction (`redact_text` + `sanitize_fields`). `scripts/audit_sample.py` generates a
+  sequential-UUID deterministic sample; report `reports/m4-audit_sample.md`; `GET /audit` is
+  unpaginated in M4.
+- Planned in M4-T15..T17: adversarial matrix, prompt-injection scenario and reports.
 
 ## Trust zones and boundaries
 

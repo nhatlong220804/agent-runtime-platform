@@ -5,6 +5,29 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T14 tool-call history, sanitised audit query and deterministic audit sample (2026-12-23)
+
+- `api/audit.py` + app wiring: `GET /runs/{run_id}/tool-calls` returns `{run_id, items, count}`
+  explicitly sorted `(step, id)` with call id, run/attempt, step, tool/version, args hash/
+  summary (keys/size), status, policy rule id/version/effect, reason/error, timestamps,
+  latency, output bytes, compact result summary, audit/approval ids; no raw output or
+  arguments; policy-rule lookup cached per request.
+- `GET /audit?run_id=` returns `{items, count}` explicitly sorted `(ts, id)` with optional run
+  filter; unknown/malformed run -> 404 `run_not_found`; exposes actor/run/attempt/action/tool/
+  version/decision/reason_code/approval_id/latency/meta; unpaginated in M4.
+- Read-time defence-in-depth redaction via `redact_text` + `sanitize_fields`.
+- `scripts/audit_sample.py` deterministic in-memory sample (sequential UUIDs; byte-identical
+  rerun) + supporting report `reports/m4-audit_sample.md`.
+- Tests: `tests/unit/test_audit_history_sanitisation.py` (3),
+  `tests/api/test_history_audit_api.py` (4),
+  `tests/unit/test_audit_sample_script.py` (1),
+  PostgreSQL `tests/integration/test_history_audit_postgres.py` (1). Local: 510
+  non-integration collected (505 passed, 5 Windows-only skips), 78 integration passed, ruff
+  clean.
+- Docs: design 004 §5.2/§5.10, M4 milestone, TASK_BOARD (M4 14/17, total 66/95), STATUS,
+  README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, reports index,
+  design_notes Vietnamese log, M4 session log.
+
 ### Added - M4-T13 `search_policy` + `query_sql` through the gateway with limits (2026-12-23)
 
 - `mcp/adapters/sql_guard.py`: read-only SQL guard reused/adapted from `mcp-sql-agent` (MIT):

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T13 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; 13/17 tasks) |
+| Status | in progress (M4-T01..T14 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; read-only tool-call history `GET /runs/{id}/tool-calls` and sanitised `GET /audit?run_id=` query with deterministic redacted sample `reports/m4-audit_sample.md`; 14/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -158,8 +158,16 @@ POST   /approvals/{id}/decide             {decision: "approve"|"deny", actor: st
        404 approval_not_found; 422 validation. Successful decisions write an audit event
        action "approval.decide" (actor, run, attempt, tool/version, decision, approval_id).
 
-GET    /runs/{id}/tool-calls              history: status, policy rule, latency, result summary
-GET    /audit?run_id=                     sanitised audit rows
+GET    /runs/{id}/tool-calls              {run_id, items, count}; sorted (step, id); fields id/run_id/
+                                          attempt_token/step/tool_name/tool_version/args_hash/
+                                          args_summary(keys,size)/status/policy rule id+version+effect/
+                                          reason_code/started_at/finished_at/latency_ms/output_bytes/
+                                          result_summary(compact)/error_code/audit_id/approval_id;
+                                          no raw output/arguments; 404 run_not_found
+GET    /audit?run_id=                     {items, count}; optional run filter (404 run_not_found);
+                                          sorted (ts, id); id/ts/actor/run_id/attempt_token/action/
+                                          tool_name/tool_version/decision/reason_code/approval_id/
+                                          latency_ms/meta; read-time sanitised; unpaginated in M4
 
 # Budgets
 GET    /runs/{id}/budget                  {run_id, tokens_in_limit, tokens_out_limit,
@@ -424,6 +432,24 @@ max_output_tokens?)` is the single model-call wrapper:
   non-2xx/malformed/missing usage honestly. Default is fake when `MODEL_PROVIDER_URL` is empty.
 - `GET /runs/{id}/budget` (`api/budgets.py`) returns limits, usage, remaining clamped at 0,
   overruns and per-limit exceeded flags; USD values are 6-decimal strings; unknown run 404.
+
+### 5.10 Tool-call history and sanitised audit query API (M4-T14)
+
+`api/audit.py` exposes two read-only projections over persisted `tool_calls`/`audit_events`:
+- `GET /runs/{run_id}/tool-calls` validates the run and returns `{run_id, items, count}`
+  sorted explicitly by `(step, id)`. Items include call id, run/attempt, step, tool/version,
+  args hash/summary (keys+size), status, matched policy rule id/version/effect, reason/error
+  codes, timestamps, latency, output bytes, compact result summary, audit id and approval id;
+  raw output and raw arguments are never returned. Rule lookups are cached per request.
+- `GET /audit?run_id=` returns `{items, count}` sorted explicitly by `(ts, id)`; the optional
+  run filter must reference a known run (otherwise 404 `run_not_found`). Rows expose actor,
+  run, attempt, action, tool/version, decision, reason_code, approval id, latency and meta.
+- Read-time redaction is applied again (`redact_text` for top-level text, `sanitize_fields`
+  for args/result summaries and meta) so sensitive keys, Bearer/key=value credentials and
+  e-mail addresses cannot leak through legacy rows. Writers still persist IDs/summaries only.
+- `scripts/audit_sample.py` patches UUID generation with a sequential generator in-process so
+  its sample (and IDs) is byte-identical across runs; report `reports/m4-audit_sample.md`.
+  `GET /audit` is unpaginated in M4 (recorded limitation).
 
 ## 6. Rollout and rollback
 

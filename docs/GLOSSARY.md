@@ -41,6 +41,8 @@ Terms used consistently across designs, milestones, reports and code.
 | **search_policy tool** | Read-only RAG workload tool (M4-T13): deterministic lexical policy-document search with `query` 1-512 chars, `k` 1..10, optional `doc_id`/`title` filter, 5 s deadline; returns `results` and `citations`; text is untrusted data. |
 | **query_sql tool** | Read-only RAG workload tool (M4-T13): single SELECT/WITH over allowlisted SQLite tables through the `mcp-sql-agent`-derived guard, `mode=ro` + authorizer, mandatory clamped LIMIT (200 default), sql 1-2048 chars, 3 s statement deadline; typed `query_rejected`/`query_failed` errors. |
 | **RagToolAdapter** | In-process `ToolAdapter` exposing `search_policy` and `query_sql`; discovered with schemas (`risk_class=read_only`) and called only via the gateway. |
+| **Tool-call history** | Read-only `GET /runs/{id}/tool-calls` projection: status, policy rule/version/effect, latency, compact summaries, audit/approval ids; no raw output/arguments. |
+| **Audit query** | Read-only `GET /audit?run_id=` projection of sanitised `audit_events` (actor/run/attempt/action/tool/version/decision/reason_code/approval_id/latency/meta), redacted again at read time. |
 | **Agent version** | M5 immutable config row (`version`, `model`, `prompt_ref`, `tools`, `settings`) with `config_hash = sha256(canonical JSON)`. |
 | **Fixture set** | M5 named, versioned, content-hashed list of inputs (from `rag-banking-assistant` golden set + small deterministic fixtures). |
 | **Diff job** | M5 async job comparing base and candidate versions on the same fixture set: paired per-case rows, summary, exclusions, provenance. |

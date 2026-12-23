@@ -39,6 +39,7 @@ from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
 from .approvals import build_approvals_router
+from .audit import build_audit_router
 from .budgets import build_budgets_router
 from .events import build_events_router
 from .mcp import build_mcp_router
@@ -295,6 +296,7 @@ def create_app(
     app.include_router(build_policies_router(service=policy_service))
     app.include_router(build_approvals_router(service=approval_service))
     app.include_router(build_budgets_router(service=budget_service))
+    app.include_router(build_audit_router(repository=repository, service=service))
     app.include_router(build_tool_calls_router(gateway=tool_gateway))
     app.include_router(build_events_router(service=service, settings=settings))
     app.include_router(
