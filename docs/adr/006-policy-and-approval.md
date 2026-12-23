@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M4 start; not implemented) |
+| Status | accepted (M4-T17, 2026-12-23) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/004-mcp-gateway-policy.md |
@@ -63,4 +63,19 @@ a different failure mode.
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M4.
+Accepted at M4-T17 after 17/17 tasks and M4 gate 7/7; evidence is in
+`reports/policy_adversarial.md`, `reports/model_cost.md` and `reports/m4-audit_sample.md`.
+
+| Spec said | Reality was | Change made | ADR |
+|---|---|---|---|
+| Gateway is the only invoke path; workers ask the gateway; no direct MCP client in workers | Matches: `ToolGateway` is the single call path; `ToolCallingRunner` calls it; app/worker wiring owns adapters; matrix rows assert deny before provider call | No behavioural change; verified by `tests/adversarial/` and gateway/API/PG suites | 006 |
+| Fixed deterministic policy order, deny-by-default, fail closed | Matches: locked 10-stage order, 15-row truth-table tests, validated condition subset, versioned admin API, `policy_unavailable` fail-closed; decision latency p50 0.0162 ms / p95 0.0200 ms | No change; measured in `reports/policy_adversarial.md` | 006 |
+| Approvals bound to `(run_id, attempt_token, tool_call_id)`, one-time, expiring, stale-safe | Matches: guarded `decide`, `used_at` consume guard, lazy expiry/stale sweep, PG concurrent conflict 409 `decision_conflict`; expired approval returns 409 `approval_expired` but a blocked run is **not auto-cancelled** in the background | Recorded as limitation; blocked run can be cancelled by the operator via the existing cancel endpoint; docs corrected in design 004 §5.1/§10 | 006 |
+| Per-run token/cost budgets pre-checked and post-accounted; pricing version; unknown flagged not zero | Matches: `BudgetService` pre-check/post-accounting, overrun increments, pricing version on every `model_calls` row, missing/partial usage => `tokens_unknown=true` + NULL cost + no budget delta; model budgets live in `ModelGateway`/`BudgetService` (not the tool gateway) | `reports/model_cost.md` measured deterministic fake (8 scenarios); OpenAI-compatible HTTP provider contract tested via MockTransport; **no paid real-provider call** was made (no key/budget) | 006 |
+| Tool results are untrusted data: typed envelope, truncation, redaction, summary only | Matches: 256 KiB raw / 32 KiB model caps, `truncated=true`, recursive redaction, compact summary with no raw payload; real `search_policy` injected output proved policy/approvals/queue unchanged and no follow-on call | No change; recorded in `reports/policy_adversarial.md` (row 3) and `tests/adversarial/test_prompt_injection_workload.py` | 006 |
+| Registry accepts stdio/streamable_http; real workload uses stdio `mcp-sql-agent` / RAG tools | Partial: `StdioMcpAdapter` is real and tested against an MCP SDK stdio fixture; **streamable HTTP adapter was not built**; workload uses in-process `RagToolAdapter` (deterministic lexical `search_policy` + SQLite read-only guard adapted from `mcp-sql-agent`, MIT) rather than spawning the prior repo; no subprocess startup benchmark | Recorded as documented M4 scope/limitation; registry still stores transport metadata for future HTTP adapter | 006 |
+| Simple per-tool call count per run beyond budgets; cross-run limiter out of scope | Implemented per `(run_id, tool_name)` admitted-call count default 20 (`TOOL_MAX_CALLS_PER_RUN`), denied `rate_limited` before provider/approval with tool_call `budget_exceeded`, audit deny and no queue work; **best-effort per-process count**, not a distributed atomic quota | Cross-run/distributed quotas remain future work; limitation recorded in report/docs | 006 |
+| Blocked run with expired approval is cancelled by policy | Approval becomes `expired` (lazy sweep/decide 409); the run remains `blocked` until an operator cancels it (no background auto-cancel) | Design wording corrected; recorded as limitation | 006 |
+| Feature flag `TOOL_GATEWAY_ENABLED` default off for M1-M3, on for M4 | No `TOOL_GATEWAY_ENABLED` env flag was added; gateway route/runner is always wired and only invoked via gateway; rollback remains policy deny/route removal/schema downgrade | Recorded as implementation simplification; no silent direct-call fallback exists | 006 |
+| Audit/history sanitised; console read-only later | `GET /runs/{id}/tool-calls` and `GET /audit?run_id=` implemented with read-time redaction; `/audit` unpaginated in M4; console is M5 | Documented limitation (scope by `run_id` for large audit exports); M5 console uses API only | 006 |
+| Real paid model provider measured for `model_cost.md` (or deterministic fake plus cheapest model) | Deterministic fake measured; no paid API call due no key/budget | Accepted for M4 gate (local/mock allowed); optional budgeted spot check deferred | 006 |

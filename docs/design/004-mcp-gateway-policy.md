@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T16 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; tool-call history `GET /runs/{id}/tool-calls` + sanitised audit query `GET /audit?run_id=` with read-time redaction and committed audit sample `reports/m4-audit_sample.md`; full adversarial matrix 18/18 named tests + per-`(run, tool)` rate limit enforcement and complete `reports/policy_adversarial.md`; real `search_policy` prompt-injection scenario (injected text as data, policy unchanged, no follow-on call) verified; 16/17 tasks) |
+| Status | complete (M4-T01..T17 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; tool-call history `GET /runs/{id}/tool-calls` + sanitised audit query `GET /audit?run_id=` with read-time redaction and committed audit sample `reports/m4-audit_sample.md`; full adversarial matrix 18/18 named tests + per-`(run, tool)` rate limit enforcement and complete `reports/policy_adversarial.md`; real `search_policy` prompt-injection scenario (injected text as data, policy unchanged, no follow-on call) verified; deterministic fake model-cost report complete; Spec vs reality filled; ADR 006 accepted; 17/17 tasks; M4 gate passed 7/7) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
-| Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
+| Measured results | adversarial matrix 18/18 rows (100%), policy decision latency p50 0.0162 ms / p95 0.0200 ms (<10 ms budget), fail-closed 1/1, audit completeness 4/4 in `reports/policy_adversarial.md`; deterministic fake cost table 8 scenarios (pre-check refusals provider calls 0, post overrun `overruns=1`, `tokens_unknown` cost NULL) in `reports/model_cost.md`; audit sample `reports/m4-audit_sample.md`; local 530 non-integration (525 passed, 5 Windows-only skips) + 79 integration, ruff clean; M4 gate 7/7 |
 
 ## 1. Problem and why now
 
@@ -105,8 +105,9 @@ Design stance, stated up front:
 Coordinates with M3: a `require_approval` decision moves the run `running → blocked`, emits
 `approval.requested`, and releases the worker. An approval decision enqueues a resume job that
 re-enters the same `attempt_token` at the persisted step cursor. Retry/recovery of a blocked run
-is not automatic; a blocked run with an expired approval is cancelled by policy (documented
-below).
+is not automatic; a blocked run with an expired approval is marked expired on decide/list, while
+the run stays `blocked` until an operator cancels it (no background auto-cancel in M4; recorded in
+§10).
 
 ### 5.2 Interfaces
 
@@ -538,20 +539,36 @@ grant policy/approval or cause a follow-on provider action. Recorded in
   tool)` admitted-call count default 20 (`TOOL_MAX_CALLS_PER_RUN`); rate-limited calls are
   denied before provider invocation and audit `rate_limited`; cross-run/distributed quotas
   remain out of scope (best-effort per-process count check recorded as limitation).
-- [ ] Should `blocked` runs count against concurrency limits? Default: no — slots are held only
-  while executing; blocked runs are durable states without a worker.
-- [ ] Is the real model provider called for `model_cost.md`, or only the deterministic fake plus
-  a small measured call to the cheapest model? Decide with budget; both rows reported distinctly.
-- [ ] How are tool results stored: summary only or full result up to cap? Default: summary plus
-  hash; full result is not persisted into audit tables. Revisit if the diff of M5 needs it.
-- [ ] MCP transport for the real workload: stdio subprocess per call vs long-lived streamable
-  HTTP server supervised by the worker? Default: stdio for `mcp-sql-agent`, streamable HTTP for
-  a fixture; measure startup cost.
+- [x] Should `blocked` runs count against concurrency limits? Resolved M4-T17: no - slots are held
+  only while executing; blocked runs are durable states without a worker (lease cleared;
+  claim/reaper ignore `blocked`; verified by T08/T10 tests).
+- [x] Is the real model provider called for `model_cost.md`, or only the deterministic fake plus
+  a small measured call to the cheapest model? Resolved M4-T17: deterministic `FakeModelProvider`
+  only (8 scenarios in `reports/model_cost.md`); OpenAI-compatible HTTP provider contract tested
+  with `httpx.MockTransport`; no paid API call was made (no key/budget used).
+- [x] How are tool results stored: summary only or full result up to cap? Resolved: compact
+  summary only in `tool_calls.result_summary`; raw output/arguments are never persisted and
+  history/audit are sanitised again at read time; full result is returned to the caller only
+  within the 256 KiB raw / 32 KiB model caps.
+- [x] MCP transport for the real workload: resolved as in-process `RagToolAdapter` (deterministic
+  lexical `search_policy` + SQLite read-only guard) for the workload; `StdioMcpAdapter` is real
+  and tested against an MCP SDK stdio fixture; streamable HTTP adapter is future work and
+  subprocess startup cost was not separately benchmarked.
 
 ## 10. Spec vs reality
 
-Not implemented yet. Fill after M4.
+Filled at M4-T17 (ADR 006 accepted; gate 7/7). Evidence: `reports/policy_adversarial.md`,
+`reports/model_cost.md`, `reports/m4-audit_sample.md`, `tests/adversarial/`.
 
 | Spec said | Reality was | Change made | ADR |
 |---|---|---|---|
-| | | | |
+| Gateway single enforcement point; no worker direct MCP client | Matches: `ToolGateway` is the only call path; `ToolCallingRunner` calls it; adapters are owned by app/worker wiring; matrix and PG tests assert deny before provider call | None | 006 |
+| Fixed deterministic policy order; deny by default; fail closed | Matches: 10-stage order table, 15-row truth table, condition subset, versioned admin API, `policy_unavailable` fail-closed; decision latency p50 0.0162 ms / p95 0.0200 ms | Measured in `reports/policy_adversarial.md` | 006 |
+| Attempt-bound one-time approvals with expiry/stale/replay protection; resume same attempt | Matches: guarded decide/consume, `used_at`, lazy expiry/stale sweep, PG concurrent conflict 409, one-time resume at saved step cursor; expired approval does not auto-cancel the blocked run | Recorded limitation: run stays `blocked` until operator cancels; design §5.1 wording corrected | 006 |
+| Budgets per run (tokens/cost) pre-checked, post-accounted, overrun recorded, pricing versioned, unknown not zero | Matches: `BudgetService` pre-check/post-accounting, overrun increments, pricing version on each `model_calls` row, missing/partial usage => `tokens_unknown=true` + NULL cost + no budget delta; model budgets live in `ModelGateway`/`BudgetService` | `reports/model_cost.md` measured deterministic fake (8 scenarios); HTTP provider contract tested via MockTransport; no paid real-provider call | 006 |
+| Tool results untrusted data: envelope validation, truncation, redaction, summary only | Matches: 256 KiB raw / 32 KiB model caps, `truncated=true`, recursive redaction, compact summary no raw payload; real `search_policy` injected output stayed data with no policy/follow-on change | None; verified by `tests/adversarial/` | 006 |
+| Registry supports stdio and streamable HTTP; real workload via stdio `mcp-sql-agent`/RAG tools | Partial: real `StdioMcpAdapter` tested against MCP SDK fixture; no streamable HTTP adapter; workload uses in-process `RagToolAdapter` (deterministic lexical `search_policy` + SQLite guard adapted from `mcp-sql-agent`, MIT) instead of spawning prior repo; no subprocess startup benchmark | Documented scope/limitation; registry keeps transport metadata for future HTTP adapter | 006 |
+| Cross-run rate limiter out of scope; simple per-tool call count per run | Implemented per-`(run, tool_name)` admitted-call count default 20 (`TOOL_MAX_CALLS_PER_RUN`), denied `rate_limited` before provider/approval with tool_call `budget_exceeded`, audit deny, no queue work; best-effort per-process check | Cross-run/distributed quotas remain future work (ADR 006 revisit trigger) | 006 |
+| Feature flag `TOOL_GATEWAY_ENABLED` default off M1-M3, on M4 | No explicit env flag; gateway route/runner always wired, only invocation path; rollback is policy deny/route removal/downgrade | Recorded simplification; no silent direct-call fallback exists | 006 |
+| History/audit sanitised; console read-only later | `GET /runs/{id}/tool-calls` + `GET /audit?run_id=` implemented with read-time redaction; `/audit` unpaginated in M4; console is M5 | Scope by `run_id` for large exports; M5 console uses API only | 006 |
+| Real paid provider measured for model cost (or fake + cheapest model) | Deterministic fake measured; no paid API call (no key/budget) | Accepted for M4 gate (local/mock allowed); optional budgeted spot check deferred | 006 |

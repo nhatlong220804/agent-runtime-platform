@@ -27,7 +27,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | M1 Durable run foundation | [sessions/M1.md](sessions/M1.md) | complete (gate passed) |
 | M2 Sandbox + workspace | [sessions/M2.md](sessions/M2.md) | complete (gate passed, 14/14) |
 | M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | complete — gate passed 8/8 (17/17 tasks) |
-| M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | in progress (16/17 tasks) |
+| M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | complete - gate passed 7/7 (17/17 tasks) |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | not started |
 | M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | not started |
 
@@ -70,7 +70,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [design/001-runtime.md](design/001-runtime.md) | M1 | implemented and verified |
 | [design/002-sandbox-workspace.md](design/002-sandbox-workspace.md) | M2 | implemented and verified (gate passed) |
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | implemented and verified (M3-T17; Spec vs reality filled) |
-| [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | in progress (M4-T01..T16 implemented) |
+| [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | complete (M4-T17; Spec vs reality filled; gate 7/7) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | draft (design complete) |
 | [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | draft (design complete) |
 | [diagrams/architecture-overview.html](diagrams/architecture-overview.html) | M4 docs | supplementary Diagram Design HTML/SVG overview (additive; Mermaid remains living source; see [diagrams/README.md](diagrams/README.md)) |
@@ -84,7 +84,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [003-sandbox-isolation](adr/003-sandbox-isolation.md) | accepted (M2) | Per-run non-root Docker container; per-attempt bind workspace; socket never exposed to agents |
 | [004-trigger-identity-and-schedule](adr/004-trigger-identity-and-schedule.md) | accepted (M3-T17) | Advisory lock + deterministic trigger key; missed slots skipped |
 | [005-recovery-fencing](adr/005-recovery-fencing.md) | accepted (M3-T17) | Per-attempt lease token guards every write |
-| [006-policy-and-approval](adr/006-policy-and-approval.md) | proposed | Deterministic policy order; attempt-bound one-time approvals; budgets |
+| [006-policy-and-approval](adr/006-policy-and-approval.md) | accepted (M4-T17) | Deterministic policy order; attempt-bound one-time approvals; budgets |
 | [007-observability-standard](adr/007-observability-standard.md) | accepted (M3-T17) | OTel trace per attempt; low-cardinality Prometheus; JSON logs |
 | [008-diff-semantics](adr/008-diff-semantics.md) | proposed | Paired fixtures; explicit unknown; no unjustified significance |
 | [009-console-stack](adr/009-console-stack.md) | proposed | React + TS + Vite static read-only console |

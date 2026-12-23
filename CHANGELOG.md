@@ -5,6 +5,27 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T17 model cost report, ADR 006 acceptance and M4 close (2026-12-23)
+
+- `scripts/model_cost_sample.py` + `tests/unit/test_model_cost_sample_script.py` (2):
+  deterministic in-memory 8-scenario cost sample (sequential UUIDs, byte-identical JSON
+  SHA-256 `221B02D1...`) using `FakeModelProvider` only; inside-budget exact cost, three
+  pre-check refusals (`tokens_in_limit`/`tokens_out_limit`/`cost_limit_usd`, provider calls 0),
+  two post-call overruns (cost 0.2, text withheld, `overruns=1`), missing/partial usage
+  (`tokens_unknown=true`, cost NULL, budget unchanged); pricing version `v1` recorded.
+- `reports/model_cost.md` complete with measured table, pricing formula/version, gate
+  checklist, limitations (no paid real-provider call; HTTP provider contract tested via
+  MockTransport) and reproduce commands; reports index now 10/15 gate reports complete.
+- ADR 006 accepted (M4-T17); design 004 status complete 17/17, open questions resolved,
+  §5.1 corrected (blocked run with expired approval not auto-cancelled), §10 Spec vs reality
+  filled; milestone M4 complete with gate 7/7 ticked; `reports/policy_adversarial.md` updated
+  with model-cost references; CLAIMS_REGISTER C-07/C-08/C-09 graduated to measured.
+- Full local verification: 530 non-integration collected (525 passed, 5 Windows-only skips),
+  79 integration passed, ruff clean; M4 total 17/17, total 69/95 tasks, milestone gates 4/6.
+- Docs: design 004, ADR 006, milestone M4, TASK_BOARD, STATUS, README/ROADMAP/architecture/
+  CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, reports index, design_notes Vietnamese log, M4
+  session log, CLAIMS_REGISTER.
+
 ### Added - M4-T16 real search_policy prompt-injection scenario (2026-12-23)
 
 - `tests/adversarial/test_prompt_injection_workload.py`: end-to-end gateway/API scenario using

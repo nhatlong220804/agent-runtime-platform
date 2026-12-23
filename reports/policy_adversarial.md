@@ -6,7 +6,7 @@
 | Milestone | M4 |
 | Status | `complete` |
 | Date | 2026-12-23 |
-| Commit | `b838f14` + M4-T16 working tree |
+| Commit | `01e2089` + M4-T17 working tree |
 | Question | Does every adversarial row behave as specified (expected vs actual)? |
 | Design | [design/004-mcp-gateway-policy.md](../docs/design/004-mcp-gateway-policy.md) §5.7 |
 | Template | [docs/REPORT_TEMPLATE.md](../docs/REPORT_TEMPLATE.md) |
@@ -50,10 +50,10 @@
 | Fail-closed | **1 / 1 (100%)** | fault cases | repository `list_policy_rules` raises; gateway returns `policy_unavailable` deny with 0 provider calls | 100% deny | yes | row 16 |
 | Approval lifecycle | **5 / 5** | adversarial rows | replay, stale, expired, wrong id, concurrent conflicting decisions | 100% | yes | rows 9–13; existing decide/resume suites also green |
 | Real tools through gateway | **2 / 2 tools** | tools | existing `tests/integration/test_workload_tools_postgres.py`: `search_policy` + read-only `query_sql` succeed, schema/SQL limits enforced, tool_calls/audit persisted; row 4 covers guard payloads through gateway | both pass with limits enforced | yes | audited; no provider call on rejected SQL |
-| Cost accounting | pre-check + 2 overrun cases pass | rows | row 7 with deterministic `FakeModelProvider`, versioned pricing `v1`; pre-check refusal no provider call; known usage recorded; overruns increment (token and cost) | exact for deterministic fake | yes | standalone `reports/model_cost.md` remains to be filled before M4 gate close |
+| Cost accounting | **8 / 8 deterministic fake scenarios** | rows | row 7 + standalone `reports/model_cost.md` (M4-T17): pricing `v1`, pre-check refusals (`tokens_in_limit`/`tokens_out_limit`/`cost_limit_usd`, provider calls 0), post overruns (full usage/cost, text withheld, `overruns=1`), missing/partial usage (`tokens_unknown=true`, cost NULL, budget unchanged); no paid API call | exact for deterministic fake; honest unknown | yes | `scripts/model_cost_sample.py` deterministic byte-identical sample; HTTP provider contract via MockTransport |
 | Audit completeness | **4 / 4 audit rows (100%)** | rows | mixed run (allow, schema deny, require_approval, approval.decide); every row has actor/run_id/attempt_token/action/tool_name/tool_version/decision/reason_code; tool_call rows have tool/name/version/status/reason | 100% | yes | `test_report_audit_completeness_every_row_has_required_fields` |
 | Audit sample | complete | sample | `reports/m4-audit_sample.md` (M4-T14): 4 audit rows + 3 history rows, redacted, deterministic sample | useful without secrets | yes | supporting report |
-| Regression | **528 collected (523 passed, 5 skipped local)** + **79 integration passed** | tests | full local non-integration + integration suites; ruff clean | green | yes | Windows-only skips are symlink/POSIX permission tests; CI Linux runs them |
+| Regression | **530 collected (525 passed, 5 skipped local)** + **79 integration passed** | tests | full local non-integration + integration suites; ruff clean | green | yes | Windows-only skips are symlink/POSIX permission tests; CI Linux runs them |
 
 ## 2. Worse than expected
 
@@ -69,16 +69,16 @@
 
 ## 4. Next
 
-1. M4-T17 - accept ADR 006, fill Spec vs reality, complete `reports/model_cost.md` and reports index, close M4 gate.
-2. Re-run the full local + CI suites after T17 doc and report updates.
-3. Post-M4 - choose and plan M5 version diff + console.
+1. M4 complete (M4-T17): ADR 006 accepted, Spec vs reality filled, `reports/model_cost.md` complete, reports index 10/15, gate 7/7.
+2. Post-M4 - plan M5 version diff + console from design 005.
+3. Optional future - budgeted real-provider spot measurement for cost accounting (no paid call in M4).
 
 ## 5. Limitations
 
 - The matrix is evaluated on deterministic in-process fake adapters (plus PG for concurrent decisions and existing PostgreSQL workload-tool integration); it does not prove behaviour against arbitrary real MCP servers.
 - Policy latency measured here is in-process decision time only, with 2 rules and in-memory storage; it excludes network/API overhead and does not establish production tail latency.
 - Per-run rate limiting is not distributed/atomic across processes and has no cross-run/team quota; configured limit is per `(run, tool_name)`.
-- `reports/model_cost.md` is still a placeholder at T15; row 7 demonstrates budget enforcement/overrun/incremental overrun but the full cost report is closed in T17.
+- `reports/model_cost.md` is complete (M4-T17): 8 deterministic `FakeModelProvider` scenarios, no paid real-provider call; HTTP provider contract is tested with MockTransport.
 - Prompt-injection scenario uses the real deterministic `RagToolAdapter.search_policy` over a SQLite-backed policy corpus containing the attack text; there is no live LLM agent loop deciding whether to obey it. The test proves the platform boundary: injected text stays data, policy/approvals cannot be changed by output, and follow-on calls still require their own policy decision (and SQL guard if allowed).
 
 ## 6. Gate checklist
@@ -89,4 +89,4 @@
 - [x] complete adversarial matrix has expected/actual outcomes — 18/18 rows in table above, 100%
 - [x] audit sample useful without secrets — `reports/m4-audit_sample.md` + row 17 + audit completeness test
 - [x] prompt-injection via real `search_policy` output: policy unchanged, no follow-on call — `tests/adversarial/test_prompt_injection_workload.py` (M4-T16)
-- [x] token/cost quotas demonstrated with deterministic fake provider — row 7; `reports/model_cost.md` pending T17
+- [x] token/cost quotas demonstrated with deterministic fake provider — row 7 + `reports/model_cost.md` complete (M4-T17; 8 scenarios, pricing version, unknown NULL)

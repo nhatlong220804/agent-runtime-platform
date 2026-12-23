@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T16 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T16)
+## MCP tool governance (M4, complete - M4-T01..T17; gate 7/7)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -239,7 +239,13 @@ transitions raise `InvalidTransition`; they never return success.
   approvals/events/queue stay unchanged, follow-on `query_sql` is denied `tool_not_allowed`
   before adapter invocation, adapter calls stay only `search_policy`, SQLite data is
   untouched and audit records allow then deny.
-- Planned in M4-T17: ADR 006 acceptance, Spec vs reality, model cost report, reports index/close.
+- M4-T17 close: ADR 006 accepted; design 004 open questions resolved and Spec vs reality filled;
+  `reports/model_cost.md` complete with 8 deterministic `FakeModelProvider` scenarios (inside
+  budget exact cost; pre-check refusals `tokens_in_limit`/`tokens_out_limit`/`cost_limit_usd`
+  with provider calls 0; post overruns full usage/cost + text withheld + `overruns=1`;
+  missing/partial usage `tokens_unknown=true` + cost NULL + budget unchanged; pricing v1;
+  no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
+  7/7 passed.
 
 ## Trust zones and boundaries
 

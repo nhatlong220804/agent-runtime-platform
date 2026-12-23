@@ -103,7 +103,10 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   `overrun=true` records the provider usage, withholds text and increments `overruns`;
   `tokens_unknown` has NULL cost and no budget delta; `provider_error` records a safe detail and
   no raw exception text. Provider URL/key come from env only (`MODEL_PROVIDER_URL`,
-  `MODEL_PROVIDER_API_KEY`); rotate the key via env, never store it in DB/logs.
+  `MODEL_PROVIDER_API_KEY`); rotate the key via env, never store it in DB/logs. Deterministic
+  cost evidence: `scripts/model_cost_sample.py` (pricing `v1`, 8 scenarios, fake provider; no
+  paid API call; report `reports/model_cost.md`). For a real provider, set pricing JSON,
+  usage limits and env key, then verify `model_calls` shows provider usage or `tokens_unknown`.
 - RAG workload tool failures (`search_policy`/`query_sql` through `RagToolAdapter`):
   `schema_invalid` is rejected before the adapter (query 1-512 chars, `k` 1..10, sql
   1-2048 chars); `query_rejected` means the read-only SQL guard refused the statement

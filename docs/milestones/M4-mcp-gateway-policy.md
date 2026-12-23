@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M4-T01..T16 complete (16/17 tasks): enums/order; registry/policy migration; registry API; adapters; gateway call path; result envelope validation, secret/PII redaction, 256 KiB raw / 32 KiB model caps with `truncated=true`, safe summary persisted (raw never stored) and injection-stays-data tests; deterministic rule matching (priority, deny > require_approval > allow ties, conditions), versioned admin API and fail-closed policy errors; approval rows with `blocked` run suspension, `approval.requested` event and released worker lease; approval list + decide API (idempotent repeat, 409 conflict/expired/stale, decision audit, one-time `used_at` consume guard); persisted `runs.state` step cursor + resume job re-entering the same attempt token (`run.resumed`) and executing the approved tool once; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check, atomic post-accounting, overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + HTTP provider, input/output/cost pre-check, pre/post budget-exceeded outcomes, unknown usage and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` via `RagToolAdapter` with limits and `mcp-sql-agent` SQL guard (allowlist, LIMIT clamp, `mode=ro`, statement deadline); tool-call history `GET /runs/{id}/tool-calls` + sanitised `GET /audit?run_id=` query with read-time redaction and supporting audit sample report; full adversarial matrix 18/18 named tests, per-`(run, tool)` rate limit enforcement and complete `reports/policy_adversarial.md`; prompt-injection scenario through real `search_policy` output verified (policy/approvals unchanged, no follow-on call, DB unchanged) |
+| Status | complete - M4-T01..T17 complete (17/17 tasks; gate 7/7 passed): enums/order; registry/policy migration; registry API; adapters; gateway call path; result envelope validation, secret/PII redaction, 256 KiB raw / 32 KiB model caps with `truncated=true`, safe summary persisted (raw never stored) and injection-stays-data tests; deterministic rule matching (priority, deny > require_approval > allow ties, conditions), versioned admin API and fail-closed policy errors; approval rows with `blocked` run suspension, `approval.requested` event and released worker lease; approval list + decide API (idempotent repeat, 409 conflict/expired/stale, decision audit, one-time `used_at` consume guard); persisted `runs.state` step cursor + resume job re-entering the same attempt token (`run.resumed`) and executing the approved tool once; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check, atomic post-accounting, overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + HTTP provider, input/output/cost pre-check, pre/post budget-exceeded outcomes, unknown usage and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` via `RagToolAdapter` with limits and `mcp-sql-agent` SQL guard (allowlist, LIMIT clamp, `mode=ro`, statement deadline); tool-call history `GET /runs/{id}/tool-calls` + sanitised `GET /audit?run_id=` query with read-time redaction and supporting audit sample report; full adversarial matrix 18/18 named tests, per-`(run, tool)` rate limit enforcement and complete `reports/policy_adversarial.md`; prompt-injection scenario through real `search_policy` output verified (policy/approvals unchanged, no follow-on call, DB unchanged); deterministic fake model-cost report complete (8 scenarios), Spec vs reality filled, ADR 006 accepted |
 | Milestone | M4 of 6 |
 | Objective | Govern every model/tool action with validated inputs, explicit authorization, bounded cost and auditable outcomes |
 | Dependencies | M1-M3 gates passed |
 | Design | [004-mcp-gateway-policy.md](../design/004-mcp-gateway-policy.md) |
 | ADR | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
-| Reports | `reports/policy_adversarial.md` complete (M4-T15, extended M4-T16 real `search_policy` prompt-injection: 18/18 rows, latency p50/p95, fail-closed, approvals, tools, audit, real injection); `reports/m4-audit_sample.md` complete (M4-T14 supporting); `reports/model_cost.md` not started |
+| Reports | `reports/policy_adversarial.md` complete (M4-T15, extended M4-T16 real `search_policy` prompt-injection: 18/18 rows, latency p50/p95, fail-closed, approvals, tools, audit, real injection); `reports/model_cost.md` complete (M4-T17: 8 deterministic fake scenarios, pricing v1, unknown NULL, overruns); `reports/m4-audit_sample.md` complete (M4-T14 supporting) |
 | Effort | 6-9 focused sessions; adversarial matrix is written before implementation |
 
 ## 1. Why this slice
@@ -121,13 +121,13 @@ output_bytes, latency_ms, truncated}` — `data` is untrusted data and never cha
 
 ## 7. Acceptance gate
 
-- [ ] schema/registration/policy/order tests pass, including fail-closed privileged behaviour;
-- [ ] actual RAG read-only tools execute through the gateway with enforced bounds;
-- [ ] approval blocks and resumes correctly, including stale/expired/replayed decisions;
-- [ ] token/cost quotas and reporting demonstrated with a local/mock model or measured API;
-- [ ] complete adversarial matrix has expected/actual outcomes;
-- [ ] audit sample is useful without secrets or sensitive raw content;
-- [ ] existing lifecycle, recovery and sandbox tests remain green.
+- [x] schema/registration/policy/order tests pass, including fail-closed privileged behaviour — `tests/adversarial/test_policy_matrix.py`, `tests/unit/test_policy_*.py`, `tests/api/test_policies_api.py`, PG suites;
+- [x] actual RAG read-only tools execute through the gateway with enforced bounds — `tests/integration/test_workload_tools_postgres.py`, matrix row 4, real `search_policy` injection test;
+- [x] approval blocks and resumes correctly, including stale/expired/replayed decisions — `tests/unit/test_approval_resume.py`, `tests/api/test_approvals_api.py`, matrix rows 9–13 incl. PG concurrency;
+- [x] token/cost quotas and reporting demonstrated with a local/mock model or measured API — `reports/model_cost.md` (8 deterministic fake scenarios; pre-check refusals, post overrun `overruns=1`, `tokens_unknown` NULL), `tests/unit/test_model_cost_sample_script.py`, `tests/unit/test_model_budgets.py`, `tests/unit/test_model_gateway.py`, PG budget tests;
+- [x] complete adversarial matrix has expected/actual outcomes — `reports/policy_adversarial.md` 18/18 rows (100%), including real `search_policy` prompt injection (M4-T16);
+- [x] audit sample is useful without secrets or sensitive raw content — `reports/m4-audit_sample.md`, matrix row 17, audit completeness test 4/4;
+- [x] existing lifecycle, recovery and sandbox tests remain green — local full run 530 non-integration collected (525 passed, 5 Windows-only skips) + 79 integration passed, ruff clean; CI green after push.
 
 ## 8. Evidence to publish
 
