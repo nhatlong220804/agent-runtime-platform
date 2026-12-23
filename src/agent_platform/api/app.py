@@ -21,7 +21,11 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
-from ..mcp.gateway import ToolGateway
+from ..mcp.gateway import (
+    DEFAULT_TOOL_TIMEOUT_SECONDS,
+    DEFAULT_TOOL_TIMEOUTS,
+    ToolGateway,
+)
 from ..mcp.registry import McpRegistry
 from ..model.budgets import BudgetService
 from ..model.gateway import ModelGateway
@@ -119,6 +123,8 @@ def create_app(
         approval_service=approval_service,
         approval_ttl_seconds=settings.approval_ttl_seconds,
         run_service=service,
+        default_timeout_seconds=DEFAULT_TOOL_TIMEOUT_SECONDS,
+        tool_timeouts=DEFAULT_TOOL_TIMEOUTS,
     )
 
     app = FastAPI(

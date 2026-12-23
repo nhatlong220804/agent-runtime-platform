@@ -104,6 +104,14 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   `tokens_unknown` has NULL cost and no budget delta; `provider_error` records a safe detail and
   no raw exception text. Provider URL/key come from env only (`MODEL_PROVIDER_URL`,
   `MODEL_PROVIDER_API_KEY`); rotate the key via env, never store it in DB/logs.
+- RAG workload tool failures (`search_policy`/`query_sql` through `RagToolAdapter`):
+  `schema_invalid` is rejected before the adapter (query 1-512 chars, `k` 1..10, sql
+  1-2048 chars); `query_rejected` means the read-only SQL guard refused the statement
+  (write/DDL/multi-statement keyword, non-allowlisted table, bad LIMIT) and no data changed;
+  `query_failed` is a SQLite execution error after the guard; `timeout` is the gateway or
+  statement deadline (search 5 s, SQL 3 s; gateway default 10 s). The SQL tool opens SQLite
+  `mode=ro` with an authorizer and allowlist - do not widen the allowlist during an incident
+  without recording who changed it and why. The guard is adapted from `mcp-sql-agent` (MIT).
 
 ## 6. PostgreSQL outage
 

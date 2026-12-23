@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T12 implemented — policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; 12/17 tasks) |
+| Status | in progress (M4-T01..T13 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; 13/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -317,15 +317,32 @@ needs approval, the worker writes `blocked` and exits cleanly; the worker slot i
 decision, the approval is marked `stale` and cannot authorise the new attempt (409
 `approval_stale`); the tool call must be requested again under the new attempt.
 
-### 5.6 Existing RAG tools through the gateway
+### 5.6 Existing RAG tools through the gateway (M4-T13)
 
 Both tools are registered as pinned versions and invoked via the gateway, with their own limits:
 
-- `search_policy(query, filters, k)` — read-only; `query` length <= 512 chars; `k` 1-10; own 5 s
-  timeout; returns citations and text; returned text is untrusted data.
-- `query_sql(sql)` — reuses `mcp-sql-agent`'s read-only guard and `mode=ro` connection; adds
-  allowlisted tables, mandatory `LIMIT` clamp, statement timeout, parameterisation where used.
-  The gateway never retries a SQL call automatically after a `policy_unavailable` denial.
+- `search_policy(query, filters?, k?)` - read-only, deterministic in-process lexical search over
+  policy documents (`mcp/adapters/rag.py` `RagToolAdapter`): `query` 1..512 chars, `k` 1..10
+  (default 5), optional exact `doc_id` or case-insensitive `title` filter; own 5 s deadline;
+  returns `query`, `count`, `results` (`doc_id`/`title`/`score`/`text`) and `citations`
+  (`doc_id`/`title`). Returned text is untrusted data.
+- `query_sql(sql)` - reuses the `mcp-sql-agent` read-only guard, adapted into
+  `mcp/adapters/sql_guard.py` (MIT, vendored because the prior repo is not a platform
+  dependency): single SELECT/WITH statement, write/DDL keywords rejected outside string
+  literals, explicit table allowlist, mandatory integer `LIMIT` appended or clamped to
+  `QUERY_SQL_MAX_ROWS=200`; `sql` 1..2048 chars. Opens SQLite `mode=ro` with
+  `PRAGMA query_only=ON`, an authorizer allowing only SELECT/READ on allowlisted tables/basic
+  functions/recursive CTE, and a progress-handler statement deadline (default 3 s). Writes or
+  disallowed tables return envelope `error_code=query_rejected`; guard misses still fail closed
+  at the engine; SQL errors are typed `query_failed`; timeout maps to gateway `timeout`.
+  No query parameters are exposed in this tool signature; the gateway never retries a SQL call
+  automatically after a `policy_unavailable` denial.
+- Gateway timeout enforcement (`mcp/gateway.py`): `default_timeout_seconds` (10 s in app/worker
+  wiring, bounded up to 120 s) with per-tool `tool_timeouts` (`search_policy` 5 s,
+  `query_sql` 3 s); invocation runs in a bounded future and a timeout becomes outcome `failed`
+  with reason/envelope `timeout` and an audit decision `error`. Schema/size/ownership/policy
+  checks still run before any adapter call, and tool calls/audit rows record actor, run,
+  attempt, tool/version, policy rule/version and decision.
 
 ### 5.7 Adversarial test matrix
 

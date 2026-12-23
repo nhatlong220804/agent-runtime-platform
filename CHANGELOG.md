@@ -5,6 +5,31 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T13 `search_policy` + `query_sql` through the gateway with limits (2026-12-23)
+
+- `mcp/adapters/sql_guard.py`: read-only SQL guard reused/adapted from `mcp-sql-agent` (MIT):
+  single SELECT/WITH statement, write/DDL keyword rejection outside string literals, explicit
+  table allowlist, mandatory integer `LIMIT` clamped/appended; `open_read_only` (`mode=ro`,
+  `PRAGMA query_only=ON`), SQLite authorizer (SELECT/READ allowlisted tables/functions/recursive
+  CTE only) and table discovery helper.
+- `mcp/adapters/rag.py` `RagToolAdapter`: deterministic `search_policy` (query <= 512 chars,
+  `filters` doc_id/title, `k` 1..10, 5 s deadline, results + citations, text treated as data)
+  and read-only `query_sql` (sql <= 2048 chars, allowlisted tables, 200-row clamp, 3 s
+  statement deadline via progress handler, typed `query_rejected`/`query_failed`/`timeout`);
+  ping and discovery return both tools with `risk_class=read_only` schemas.
+- `mcp/gateway.py`: optional `default_timeout_seconds` (10 s in app/worker wiring) and
+  `tool_timeouts` (`search_policy` 5 s, `query_sql` 3 s) with bounded invocation; timeout maps
+  to outcome `failed`, reason/envelope `timeout` and audit decision `error`; value validation
+  bounded at 120 s.
+- Tests: `tests/unit/test_rag_tools.py` (6), `tests/unit/test_gateway_timeout.py` (1),
+  `tests/api/test_workload_tools_api.py` (3), PostgreSQL
+  `tests/integration/test_workload_tools_postgres.py` (1: both tools succeeded, schema/SQL
+  limits enforced, persisted tool_calls/audit rows with rule/version). Local: 502
+  non-integration (497 passed, 5 Windows-only skips), 77 integration passed, ruff clean.
+- Docs: design 004 §5.6, M4 milestone, TASK_BOARD (M4 13/17, total 65/95), STATUS, README/
+  ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes Vietnamese log,
+  M4 session log, CHANGELOG.
+
 ### Added - M4-T12 model gateway wrapper, pre/post budget outcomes and budget read API (2026-12-23)
 
 - `model/providers.py`: deterministic `FakeModelProvider` and `OpenAICompatibleProvider`

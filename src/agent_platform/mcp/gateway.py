@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -30,6 +31,24 @@ from .envelope import ResultEnvelopeError, build_result_envelope
 from .schema import validate_arguments
 
 DEFAULT_ARGS_MAX_BYTES = 16 * 1024
+DEFAULT_TOOL_TIMEOUT_SECONDS = 10.0
+MAX_TOOL_TIMEOUT_SECONDS = 120.0
+DEFAULT_TOOL_TIMEOUTS: dict[str, float] = {
+    "search_policy": 5.0,
+    "query_sql": 3.0,
+}
+
+
+def _validate_timeout(name: str, value: Any) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 < float(value) <= MAX_TOOL_TIMEOUT_SECONDS
+    ):
+        raise ValueError(
+            f"{name} must be a positive timeout up to {MAX_TOOL_TIMEOUT_SECONDS:g}s"
+        )
+    return float(value)
 
 
 @dataclass(frozen=True)
@@ -90,6 +109,8 @@ class ToolGateway:
         approval_service: Any = None,
         approval_ttl_seconds: int = 86_400,
         run_service: Any = None,
+        default_timeout_seconds: float | None = None,
+        tool_timeouts: dict[str, float] | None = None,
     ) -> None:
         if args_max_bytes <= 0:
             raise ValueError("args_max_bytes must be positive")
@@ -100,6 +121,15 @@ class ToolGateway:
         self.clock = clock or SystemClock()
         self.args_max_bytes = args_max_bytes
         self.approval_ttl_seconds = approval_ttl_seconds
+        self.default_timeout_seconds = (
+            _validate_timeout("default_timeout_seconds", default_timeout_seconds)
+            if default_timeout_seconds is not None
+            else None
+        )
+        self.tool_timeouts = {
+            str(name): _validate_timeout(f"tool_timeouts[{name!r}]", timeout)
+            for name, timeout in (tool_timeouts or {}).items()
+        }
         self.policy = (
             policy_service
             if policy_service is not None
@@ -601,8 +631,23 @@ class ToolGateway:
         advance_cursor: bool = False,
     ) -> GatewayResult:
         failure_reason: str | None = None
+        timeout = self.tool_timeouts.get(
+            tool.name, self.default_timeout_seconds
+        )
         try:
-            adapter_result = self.adapter.call_tool(server, tool.name, arguments)
+            if timeout is None:
+                adapter_result = self.adapter.call_tool(
+                    server, tool.name, arguments
+                )
+            else:
+                executor = ThreadPoolExecutor(max_workers=1)
+                future = executor.submit(
+                    self.adapter.call_tool, server, tool.name, arguments
+                )
+                try:
+                    adapter_result = future.result(timeout=timeout)
+                finally:
+                    executor.shutdown(wait=False, cancel_futures=True)
         except TimeoutError:
             failure_reason = ReasonCode.TIMEOUT.value
             adapter_result = AdapterCallResult(

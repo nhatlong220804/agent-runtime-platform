@@ -93,7 +93,7 @@ or a report line.
 | M4-T10 | S3 Policy | Resume job: same attempt token, persisted step cursor | T09 | done |
 | M4-T11 | S4 Budgets | run_budgets, model_calls, pricing version, unknown flag | T10 | done |
 | M4-T12 | S4 Budgets | Model gateway pre-check + post-accounting + limits | T11 | done |
-| M4-T13 | S5 Workload | Register/call search_policy + query_sql with limits | T06 | todo |
+| M4-T13 | S5 Workload | Register/call search_policy + query_sql with limits | T06 | done |
 | M4-T14 | S5 Workload | Tool-call history + audit endpoint (sanitised) | T05 | todo |
 | M4-T15 | S6 Adversarial | Full adversarial matrix as named tests + report | T10,T12,T13 | todo |
 | M4-T16 | S6 Adversarial | Prompt-injection via real search_policy output; no follow-on action | T13 | todo |
@@ -142,7 +142,7 @@ or a report line.
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
-| M4 | 17 | 12 |
+| M4 | 17 | 13 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **64** |
+| **Total** | **95** | **65** |

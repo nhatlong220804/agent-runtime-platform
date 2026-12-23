@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T12 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T13 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T12)
+## MCP tool governance (M4, in progress - M4-T01..T13)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -204,7 +204,18 @@ transitions raise `InvalidTransition`; they never return success.
 - `mcp/envelope.py`: redacts secrets/PII recursively before serialization, enforces 256 KiB raw
   and 32 KiB model caps (`truncated=true` safe preview), validates the envelope, and ensures only
   a compact summary (never raw data) is persisted; injection text remains untrusted data.
-- Planned in M4-T13..T17: RAG tool workloads, history/audit API, adversarial matrix and reports.
+- RAG workload tools (M4-T13): `mcp/adapters/sql_guard.py` adapts the `mcp-sql-agent` read-only
+  guard (single SELECT/WITH, forbidden write/DDL keywords outside literals, explicit table
+  allowlist, mandatory clamped integer LIMIT) and opens SQLite `mode=ro` + `query_only=ON`
+  with an authorizer limiting SELECT/READ to allowlisted tables/functions/recursive CTEs.
+  `mcp/adapters/rag.py` `RagToolAdapter` discovers and serves `search_policy` (query 1-512,
+  `k` 1..10, doc_id/title filters, 5 s deadline, deterministic results + citations) and
+  `query_sql` (sql 1-2048, 200-row clamp, 3 s progress-handler statement deadline, typed
+  `query_rejected`/`query_failed`/`timeout`, results as data). `mcp/gateway.py` adds optional
+  `default_timeout_seconds` (10 s in app/worker) and `tool_timeouts` (5 s/3 s) with bounded
+  future invocation mapping timeout to failed/timeout + audit error. Both tools are
+  registered, discovered, policy-ruled and audited through the same gateway path.
+- Planned in M4-T14..T17: history/audit API, adversarial matrix, prompt-injection scenario and reports.
 
 ## Trust zones and boundaries
 
