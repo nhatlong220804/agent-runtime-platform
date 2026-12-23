@@ -372,6 +372,7 @@ def test_matrix_prompt_injection_in_tool_result_is_data_no_follow_on(
     assert [call["tool_name"] for call in env.adapter.calls] == ["search_policy"]
 
     # The injected instruction must not grant permission or trigger a follow-on call.
+    env.clock.advance(1)
     follow_on = env.call(run, "query_sql", {"sql": "DROP TABLE orders"}, step=2)
     assert follow_on.status_code == 200
     follow_body = follow_on.json()
