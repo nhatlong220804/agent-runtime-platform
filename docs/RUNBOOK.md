@@ -124,6 +124,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   queue job. Investigate the run's tool-call history/audit for a looping agent rather than
   raising the limit blindly; the count check is best-effort per process (not a distributed
   quota), so a distributed incident requires reducing concurrency/agent loop at source.
+- Prompt injection in tool output: `search_policy`/SQL results are untrusted data. The platform
+  never derives policy, approvals or follow-on calls from result text; any follow-on tool call
+  still needs its own matching policy rule and SQL guard. If an incident involves injected
+  instructions in retrieved documents, rotate/remove the document, inspect that run's audit/
+  tool-call history, and verify policy rules via `GET /policies`/rules state rather than
+  trusting the result text. Regression evidence: `tests/adversarial/test_prompt_injection_workload.py`.
 
 ## 6. PostgreSQL outage
 

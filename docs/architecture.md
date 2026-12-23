@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T15 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T16 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T15)
+## MCP tool governance (M4, in progress - M4-T01..T16)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -233,7 +233,13 @@ transitions raise `InvalidTransition`; they never return success.
   queue); count is best-effort per process (documented limitation).
   `reports/policy_adversarial.md` records 18/18 expected vs actual, policy latency p50
   0.0162 ms / p95 0.0200 ms, fail-closed and audit completeness.
-- Planned in M4-T16..T17: prompt-injection via real `search_policy` output, M4 close/reports.
+- Real prompt-injection scenario (M4-T16): `tests/adversarial/test_prompt_injection_workload.py`
+  runs `RagToolAdapter.search_policy` over a SQLite-backed corpus containing an instruction to
+  `DROP TABLE orders`; the text is returned unchanged as untrusted `data`, policy rules and
+  approvals/events/queue stay unchanged, follow-on `query_sql` is denied `tool_not_allowed`
+  before adapter invocation, adapter calls stay only `search_policy`, SQLite data is
+  untouched and audit records allow then deny.
+- Planned in M4-T17: ADR 006 acceptance, Spec vs reality, model cost report, reports index/close.
 
 ## Trust zones and boundaries
 

@@ -96,7 +96,7 @@ or a report line.
 | M4-T13 | S5 Workload | Register/call search_policy + query_sql with limits | T06 | done |
 | M4-T14 | S5 Workload | Tool-call history + audit endpoint (sanitised) | T05 | done |
 | M4-T15 | S6 Adversarial | Full adversarial matrix as named tests + report | T10,T12,T13 | done |
-| M4-T16 | S6 Adversarial | Prompt-injection via real search_policy output; no follow-on action | T13 | todo |
+| M4-T16 | S6 Adversarial | Prompt-injection via real search_policy output; no follow-on action | T13 | done |
 | M4-T17 | S6 Close | ADR 006 accepted; Spec vs reality; M1-M3 green | T14-T16 | todo |
 
 ## M5 — Version diff + console (13 tasks)
@@ -142,7 +142,7 @@ or a report line.
 | M1 | 21 | 21 |
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
-| M4 | 17 | 15 |
+| M4 | 17 | 16 |
 | M5 | 13 | 0 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **67** |
+| **Total** | **95** | **68** |

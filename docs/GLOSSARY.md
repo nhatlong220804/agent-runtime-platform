@@ -34,7 +34,7 @@ Terms used consistently across designs, milestones, reports and code.
 | **Pricing version** | Label of the pricing config used for a `model_calls` cost row, so cost numbers reproduce after prices change. |
 | **`tokens_unknown`** | Flag set when a provider gives no usage data; cost is null, never zero. |
 | **Tool result envelope** | Typed wrapper for every tool call: status, tool name/version, data, error code, output count/bytes, latency, truncated. `data` is untrusted data. |
-| **Prompt injection** | Malicious instruction text inside tool output/documents. Treated as data; must not change policy, approvals or trigger follow-on calls. |
+| **Prompt injection** | Malicious instruction text inside tool output/documents. Treated as data; must not change policy, approvals or trigger follow-on calls. Verified with real `search_policy` output in `tests/adversarial/test_prompt_injection_workload.py` (M4-T16). |
 | **Run budget** | Per-run token in/out and USD cost limits with used counters and `overruns`; pre-check refuses `budget_exceeded`, post-accounting records actual usage and overruns. |
 | **tokens_unknown** | `model_calls` flag when provider usage data is missing; `cost_usd` is NULL (never zero) and budget usage is not changed. |
 | **Model gateway** | Wrapper around model providers: pre-check input/output/cost budgets, invoke fake or OpenAI-compatible HTTP provider, post-account exact usage; returns `succeeded`/`budget_exceeded`/`tokens_unknown`/`provider_error`. |
