@@ -5,6 +5,32 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M4-T15 adversarial matrix, rate limiting and policy adversarial report (2026-12-23)
+
+- `tests/adversarial/test_policy_matrix.py`: every design-004 §5.7 row as a named
+  `test_matrix_*` test (17 non-integration rows) plus `test_report_*` tests for policy
+  evaluation latency p50/p95 and audit completeness (19 tests).
+- `tests/adversarial/test_decide_concurrency_postgres.py` (1 integration test): two
+  concurrent conflicting approval decisions on PostgreSQL — one wins, the other raises
+  `decision_conflict`/409, one decision audit row.
+- `tests/unit/test_tool_rate_limit.py` (2): per-`(run, tool)` limit, denied calls do not
+  consume budget, new run fresh budget, validation and `TOOL_MAX_CALLS_PER_RUN` env.
+- Rate limiting in `ToolGateway` (`max_calls_per_tool_per_run`, default 20; settings/env
+  `tool_max_calls_per_run`/`TOOL_MAX_CALLS_PER_RUN`): before approval/invoke, admitted
+  calls (`awaiting_approval`/`running`/`succeeded`/`failed`/`timeout`) are counted per
+  `(run, tool)`; over-limit calls are denied `rate_limited`, tool_call status
+  `budget_exceeded`, audit `deny` with matched policy rule/version, no provider call and
+  no queue enqueue. App/worker wiring pass the setting; best-effort per-process count is
+  documented as a limitation.
+- `reports/policy_adversarial.md` complete: expected vs actual 18/18 (100%), policy latency
+  p50 0.0162 ms / p95 0.0200 ms (<10 ms budget), fail-closed 1/1, approval lifecycle rows
+  9-13, real workload-tool integration, audit completeness 4/4, audit sample; full local
+  suite: 527 non-integration collected (522 passed, 5 Windows-only skips), 79 integration
+  passed, ruff clean.
+- Docs: design 004 §5.11/§9, M4 milestone, TASK_BOARD (M4 15/17, total 67/95), STATUS,
+  README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, reports index (9/15
+  gate reports), design_notes Vietnamese log, M4 session log, `.env.example`.
+
 ### Added - M4-T14 tool-call history API, sanitised audit query and audit sample (2026-12-23)
 
 - `api/audit.py` + app wiring: `GET /runs/{run_id}/tool-calls` returns `{run_id, items,

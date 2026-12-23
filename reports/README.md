@@ -4,10 +4,10 @@ Every report answers the same four questions in the same order: **Measured / Wor
 Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
 measurements yet is `in progress`, not passed. Numbers in the README or docs must link to a report here.
 
-**Status (2026-12-23): 8 of 15 gate reports complete (`m1-verification.md`, `m2-environment.md`,
+**Status (2026-12-23): 9 of 15 gate reports complete (`m1-verification.md`, `m2-environment.md`,
 `snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`,
-`event_query.md`, `chaos.md`); M4 supporting audit sample `m4-audit_sample.md` complete
-(M4-T14, not one of the 15 gate reports); `policy_adversarial.md` and `model_cost.md` not
+`event_query.md`, `chaos.md`, `policy_adversarial.md`); M4 supporting audit sample
+`m4-audit_sample.md` complete (M4-T14, not one of the 15 gate reports); `model_cost.md` not
 started.**
 
 ## Milestone gate reports
@@ -23,7 +23,7 @@ started.**
 | [event_query.md](event_query.md) | M3 | What is the query plan and p95 for paginated event/history queries at 100k events? | complete — 100k events (M3-T14) | 5,000 runs / 100,000 events; all six HTTP scenarios p95 6.9–11.6 ms (< 200 ms met); deep offset 11.61 ms vs deep cursor 6.96 ms; EXPLAIN plans use `ix_run_events_run_seq` and `ix_runs_status_lease_expires`; no index migration needed |
 | [m3-observability.md](m3-observability.md) | M3 | Do traces per attempt, low-cardinality metrics and JSON logs correlate correctly? | complete — telemetry sanity (M3-T10..T12) | Span tree `run.create`→`queue.enqueue`→`worker.claim`→`sandbox.execute`→`worker.complete` with run_id/attempt attrs + RQ job meta traceparent + `runs.trace_id`; 10 metric names with bounded labels, `/metrics` sample 64 lines (<=350 test bound), forbidden labels absent; scripted event taxonomy incl. reaper recovery; JSON log sample redacted |
 | [m4-audit_sample.md](m4-audit_sample.md) | M4 (supporting) | Does history/audit expose actor/run/attempt/tool/version/decision/reason without raw data or secrets? | complete - M4-T14 supporting evidence (not counted in 15 gate reports) | 4 audit rows + 3 history rows captured from deterministic in-memory run; redacted legacy meta + summary proof; 3 API + 1 unit script + 1 PG tests; unknown/malformed run 404; 506 non-integration / 78 integration local |
-| [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | not started | - |
+| [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | complete - M4-T15 | 18/18 matrix rows pass (100%); policy latency p50 0.0162 ms / p95 0.0200 ms (<10 ms budget); fail-closed 1/1 `policy_unavailable`; approval lifecycle rows 9-13 incl. PG concurrent conflict 409; real search_policy+query_sql integration audited; audit 4/4 rows complete; rate limit default 20 per (run,tool) added in T15; 527 non-integration (522 passed, 5 Windows skips) / 79 integration local |
 | [model_cost.md](model_cost.md) | M4 | Are per-run budgets pre-checked, post-accounted, versioned and honest about unknown? | not started | — |
 | [version_diff.md](version_diff.md) | M5 | Do two real RAG versions produce a paired, explainable diff (≥1 regression or honest negative)? | not started | — |
 | [console_e2e.md](console_e2e.md) | M5 | Do run list, timeline and diff work in Playwright incl. states and a11y basics? | not started | — |

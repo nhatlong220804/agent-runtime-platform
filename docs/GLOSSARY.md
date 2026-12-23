@@ -43,6 +43,8 @@ Terms used consistently across designs, milestones, reports and code.
 | **RagToolAdapter** | In-process `ToolAdapter` exposing `search_policy` and `query_sql`; discovered with schemas (`risk_class=read_only`) and called only via the gateway. |
 | **Tool-call history** | Read-only `GET /runs/{id}/tool-calls` view of persisted calls: status, policy rule id/version/effect, latency, policy decision, approval binding and compact summaries; no raw output/arguments. |
 | **Audit query** | Read-only `GET /audit?run_id=` view of sanitised `audit_events`: actor, run, attempt, action, tool/version, decision, reason_code, approval_id, latency and sanitised meta; sensitive keys/credentials/e-mail redacted at read time. |
+| **Tool rate limit** | Per-`(run, tool)` admitted-call budget (`TOOL_MAX_CALLS_PER_RUN`, default 20): over-limit calls are denied `rate_limited` with tool_call `budget_exceeded` and audit deny before provider invocation; no queue enqueue. Best-effort per process, not a distributed quota. |
+| **Adversarial matrix** | Named tests in `tests/adversarial/` mapping each design-004 §5.7 threat row to expected vs actual outcome, recorded in `reports/policy_adversarial.md`. |
 | **Agent version** | M5 immutable config row (`version`, `model`, `prompt_ref`, `tools`, `settings`) with `config_hash = sha256(canonical JSON)`. |
 | **Fixture set** | M5 named, versioned, content-hashed list of inputs (from `rag-banking-assistant` golden set + small deterministic fixtures). |
 | **Diff job** | M5 async job comparing base and candidate versions on the same fixture set: paired per-case rows, summary, exclusions, provenance. |

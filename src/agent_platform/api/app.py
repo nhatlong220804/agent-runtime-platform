@@ -126,6 +126,7 @@ def create_app(
         run_service=service,
         default_timeout_seconds=DEFAULT_TOOL_TIMEOUT_SECONDS,
         tool_timeouts=DEFAULT_TOOL_TIMEOUTS,
+        max_calls_per_tool_per_run=settings.tool_max_calls_per_run,
     )
 
     app = FastAPI(

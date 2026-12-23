@@ -118,6 +118,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   version/decision/reason_code/approval_id/latency/meta). Both return 404 `run_not_found` for
   unknown/malformed runs. Legacy sensitive meta is redacted at read time; `GET /audit` is
   unpaginated in M4, so scope it with `run_id` before exporting large histories.
+- Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
+  `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
+  `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no
+  queue job. Investigate the run's tool-call history/audit for a looping agent rather than
+  raising the limit blindly; the count check is best-effort per process (not a distributed
+  quota), so a distributed incident requires reducing concurrency/agent loop at source.
 
 ## 6. PostgreSQL outage
 

@@ -49,7 +49,7 @@ flowchart TB
   SVC -.-> OBS
 
   subgraph Later["In progress / designed (M4-M6)"]
-    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T14 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit implemented]
+    GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T15 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit implemented]
     UI[React read-only console · version diff<br/>M5]
   end
   W -.-> GW
@@ -138,7 +138,7 @@ transitions raise `InvalidTransition`; they never return success.
   redacted JSON logs. Evidence: `reports/load_test.md`, `reports/chaos.md`,
   `reports/event_query.md`, `reports/m3-observability.md`.
 
-## MCP tool governance (M4, in progress - M4-T01..T14)
+## MCP tool governance (M4, in progress - M4-T01..T15)
 
 - Locked contracts in `policy/enums.py`: policy effect/reason codes, 10-stage evaluation
   order, approval states/transitions, tool-call statuses and `run_budgets` fields.
@@ -223,7 +223,17 @@ transitions raise `InvalidTransition`; they never return success.
   `run_not_found`) and sanitise again at read time (`redact_text` + `sanitize_fields`,
   sensitive keys/Bearer/key=value/e-mail redacted). `scripts/audit_sample.py` produces the
   committed supporting sample `reports/m4-audit_sample.md`; audit listing is unpaginated in M4.
-- Planned in M4-T15..T17: adversarial matrix, prompt-injection scenario and gate reports.
+- Adversarial matrix + rate limit (M4-T15): `tests/adversarial/test_policy_matrix.py` maps
+  every §5.7 row to a named test (17 non-integration rows incl. fail-closed, injection,
+  secret redaction, model overrun, approvals, rate limit) and
+  `tests/adversarial/test_decide_concurrency_postgres.py` proves one winner / one 409
+  `decision_conflict` under PostgreSQL concurrency. `ToolGateway` enforces a per-`(run,
+  tool)` admitted-call budget default 20 (`TOOL_MAX_CALLS_PER_RUN`): over-limit calls are
+  denied `rate_limited` (tool_call `budget_exceeded`, audit rule/version, no provider call or
+  queue); count is best-effort per process (documented limitation).
+  `reports/policy_adversarial.md` records 18/18 expected vs actual, policy latency p50
+  0.0162 ms / p95 0.0200 ms, fail-closed and audit completeness.
+- Planned in M4-T16..T17: prompt-injection via real `search_policy` output, M4 close/reports.
 
 ## Trust zones and boundaries
 

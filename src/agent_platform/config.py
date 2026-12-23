@@ -100,6 +100,7 @@ class Settings:
     heartbeat_seconds: float = 5.0
     lease_ttl_seconds: float = 30.0
     approval_ttl_seconds: int = 86_400
+    tool_max_calls_per_run: int = 20
     model_tokens_in_limit: int = 8_000
     model_tokens_out_limit: int = 4_000
     model_cost_limit_usd: Decimal = Decimal("0")
@@ -140,6 +141,7 @@ class Settings:
             heartbeat_seconds=_float("HEARTBEAT_SECONDS", 5.0),
             lease_ttl_seconds=_float("LEASE_TTL_SECONDS", 30.0),
             approval_ttl_seconds=_int("APPROVAL_TTL_SECONDS", 86_400),
+            tool_max_calls_per_run=_int("TOOL_MAX_CALLS_PER_RUN", 20),
             model_tokens_in_limit=_int("MODEL_TOKENS_IN_LIMIT", 8_000),
             model_tokens_out_limit=_int("MODEL_TOKENS_OUT_LIMIT", 4_000),
             model_cost_limit_usd=_decimal("MODEL_COST_LIMIT_USD", Decimal("0")),

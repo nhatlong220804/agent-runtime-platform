@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M4-T01..T14 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; tool-call history `GET /runs/{id}/tool-calls` + sanitised audit query `GET /audit?run_id=` with read-time redaction and committed audit sample `reports/m4-audit_sample.md`; 14/17 tasks) |
+| Status | in progress (M4-T01..T15 implemented - policy enums/order; registry migration/API; adapters; gateway + `tool_calls`/`audit_events`; result envelope validation/redaction/truncation (256 KiB raw / 32 KiB model) + safe summary (no raw stored); deterministic policy rule matching/conditions, versioned admin API and fail-closed policy errors; approval rows + `blocked` suspension with `approval.requested` event and released worker lease; approval list + decide API with idempotent repeat, conflict/expiry/stale 409s, decision audit and one-time `used_at` consume guard; persisted `runs.state` step cursor, approve-enqueued resume job re-entering the same attempt token, `run.resumed` event, tool script re-entry at saved step with once-only approved execution; `run_budgets`/`model_calls` migration, versioned pricing config, pre-check and atomic post-accounting with overrun increments and `tokens_unknown` never zero; model gateway wrapper with fake + OpenAI-compatible HTTP provider, pre-call input/output/cost limits, pre/post budget-exceeded outcomes, unknown usage handling and `GET /runs/{id}/budget`; RAG workload tools `search_policy` + read-only `query_sql` through the gateway with `mcp-sql-agent` SQL guard reuse, allowlist, LIMIT clamp, statement deadline and gateway timeout enforcement; tool-call history `GET /runs/{id}/tool-calls` + sanitised audit query `GET /audit?run_id=` with read-time redaction and committed audit sample `reports/m4-audit_sample.md`; full adversarial matrix 18/18 named tests + per-`(run, tool)` rate limit enforcement and complete `reports/policy_adversarial.md`; 15/17 tasks) |
 | Milestone | [M4](../milestones/M4-mcp-gateway-policy.md) |
 | Related ADRs | [006-policy-and-approval](../adr/006-policy-and-approval.md) |
 | Measured results | not measured yet; target `reports/policy_adversarial.md`, `reports/model_cost.md` |
@@ -461,6 +461,25 @@ max_output_tokens?)` is the single model-call wrapper:
   supporting report is `reports/m4-audit_sample.md`. The audit endpoint is unpaginated in M4
   (recorded limitation).
 
+### 5.11 Adversarial matrix and rate limiting (M4-T15)
+
+`tests/adversarial/test_policy_matrix.py` maps every row of §5.7 to a named `test_matrix_*`
+test (17 non-integration rows) and `tests/adversarial/test_decide_concurrency_postgres.py`
+covers the concurrent conflicting-decision row on PostgreSQL; supporting `test_report_*`
+tests measure policy latency and audit completeness. `reports/policy_adversarial.md` records
+expected vs actual for all 18 rows (18/18 pass), p50/p95 decision latency (<10 ms budget),
+fail-closed proof, real workload-tool integration and audit sample evidence.
+
+Rate limiting implemented in `ToolGateway` and `Settings.tool_max_calls_per_run`
+(`TOOL_MAX_CALLS_PER_RUN`, default 20): before approval/invoke, a call is denied with
+`rate_limited` when the number of admitted calls for `(run_id, tool_name)` reaches the limit;
+counted statuses are `awaiting_approval`, `running`, `succeeded`, `failed`, `timeout`;
+rate-limited denials persist a `budget_exceeded` tool call with matched policy rule/version
+and an audit `deny`/`rate_limited`, never invoke the provider and never enqueue work. The
+check is a best-effort per-process count over existing `tool_calls` (no migration); it bounds
+sequential bursts and is not a distributed atomic quota. `app` and `worker` pass the setting
+into the gateway; invalid limits are rejected at construction.
+
 ## 6. Rollout and rollback
 
 - Migration additive: new tables + policy seed rows. A boot-time check refuses to start the
@@ -500,8 +519,10 @@ max_output_tokens?)` is the single model-call wrapper:
 
 ## 9. Open questions
 
-- [ ] Does M4 need a rate limiter beyond per-run budgets? Default: simple per-tool call count
-  per run (e.g., 20 calls / run) and document; a cross-run limiter is out of scope.
+- [x] Does M4 need a rate limiter beyond per-run budgets? Resolved M4-T15: simple per-`(run,
+  tool)` admitted-call count default 20 (`TOOL_MAX_CALLS_PER_RUN`); rate-limited calls are
+  denied before provider invocation and audit `rate_limited`; cross-run/distributed quotas
+  remain out of scope (best-effort per-process count check recorded as limitation).
 - [ ] Should `blocked` runs count against concurrency limits? Default: no — slots are held only
   while executing; blocked runs are durable states without a worker.
 - [ ] Is the real model provider called for `model_cost.md`, or only the deterministic fake plus

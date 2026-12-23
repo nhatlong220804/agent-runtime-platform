@@ -37,6 +37,16 @@ DEFAULT_TOOL_TIMEOUTS: dict[str, float] = {
     "search_policy": 5.0,
     "query_sql": 3.0,
 }
+DEFAULT_MAX_CALLS_PER_TOOL_PER_RUN = 20
+COUNTED_TOOL_CALL_STATUSES = frozenset(
+    {
+        ToolCallStatus.AWAITING_APPROVAL.value,
+        ToolCallStatus.RUNNING.value,
+        ToolCallStatus.SUCCEEDED.value,
+        ToolCallStatus.FAILED.value,
+        ToolCallStatus.TIMEOUT.value,
+    }
+)
 
 
 def _validate_timeout(name: str, value: Any) -> float:
@@ -111,16 +121,24 @@ class ToolGateway:
         run_service: Any = None,
         default_timeout_seconds: float | None = None,
         tool_timeouts: dict[str, float] | None = None,
+        max_calls_per_tool_per_run: int = DEFAULT_MAX_CALLS_PER_TOOL_PER_RUN,
     ) -> None:
         if args_max_bytes <= 0:
             raise ValueError("args_max_bytes must be positive")
         if approval_ttl_seconds <= 0:
             raise ValueError("approval_ttl_seconds must be positive")
+        if (
+            isinstance(max_calls_per_tool_per_run, bool)
+            or not isinstance(max_calls_per_tool_per_run, int)
+            or max_calls_per_tool_per_run <= 0
+        ):
+            raise ValueError("max_calls_per_tool_per_run must be a positive integer")
         self.repo = repository
         self.adapter = adapter
         self.clock = clock or SystemClock()
         self.args_max_bytes = args_max_bytes
         self.approval_ttl_seconds = approval_ttl_seconds
+        self.max_calls_per_tool_per_run = max_calls_per_tool_per_run
         self.default_timeout_seconds = (
             _validate_timeout("default_timeout_seconds", default_timeout_seconds)
             if default_timeout_seconds is not None
@@ -144,6 +162,21 @@ class ToolGateway:
             approval_service
             if approval_service is not None
             else ApprovalService(repository, self.clock)
+        )
+
+    def _admitted_tool_call_count(self, run_id: str, tool_name: str) -> int:
+        """Count calls for this (run, tool) that reached the tool or approval path."""
+        return sum(
+            1
+            for call in self.repo.list_tool_calls(run_id=run_id)
+            if call.tool_name == tool_name
+            and call.status in COUNTED_TOOL_CALL_STATUSES
+        )
+
+    def _rate_limited(self, run_id: str, tool_name: str) -> bool:
+        return (
+            self._admitted_tool_call_count(run_id, tool_name)
+            >= self.max_calls_per_tool_per_run
         )
 
     def _record_audit(
@@ -542,6 +575,19 @@ class ToolGateway:
                 },
             )
 
+        if (
+            self._admitted_tool_call_count(run.id, existing.tool_name)
+            > self.max_calls_per_tool_per_run
+        ):
+            return self._deny_resumed_call(
+                run=run,
+                attempt_token=attempt_token,
+                existing=existing,
+                step=step,
+                reason_code=ReasonCode.RATE_LIMITED.value,
+                approval_id=existing.approval_id,
+            )
+
         approval = (
             self.repo.get_approval(existing.approval_id)
             if existing.approval_id is not None
@@ -905,6 +951,21 @@ class ToolGateway:
         except Exception:
             decision = fail_closed_decision()
         if decision.effect is PolicyEffect.REQUIRE_APPROVAL:
+            if self._rate_limited(run.id, tool.name):
+                return self._deny(
+                    run=run,
+                    run_id=run_id,
+                    attempt_token=attempt_token,
+                    tool_name=tool.name,
+                    tool_version=tool.version,
+                    step=step,
+                    reason=ReasonCode.RATE_LIMITED,
+                    args_hash=args_hash,
+                    args_summary=args_summary,
+                    status=ToolCallStatus.BUDGET_EXCEEDED.value,
+                    policy_rule_id=decision.rule_id,
+                    rule_version=decision.rule_version,
+                )
             return self._request_approval(
                 run=run,
                 attempt_token=attempt_token,
@@ -926,6 +987,21 @@ class ToolGateway:
                 args_hash=args_hash,
                 args_summary=args_summary,
                 status=ToolCallStatus.DENIED_BY_POLICY.value,
+                policy_rule_id=decision.rule_id,
+                rule_version=decision.rule_version,
+            )
+        if self._rate_limited(run.id, tool.name):
+            return self._deny(
+                run=run,
+                run_id=run_id,
+                attempt_token=attempt_token,
+                tool_name=tool.name,
+                tool_version=tool.version,
+                step=step,
+                reason=ReasonCode.RATE_LIMITED,
+                args_hash=args_hash,
+                args_summary=args_summary,
+                status=ToolCallStatus.BUDGET_EXCEEDED.value,
                 policy_rule_id=decision.rule_id,
                 rule_version=decision.rule_version,
             )
