@@ -5,6 +5,24 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T11 accessibility pass: axe checks, keyboard e2e, manual checklist (2026-12-24)
+
+- Added `@axe-core/playwright` devDependency and `console/e2e/accessibility.spec.ts`
+  (10 Playwright tests): axe WCAG A/AA/2.1 A/AA scans (0 violations) of `/runs`,
+  `/runs/e2e-run-detail`, `/diffs`, `/diffs/diff-e2e-detail`, error/partial
+  states (`/runs/missing-run`, `/runs/e2e-run-partial`, `/diffs/diff-e2e-failed`)
+  and dark-scheme `/runs` + `/diffs/diff-e2e-detail`; status-badge non-colour
+  test (label + glyph for all seven statuses); keyboard-only filter/apply/reset
+  and pagination; diffs-page focus order; keyboard open/close case explanation
+  and retry timeline.
+- Recorded manual checklist in `console/A11Y_CHECKLIST.md` (labels, names,
+  landmarks, focus order, visible focus, keyboard operation, light/dark
+  contrast, non-colour status cues, errors, tables, untrusted text, known
+  limitations).
+- Gates: 45 Vitest passed, 22 Playwright e2e passed (5.6 s), ESLint clean,
+  `tsc --noEmit` clean; no app source/bundle-size change (`dist` JS 309.53 kB /
+  93.67 kB gzip, CSS 7.77 kB / 2.10 kB gzip). No Python changes.
+
 ### Added - M5-T10 diff view: create/select diff, detail provenance/summary/regressions/exclusions, case explanation (2026-12-24)
 
 - Console `/diffs` (`console/src/pages/DiffsPage.tsx`): available versions for an

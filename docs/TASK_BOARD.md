@@ -113,7 +113,7 @@ or a report line.
 | M5-T08 | S3 Console | Runs list: filters, pagination, badges, loading/empty/error | T07 | done |
 | M5-T09 | S3 Console | Run detail: status, error class, ordered timeline, tool calls | T07 | done |
 | M5-T10 | S3 Console | Diff view: pick versions, provenance, summary, regressions, per-case | T08 | done |
-| M5-T11 | S3 Console | Accessibility pass + axe checks | T09,T10 | todo |
+| M5-T11 | S3 Console | Accessibility pass + axe checks | T09,T10 | done |
 | M5-T12 | S4 Compare | Two real rag-banking-assistant versions; >=1 regression or honest negative | T05 | todo |
 | M5-T13 | S4 Report | version_diff.md, console_e2e.md; ADR 008/009 accepted; Spec vs reality | T11,T12 | todo |
 
@@ -143,6 +143,6 @@ or a report line.
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
-| M5 | 13 | 10 |
+| M5 | 13 | 11 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **79** |
+| **Total** | **95** | **80** |

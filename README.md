@@ -124,7 +124,11 @@ call path). Version diffing and a read-only web console are delivered in M5 (in 
 > navigating to `/diffs/:diffId`; `/diffs/:diffId` with pending auto-poll/refresh, failed
 > error-code state, provenance, summary (null as `—`, never zero), regressions, separate
 > fixed failures, exclusions, flag-filtered paginated items and per-case explanation with
-> run links/tokens/flags/codes; 12 more Vitest = 45 and 3 more Playwright = 12;
+> run links/tokens/flags/codes; 12 more Vitest = 45 and 3 more Playwright = 12), and
+> M5-T11 completes the accessibility pass (`@axe-core/playwright` WCAG 2 A/AA + 2.1 A/AA
+> scans: 0 violations on all views/states and dark scheme; keyboard focus-order and
+> operability e2e; status badges label+glyph not colour-only; manual checklist
+> `console/A11Y_CHECKLIST.md`; 10 accessibility tests, 22 Playwright total);
 > M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -234,8 +238,8 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets, M5-T04
   async diff worker/API, M5-T05 paired comparison rules, M5-T06 diff detail/paginated
   items API, M5-T07 console scaffold, M5-T08 runs list view + Playwright e2e list, M5-T09
-  run detail view + e2e timeline order and M5-T10 diff views + e2e diff flow done;
-  M5-T11..T13 pending); M6 production delivery is
+  run detail view + e2e timeline order, M5-T10 diff views + e2e diff flow and M5-T11
+  accessibility pass done; M5-T12..T13 pending); M6 production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -259,7 +263,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | Non-integration test suite (current) | **583 collected** (578 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
-| Console gates (current) | **45 Vitest tests passed** + **12 Playwright e2e passed**; ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test` |
+| Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test` |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -397,7 +401,8 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 
 CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 583
 Python non-integration tests + console `npm ci`/ESLint/`tsc --noEmit`/45 Vitest/build/Chromium
-+ 12 Playwright e2e against the deterministic harness),
++ 22 Playwright e2e against the deterministic harness, including axe and keyboard
+accessibility checks),
 `integration` (`alembic upgrade head` + 86 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
 `compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
@@ -648,7 +653,12 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   single-item API with run links/tokens/flags/codes and Close; fixtures in
   `src/fixtures/diffs.ts`; 5 DiffsPage + 7 DiffDetailPage Vitest = 45 total; Playwright
   `e2e/diff-flow.spec.ts` 3 tests = 12 total covering create→pending→auto-poll→case
-  explanation, failed diff, flag filter; build JS 309.53 kB / 93.67 kB gzip); M6 operations
+  explanation, failed diff, flag filter; build JS 309.53 kB / 93.67 kB gzip); M5-T11
+  adds the accessibility pass (`e2e/accessibility.spec.ts`: 10 more Playwright = 22 total;
+  axe WCAG 2 A/AA + 2.1 A/AA 0 violations across all routes, error/partial/failed states
+  and dark scheme; status badges label+glyph; keyboard filters/reset/pagination, diffs
+  focus order, case explanation open/close and timeline retry; manual checklist
+  `console/A11Y_CHECKLIST.md` records limitations); M6 operations
   hardening and API authentication are not built yet - the control plane assumes a single
   trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T10)
+## Version diff and console (M5, in progress - M5-T01..T11)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -330,8 +330,12 @@ transitions raise `InvalidTransition`; they never return success.
   polls pending jobs, shows failed error codes, provenance, summary (null as `—`),
   regressions/fixed failures/exclusions, flag-filtered paginated items and a per-case
   explanation fetched from the single-item endpoint; 45 Vitest + 12 Playwright tests.
-- Planned M5-T11..T13: accessibility pass (axe + manual checklist), static console service,
-  real two-version comparison and reports.
+- M5-T11 completes the accessibility pass: axe WCAG 2 A/AA + 2.1 A/AA scans (0 violations)
+  over all views, error/partial/failed states and dark scheme; keyboard focus-order and
+  operability tests; status badges label+glyph; manual checklist
+  `console/A11Y_CHECKLIST.md`; 10 accessibility tests, 22 Playwright total.
+- Planned M5-T12..T13: real two-version comparison and reports (static console service
+  follows with compose work).
 
 ## Trust zones and boundaries
 

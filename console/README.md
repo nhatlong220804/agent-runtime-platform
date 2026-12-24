@@ -23,9 +23,10 @@ emits static files to `console/dist/` and copies `public/config.js` to
 Playwright (Chromium) against `e2e/server.mjs`, a deterministic harness that
 serves `dist/`, a runtime `/config.js` pointing at `/api`, and a seeded mock
 REST API (runs list, run detail, events, tool calls, versions, fixture sets,
-diffs, diff items; 12 tests) — no database, Redis or Python server is required.
-Install the browser once with `npx playwright install chromium` (CI uses
-`--with-deps`).
+diffs, diff items; 22 tests including `e2e/accessibility.spec.ts` axe
+WCAG A/AA scans and keyboard checks) — no database, Redis or Python server is
+required. Install the browser once with `npx playwright install chromium` (CI
+uses `--with-deps`). Manual accessibility checklist: [`A11Y_CHECKLIST.md`](A11Y_CHECKLIST.md).
 
 ## Runtime configuration
 
@@ -79,7 +80,10 @@ code/message and a Retry button, and stale rows are never shown as current
 (previous requests are aborted on filter change). Status badges show a label,
 a glyph and a tone; hostile agent names render as text only.
 
-Later M5 tasks add the axe/a11y pass and the static nginx compose service.
+The CSS uses light/dark custom properties and visible `:focus-visible` rings.
+Accessibility checks live in `e2e/accessibility.spec.ts` (axe + keyboard) and
+the manual record in [`A11Y_CHECKLIST.md`](A11Y_CHECKLIST.md); the static nginx
+compose service and real two-version comparison/reports come later in M5.
 
 ## Run detail (M5-T09)
 

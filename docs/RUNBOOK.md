@@ -176,8 +176,10 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   diff and lists recent diffs; `/diffs/:diffId` shows pending/failed states,
   provenance/summary/regressions/exclusions, paginated items and per-case explanation.
   `npm run e2e` starts `e2e/server.mjs` on `127.0.0.1:4173`
-  serving `dist/` and a seeded mock API (no backend required); static nginx service comes
-  later in M5.
+  serving `dist/` and a seeded mock API (no backend required); `e2e/accessibility.spec.ts`
+  runs axe WCAG A/AA scans and keyboard checks (manual checklist in
+  `console/A11Y_CHECKLIST.md`; known limitations: no screen-reader manual session, no
+  200%/320 px zoom pass yet, filter remount focus). Static nginx service comes later.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T10 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views with provenance/summary/regressions/exclusions/case explanation + e2e diff flow; 10/13 tasks) |
+| Status | in progress (M5-T01..T11 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views + e2e diff flow, accessibility pass with axe WCAG A/AA + keyboard e2e + manual checklist; 11/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -374,6 +374,20 @@ and shows outcomes, base/candidate run links, latency, cost, tokens
 loading/error+Retry and Close. `DiffsPage.test.tsx` (5) + `DiffDetailPage.test.tsx`
 (7) + `e2e/diff-flow.spec.ts` (3: create flow pending→auto-poll result→case
 explanation, list→failed diff→back, flag filter) cover the views.
+
+M5-T11 adds the accessibility pass. `@axe-core/playwright` runs WCAG 2 A/AA
+and 2.1 A/AA scans in `console/e2e/accessibility.spec.ts` over `/runs`,
+`/runs/:id`, `/diffs`, `/diffs/:id`, the run error and partial-timeline states
+and the failed-diff state, plus dark-scheme `/runs` and diff detail: **0 axe
+violations**. Additional e2e tests verify every status badge has both label and
+glyph text (never colour-only), keyboard-only filtering/apply/reset and
+pagination, diffs-page focus order, and keyboard open/close of the case
+explanation and timeline retry. The manual checklist is recorded in
+`console/A11Y_CHECKLIST.md` (labels, names, landmarks, focus order, visible
+focus, keyboard operation, light/dark contrast, non-colour status cues, error
+context, tables, untrusted text, known limitations: no screen-reader manual
+session, no 200%/320 px zoom pass yet, filter-form remount returns focus to the
+first control, no keyboard trap; no critical issues found).
 
 ### 5.4 Failure modes
 

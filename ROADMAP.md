@@ -219,9 +219,15 @@ and navigates to `/diffs/:diffId`; detail auto-polls queued/running every 1 s wi
 with independent retry, and per-case explanation via the single-item API (run links,
 latency/cost/tokens, flags/codes/exclusions, Close). New tests: 5 DiffsPage + 7
 DiffDetailPage Vitest (45 total), 3 Playwright diff-flow tests (12 total; pending→auto-poll
-→case explanation, failed diff, flag filter); build JS 309.53 kB / 93.67 kB gzip. Next:
-M5-T11 accessibility pass (labels, focus order, contrast, non-colour cues, axe checks +
-manual checklist).
+→case explanation, failed diff, flag filter); build JS 309.53 kB / 93.67 kB gzip.
+M5-T11 adds the accessibility pass: `@axe-core/playwright` scans WCAG 2 A/AA + 2.1 A/AA on
+`/runs`, `/runs/:id`, `/diffs`, `/diffs/:id`, error/partial/failed states and dark-scheme
+runs/diff detail with 0 violations; keyboard-only filter/apply/reset/pagination, diffs
+focus order, keyboard case explanation open/close and timeline retry; all seven status
+badges have label + glyph (not colour-only); 10 accessibility Playwright tests = 22 total
+(5.6 s); manual checklist `console/A11Y_CHECKLIST.md` recorded (limitations: no
+screen-reader manual session, no 200%/320 px zoom pass yet, filter remount returns focus
+to first control). Next: M5-T12 real two-version comparison (documented before running).
 
 ## Non-goals
 
