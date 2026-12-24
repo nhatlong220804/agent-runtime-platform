@@ -83,6 +83,7 @@ class RunService:
         trigger_key: str | None = None,
         schedule_id: str | None = None,
         trace_id: str | None = None,
+        agent_version_id: str | None = None,
     ) -> CreateRunResult:
         timeout = (
             timeout_seconds
@@ -148,6 +149,7 @@ class RunService:
             trigger_key=trigger_key,
             schedule_id=schedule_id,
             trace_id=trace_id,
+            agent_version_id=agent_version_id,
         )
         try:
             created = self.repo.create_run(run, events)

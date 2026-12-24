@@ -19,7 +19,7 @@ IDEMPOTENCY_KEY_MIN, IDEMPOTENCY_KEY_MAX = 8, 128
 TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX = 1, 3600
 MAX_ATTEMPTS_MIN, MAX_ATTEMPTS_MAX = 1, 10
 TRIGGER_KEY_MAX = 128
-TRIGGER_TYPES = frozenset({"api", "cron", "webhook", "chat"})
+TRIGGER_TYPES = frozenset({"api", "cron", "webhook", "chat", "diff"})
 ERROR_MESSAGE_MAX = 500
 EVENT_MESSAGE_MAX = 500
 
@@ -152,6 +152,7 @@ class Run:
     lease_expires_at: datetime | None = None
     trace_id: str | None = None
     state: dict[str, Any] = field(default_factory=dict)
+    agent_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ def new_run(
     trigger_key: str | None = None,
     schedule_id: str | None = None,
     trace_id: str | None = None,
+    agent_version_id: str | None = None,
 ) -> tuple[Run, list[RunEvent]]:
     """Build a brand-new queued run and its two initial events (created, queued)."""
     validate_trigger_identity(
@@ -265,6 +267,7 @@ def new_run(
         schedule_id=schedule_id,
         trace_id=trace_id,
         state={},
+        agent_version_id=agent_version_id,
     )
     events = [
         new_event(

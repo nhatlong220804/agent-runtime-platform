@@ -16,6 +16,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from ..diff.contracts import DiffItem, DiffJob
 from ..domain.errors import (
     AgentVersionConflict,
     ApprovalExists,
@@ -59,6 +60,8 @@ class InMemoryRepository:
         self._agent_versions: dict[str, AgentVersion] = {}
         self._fixture_sets: dict[str, FixtureSet] = {}
         self._fixtures: dict[str, Fixture] = {}
+        self._diff_jobs: dict[str, DiffJob] = {}
+        self._diff_items: dict[str, DiffItem] = {}
         self.healthy = True
 
     def ping(self) -> bool:
@@ -287,6 +290,76 @@ class InMemoryRepository:
             fixtures.sort(key=lambda item: (item.name, item.id))
             total = len(fixtures)
             return fixtures[offset : offset + limit], total
+
+    # -- M5 diff jobs and items ------------------------------------------
+
+    def create_diff_job(self, job: DiffJob) -> DiffJob:
+        with self._lock:
+            if job.id in self._diff_jobs:
+                raise ValueError("diff job id already exists")
+            self._diff_jobs[job.id] = copy.deepcopy(job)
+            return copy.deepcopy(job)
+
+    def get_diff_job(self, diff_id: str) -> DiffJob | None:
+        with self._lock:
+            job = self._diff_jobs.get(diff_id)
+            return copy.deepcopy(job) if job is not None else None
+
+    def list_diff_jobs(self, *, status: str | None = None) -> list[DiffJob]:
+        with self._lock:
+            jobs = list(self._diff_jobs.values())
+            if status is not None:
+                jobs = [job for job in jobs if job.status == status]
+            jobs.sort(key=lambda job: (job.created_at, job.id), reverse=True)
+            return [copy.deepcopy(job) for job in jobs]
+
+    def transition_diff_job(
+        self,
+        diff_id: str,
+        *,
+        expected_status: str,
+        to_status: str,
+        changes: dict[str, Any],
+    ) -> DiffJob | None:
+        with self._lock:
+            current = self._diff_jobs.get(diff_id)
+            if current is None or current.status != expected_status:
+                return None
+            updated = replace(current, status=to_status, **changes)
+            self._diff_jobs[diff_id] = updated
+            return copy.deepcopy(updated)
+
+    def create_diff_items(self, items: Sequence[DiffItem]) -> list[DiffItem]:
+        with self._lock:
+            seen = {
+                (item.diff_id, item.fixture_id) for item in self._diff_items.values()
+            }
+            for item in items:
+                key = (item.diff_id, item.fixture_id)
+                if key in seen:
+                    raise ValueError("duplicate diff item fixture")
+                seen.add(key)
+            stored = [copy.deepcopy(item) for item in items]
+            for item in stored:
+                self._diff_items[item.id] = item
+            return [copy.deepcopy(item) for item in stored]
+
+    def list_diff_items(self, diff_id: str) -> list[DiffItem]:
+        with self._lock:
+            fixtures = {fixture.id: fixture for fixture in self._fixtures.values()}
+            items = [
+                copy.deepcopy(item)
+                for item in self._diff_items.values()
+                if item.diff_id == diff_id
+            ]
+            items.sort(
+                key=lambda item: (
+                    fixtures[item.fixture_id].name if item.fixture_id in fixtures else "",
+                    item.fixture_id,
+                    item.id,
+                )
+            )
+            return items
 
     # -- M5 agent/version registry ---------------------------------------
 

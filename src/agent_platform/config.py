@@ -116,6 +116,9 @@ class Settings:
     model_provider_timeout_seconds: float = 30.0
     otel_enabled: bool = False
     log_json: bool = False
+    diff_worker_enabled: bool = False
+    diff_poll_interval_seconds: float = 0.25
+    diff_default_wait_timeout_seconds: int = 600
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -157,4 +160,9 @@ class Settings:
             reconcile_age_seconds=_float("RECONCILE_AGE_SECONDS", 30.0),
             otel_enabled=_bool("OTEL_ENABLED", False),
             log_json=_bool("LOG_JSON", False),
+            diff_worker_enabled=_bool("DIFF_WORKER_ENABLED", False),
+            diff_poll_interval_seconds=_float("DIFF_POLL_INTERVAL_SECONDS", 0.25),
+            diff_default_wait_timeout_seconds=_int(
+                "DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS", 600
+            ),
         )

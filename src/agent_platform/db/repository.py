@@ -12,6 +12,7 @@ from sqlalchemy import case, create_engine, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..diff.contracts import DiffItem, DiffJob
 from ..domain.errors import (
     AgentVersionConflict,
     ApprovalExists,
@@ -36,6 +37,8 @@ from .models import (
     AgentVersionRow,
     ApprovalRow,
     AuditEventRow,
+    DiffItemRow,
+    DiffJobRow,
     FixtureRow,
     FixtureSetRow,
     McpServerRow,
@@ -90,6 +93,7 @@ def row_to_run(row: RunRow) -> Run:
         lease_expires_at=row.lease_expires_at,
         trace_id=row.trace_id,
         state=row.state or {},
+        agent_version_id=row.agent_version_id,
     )
 
 
@@ -130,6 +134,49 @@ def row_to_fixture(row: FixtureRow) -> Fixture:
         name=row.name,
         payload=dict(row.payload or {}),
         payload_hash=row.payload_hash,
+    )
+
+
+def row_to_diff_job(row: DiffJobRow) -> DiffJob:
+    return DiffJob(
+        id=row.id,
+        base_version_id=row.base_version_id,
+        candidate_version_id=row.candidate_version_id,
+        fixture_set_id=row.fixture_set_id,
+        status=row.status,
+        settings=dict(row.settings or {}),
+        summary=dict(row.summary) if row.summary is not None else None,
+        provenance=dict(row.provenance) if row.provenance is not None else None,
+        error_code=row.error_code,
+        created_at=row.created_at,
+        started_at=row.started_at,
+        finished_at=row.finished_at,
+    )
+
+
+def row_to_diff_item(row: DiffItemRow) -> DiffItem:
+    return DiffItem(
+        id=row.id,
+        diff_id=row.diff_id,
+        fixture_id=row.fixture_id,
+        base_run_id=row.base_run_id,
+        candidate_run_id=row.candidate_run_id,
+        outcome_base=row.outcome_base,
+        outcome_candidate=row.outcome_candidate,
+        latency_base_ms=row.latency_base_ms,
+        latency_candidate_ms=row.latency_candidate_ms,
+        cost_base=Decimal(row.cost_base) if row.cost_base is not None else None,
+        cost_candidate=(
+            Decimal(row.cost_candidate) if row.cost_candidate is not None else None
+        ),
+        tokens_base=dict(row.tokens_base) if row.tokens_base is not None else None,
+        tokens_candidate=(
+            dict(row.tokens_candidate) if row.tokens_candidate is not None else None
+        ),
+        flags=list(row.flags or []),
+        explanation_codes=list(row.explanation_codes or []),
+        excluded_side=row.excluded_side,
+        exclusion_reason=row.exclusion_reason,
     )
 
 
@@ -313,6 +360,7 @@ RUN_FIELDS = (
     "lease_expires_at",
     "trace_id",
     "state",
+    "agent_version_id",
     "input",
     "request_hash",
     "idempotency_key",
@@ -818,6 +866,147 @@ class SqlRepository:
                 .all()
             )
             return [row_to_fixture(row) for row in rows], int(total)
+
+    # -- M5 diff jobs and items ------------------------------------------
+
+    def create_diff_job(self, job: DiffJob) -> DiffJob:
+        with self._sf() as session:
+            row = DiffJobRow(
+                id=job.id,
+                base_version_id=job.base_version_id,
+                candidate_version_id=job.candidate_version_id,
+                fixture_set_id=job.fixture_set_id,
+                status=job.status,
+                settings=job.settings,
+                summary=job.summary,
+                provenance=job.provenance,
+                error_code=job.error_code,
+                created_at=job.created_at,
+                started_at=job.started_at,
+                finished_at=job.finished_at,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                raise
+            session.refresh(row)
+            return row_to_diff_job(row)
+
+    def get_diff_job(self, diff_id: str) -> DiffJob | None:
+        try:
+            uuid.UUID(str(diff_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(DiffJobRow, diff_id)
+            return row_to_diff_job(row) if row is not None else None
+
+    def list_diff_jobs(self, *, status: str | None = None) -> list[DiffJob]:
+        with self._sf() as session:
+            stmt = select(DiffJobRow)
+            if status is not None:
+                stmt = stmt.where(DiffJobRow.status == status)
+            rows = (
+                session.execute(
+                    stmt.order_by(DiffJobRow.created_at.desc(), DiffJobRow.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_diff_job(row) for row in rows]
+
+    def transition_diff_job(
+        self,
+        diff_id: str,
+        *,
+        expected_status: str,
+        to_status: str,
+        changes: dict[str, Any],
+    ) -> DiffJob | None:
+        with self._sf() as session:
+            values: dict[str, Any] = {"status": to_status}
+            for key in (
+                "summary",
+                "provenance",
+                "error_code",
+                "started_at",
+                "finished_at",
+            ):
+                if key in changes:
+                    values[key] = changes[key]
+            result = session.execute(
+                update(DiffJobRow)
+                .where(
+                    DiffJobRow.id == diff_id,
+                    DiffJobRow.status == expected_status,
+                )
+                .values(**values)
+                .execution_options(synchronize_session=False)
+            )
+            if result.rowcount != 1:
+                session.rollback()
+                return None
+            session.commit()
+            row = session.get(DiffJobRow, diff_id)
+            return row_to_diff_job(row) if row is not None else None
+
+    def create_diff_items(self, items: Sequence[DiffItem]) -> list[DiffItem]:
+        if not items:
+            return []
+        with self._sf() as session:
+            rows = [
+                DiffItemRow(
+                    id=item.id,
+                    diff_id=item.diff_id,
+                    fixture_id=item.fixture_id,
+                    base_run_id=item.base_run_id,
+                    candidate_run_id=item.candidate_run_id,
+                    outcome_base=item.outcome_base,
+                    outcome_candidate=item.outcome_candidate,
+                    latency_base_ms=item.latency_base_ms,
+                    latency_candidate_ms=item.latency_candidate_ms,
+                    cost_base=item.cost_base,
+                    cost_candidate=item.cost_candidate,
+                    tokens_base=item.tokens_base,
+                    tokens_candidate=item.tokens_candidate,
+                    flags=list(item.flags),
+                    explanation_codes=list(item.explanation_codes),
+                    excluded_side=item.excluded_side,
+                    exclusion_reason=item.exclusion_reason,
+                )
+                for item in items
+            ]
+            session.add_all(rows)
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                raise
+            return [row_to_diff_item(row) for row in rows]
+
+    def list_diff_items(self, diff_id: str) -> list[DiffItem]:
+        try:
+            uuid.UUID(str(diff_id))
+        except (ValueError, TypeError, AttributeError):
+            return []
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(DiffItemRow)
+                    .join(FixtureRow, DiffItemRow.fixture_id == FixtureRow.id)
+                    .where(DiffItemRow.diff_id == diff_id)
+                    .order_by(
+                        FixtureRow.name.asc(),
+                        DiffItemRow.fixture_id.asc(),
+                        DiffItemRow.id.asc(),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_diff_item(row) for row in rows]
 
     # -- M5 agent/version registry ---------------------------------------
 

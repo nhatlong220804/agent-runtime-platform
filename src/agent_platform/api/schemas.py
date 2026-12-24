@@ -44,6 +44,7 @@ class RunOut(BaseModel):
     id: str
     agent_name: str
     agent_version: str
+    agent_version_id: str | None = None
     trigger_type: str
     trigger_key: str | None = None
     schedule_id: str | None = None
@@ -143,6 +144,7 @@ def to_run_out(run: Run) -> RunOut:
         id=run.id,
         agent_name=run.agent_name,
         agent_version=run.agent_version,
+        agent_version_id=run.agent_version_id,
         trigger_type=run.trigger_type,
         trigger_key=run.trigger_key,
         schedule_id=run.schedule_id,

@@ -197,7 +197,7 @@ def test_new_run_accepts_trigger_type_and_identity_fields():
     assert run.trigger_type == "cron"
     assert run.trigger_key == f"cron|{schedule_id}|2026-01-01T00:00:00Z"
     assert run.schedule_id == schedule_id
-    assert TRIGGER_TYPES == frozenset({"api", "cron", "webhook", "chat"})
+    assert TRIGGER_TYPES == frozenset({"api", "cron", "webhook", "chat", "diff"})
     for trigger_type in TRIGGER_TYPES:
         candidate, _ = _new_run(trigger_type=trigger_type)
         assert candidate.trigger_type == trigger_type

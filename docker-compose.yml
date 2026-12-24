@@ -22,6 +22,8 @@ x-app-env: &app-env
   RECONCILE_AGE_SECONDS: "30"
   OTEL_ENABLED: "true"
   LOG_JSON: "true"
+  DIFF_POLL_INTERVAL_SECONDS: "0.25"
+  DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS: "600"
 
 services:
   postgres:
@@ -95,6 +97,23 @@ services:
       dockerfile: Dockerfile
     command: ["python", "-m", "agent_platform.worker"]
     environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  diff-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "agent_platform.diff.worker"]
+    environment:
+      <<: *app-env
+      WORKER_ID: diff-worker-compose-1
+      DIFF_WORKER_ENABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy

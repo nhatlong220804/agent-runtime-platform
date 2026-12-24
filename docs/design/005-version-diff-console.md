@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T03 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API; 3/13 tasks) |
+| Status | in progress (M5-T01..T04 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API; 4/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -228,6 +228,36 @@ payload changes. Item payloads must be JSON objects of at most 16 KiB canonical 
 `offset >= 0`; unknown/malformed set id -> 404 `fixture_set_not_found`; invalid modes or
 fields -> 422 `invalid_request` (or FastAPI 422). `scripts/seed_fixtures.py` seeds the golden
 snapshot idempotently by content hash and supports `--dry-run`, `--subset`, `--path`, `--name`.
+
+M5-T04 adds the async diff job service, worker and API (`src/agent_platform/diff/`,
+`api/diffs.py`, `python -m agent_platform.diff.worker`): `POST /diffs` -> 202
+`{diff_id, status: "queued"}`, `GET /diffs?status=`, `GET /diffs/{id}` (basic job document).
+`settings` accepts only `concurrency` (default 4, 1..32), `timeout_seconds` (default
+`RUN_DEFAULT_TIMEOUT_SECONDS`, 1..3600), `max_attempts` (default `RUN_DEFAULT_MAX_ATTEMPTS`,
+1..10) and `wait_timeout_seconds` (default `DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS` = 600, max
+7200). Unknown keys/values -> 422 `invalid_request`; unknown/malformed base/candidate version
+-> 404 `agent_version_not_found`; unknown fixture set -> 404 `fixture_set_not_found`; unknown
+diff/status -> 404 `diff_not_found` / 422 `invalid_request`. Queue dispatch failure -> 503
+`queue_unavailable` while the job stays durably `queued`.
+
+The diff worker runs on its own RQ queue `diffs` (`DIFF_WORKER_ENABLED=true`, compose service
+`diff-worker`; main worker stays on `runs`). It atomically claims `queued -> running` via a
+guarded update (`expected_status`), creates a base run and a candidate run per fixture in the
+fixture set with `trigger_type="diff"`, `agent_version_id` linked to the immutable version
+row, deterministic idempotency keys `diff:<diff_id>:<base|candidate>:<fixture_id>`, and the
+same timeout/max-attempt settings, then dispatches runs on the `runs` queue within a bounded
+concurrency window (alternating base/candidate order per fixture pair). It waits until all
+runs are terminal or `wait_timeout_seconds` elapses; non-terminal runs at the bound are
+cancelled and recorded as explicit exclusions (`base_timeout` / `candidate_timeout`).
+`diff_items` persist the base/candidate run links per fixture (plus exclusions), and job
+`summary`/`provenance` record counts, config hashes, fixture hash, concurrency/timeout/
+attempt/wait settings, runner environment and timestamps. A diff reaches `failed` with
+`base_run_failures` when no base run succeeded, with `candidate_run_failures` when no
+candidate run succeeded, or with `queue_unavailable` / missing-reference codes; partial
+failures on a side still allow `succeeded` and keep failed run links for T05/T06 comparison.
+Duplicate delivery after a terminal state is a `skipped` no-op; T05 enriches outcome/flags
+and T06 enriches the API view. `runs` now also exposes nullable `agent_version_id` in
+`RunOut`.
 
 ### 5.4 Failure modes
 

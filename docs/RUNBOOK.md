@@ -138,6 +138,18 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   name/source keep the same hash. Downgrade
   `0010_m5_registry -> 0009_m4_budgets` drops only M5 tables and the nullable
   `runs.agent_version_id` column; M1-M4 run history is preserved.
+- Diff jobs (M5-T04): `POST /diffs` returns 202 and queues the job on Redis/RQ queue
+  `diffs`; the dedicated compose service `diff-worker` (`python -m
+  agent_platform.diff.worker`, `DIFF_WORKER_ENABLED=true`) claims and runs it, while the
+  normal `worker` service executes the base/candidate runs from queue `runs`. Poll `GET
+  /diffs/{id}`: `queued` (waiting), `running`, `succeeded`, `failed`. `failed` with
+  `base_run_failures`/`candidate_run_failures` means one side produced no succeeded run;
+  `queue_unavailable` means run dispatch failed (job stays failed; check Redis/worker);
+  pending runs past `wait_timeout_seconds` are cancelled and recorded as
+  `base_timeout`/`candidate_timeout` exclusions, never silent zeros. Tune
+  `DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS` / `DIFF_POLL_INTERVAL_SECONDS`. If `diff-worker` is
+  down, jobs remain `queued` and can be drained after restart; duplicate delivery of a
+  terminal diff is skipped and stale `running` diffs are not auto-retried in M5-T04.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

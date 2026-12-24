@@ -5,6 +5,41 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T04 async diff job API and dedicated `diffs` worker (2026-12-24)
+
+- `src/agent_platform/diff/`: `contracts.py` (`DiffJob`, `DiffItem`, `DIFF_STATUSES`,
+  settings bounds), `errors.py` (`DiffNotFound`, code `diff_not_found`, 404), `service.py`
+  (`DiffService` create/get/list/transition helpers, `normalize_diff_settings`), `worker.py`
+  (`DiffWorker`, `process_diff_job`, `main` for the `diffs` RQ worker).
+- Diff job API (`api/diffs.py` + app wiring): `POST /diffs` 202 `{diff_id, status: queued}`
+  with validation of base/candidate versions, fixture set and settings (concurrency 1..32
+  default 4, timeout 1..3600 default run default, max_attempts 1..10 default run default,
+  wait_timeout_seconds 1..7200 default 600; unknown keys 422); `GET /diffs?status=`;
+  `GET /diffs/{id}`. Queue failure 503 `queue_unavailable` keeps the job queued.
+- Worker (`python -m agent_platform.diff.worker`, `DIFF_WORKER_ENABLED`, compose
+  `diff-worker` service on RQ queue `diffs`): atomic guarded `queued -> running` claim; creates
+  base + candidate runs per fixture with `trigger_type="diff"`, linked
+  `runs.agent_version_id`, deterministic `diff:<diff_id>:<side>:<fixture_id>` idempotency
+  keys and identical timeout/max_attempts; dispatches through bounded concurrency window
+  alternating base/candidate order; waits for terminal or `wait_timeout_seconds`, cancelling
+  stragglers and recording `base_timeout`/`candidate_timeout` exclusions; persists
+  `diff_items` run links and job `summary`/`provenance`; `failed` for
+  `base_run_failures`/`candidate_run_failures`/missing references/`queue_unavailable`,
+  `succeeded` with partial failures retained; duplicate delivery `skipped`.
+- Repository SQL + in-memory methods: `create_diff_job`, `get_diff_job`, `list_diff_jobs`,
+  `transition_diff_job` (guarded expected_status), `create_diff_items`, `list_diff_items`;
+  `Run.agent_version_id` persisted and exposed in `RunOut`; `trigger_type` now includes
+  `diff`; `RQQueue.enqueue_diff` + `diff_queue` on `diffs` queue.
+- Config: `DIFF_WORKER_ENABLED`, `DIFF_POLL_INTERVAL_SECONDS`, `DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS`;
+  `.env.example`, compose `diff-worker` service.
+- Tests: `tests/unit/test_diff_worker.py` (8), `tests/api/test_diffs_api.py` (2),
+  `tests/integration/test_diff_postgres.py` (2 PG: worker persistence/run links/items +
+  duplicate skip; atomic transition race/state guards), config test. Full local: 563
+  non-integration (558 passed, 5 Windows-only skips), 85 integration, ruff clean.
+- Docs: design 005, milestone M5, TASK_BOARD (M5 4/13, total 73/95), STATUS, README/ROADMAP/
+  architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes Vietnamese log +
+  pattern row, sessions/M5.
+
 ### Added - M5-T03 fixture-set loader and API from RAG golden set (2026-12-24)
 
 - Vendored golden snapshot `src/agent_platform/fixtures/data/rag_banking_golden_v2.jsonl`:

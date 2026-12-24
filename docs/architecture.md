@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets; diff/console next]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker; compare/console next]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T03)
+## Version diff and console (M5, in progress - M5-T01..T04)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -275,8 +275,20 @@ transitions raise `InvalidTransition`; they never return success.
   `fixture_set_hash` is SHA-256 over canonical items sorted by name (set name/source/ids/
   timestamps/input order excluded), so the hash changes iff items change. `scripts/seed_fixtures.py`
   seeds the golden set idempotently by hash.
-- Planned M5-T04..T13: diff worker and paired compare/provenance, read-only React/TypeScript
-  console + Playwright e2e, real two-version comparison and reports.
+- M5-T04 adds `diff/` (`contracts`, `errors`, `service`, `worker`) + `api/diffs.py` and a
+  dedicated compose `diff-worker` (`python -m agent_platform.diff.worker`, queue `diffs`,
+  `DIFF_WORKER_ENABLED`): `POST /diffs` 202, `GET /diffs?status=`, `GET /diffs/{id}`. The
+  worker claims queued->running atomically, creates a base + candidate run per fixture with
+  `trigger_type=diff`, `runs.agent_version_id` linked to immutable versions, deterministic
+  idempotency keys and identical timeout/max_attempts, dispatches with bounded concurrency
+  alternating base/candidate order, waits for terminal or wait bound, cancels stragglers
+  as explicit `base_timeout`/`candidate_timeout` exclusions, persists `diff_items` run links
+  plus job summary/provenance, and marks failed `base_run_failures`/`candidate_run_failures`/
+  missing reference/`queue_unavailable` (partial failures remain comparable; duplicate
+  delivery skipped).
+- Planned M5-T05..T13: paired outcome/latency/cost comparison and explanation flags,
+  provenance/exclusions API, read-only React/TypeScript console + Playwright e2e, real
+  two-version comparison and reports.
 
 ## Trust zones and boundaries
 

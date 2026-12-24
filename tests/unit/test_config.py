@@ -160,3 +160,24 @@ def test_settings_reconcile_defaults_and_env_parsing(monkeypatch):
     assert overridden.reconcile_enabled is True
     assert overridden.reconcile_tick_seconds == 2.0
     assert overridden.reconcile_age_seconds == 12.5
+
+
+def test_settings_diff_worker_defaults_and_env_parsing(monkeypatch):
+    for name in (
+        "DIFF_WORKER_ENABLED",
+        "DIFF_POLL_INTERVAL_SECONDS",
+        "DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    defaults = Settings.from_env()
+    assert defaults.diff_worker_enabled is False
+    assert defaults.diff_poll_interval_seconds == 0.25
+    assert defaults.diff_default_wait_timeout_seconds == 600
+
+    monkeypatch.setenv("DIFF_WORKER_ENABLED", "true")
+    monkeypatch.setenv("DIFF_POLL_INTERVAL_SECONDS", "0.5")
+    monkeypatch.setenv("DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS", "1200")
+    overridden = Settings.from_env()
+    assert overridden.diff_worker_enabled is True
+    assert overridden.diff_poll_interval_seconds == 0.5
+    assert overridden.diff_default_wait_timeout_seconds == 1200

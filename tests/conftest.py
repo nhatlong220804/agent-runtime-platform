@@ -24,6 +24,7 @@ class FakeQueue:
 
     def __init__(self) -> None:
         self.enqueued: list[tuple[str, float]] = []
+        self.enqueued_diffs: list[str] = []
         self.resume_jobs: list[tuple[str, str]] = []
         self.healthy = True
         self.fail_next = False
@@ -40,6 +41,14 @@ class FakeQueue:
         if not self.healthy:
             raise QueueUnavailable("queue unavailable (fake)")
         self.resume_jobs.append((run_id, approval_id or ""))
+
+    def enqueue_diff(self, diff_id: str) -> None:
+        if self.fail_next:
+            self.fail_next = False
+            raise QueueUnavailable("queue unavailable (fake)")
+        if not self.healthy:
+            raise QueueUnavailable("queue unavailable (fake)")
+        self.enqueued_diffs.append(diff_id)
 
     def ping(self) -> bool:
         return self.healthy

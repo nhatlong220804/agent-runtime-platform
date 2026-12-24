@@ -14,6 +14,8 @@ from ..observability.tracing import current_traceparent
 
 DEFAULT_JOB_PATH = "agent_platform.worker.jobs.process_run_job"
 DEFAULT_RESUME_JOB_PATH = "agent_platform.worker.jobs.process_resume_job"
+DEFAULT_DIFF_JOB_PATH = "agent_platform.diff.worker.process_diff_job"
+DIFF_QUEUE_NAME = "diffs"
 
 
 def ceil_schedule_time(now: datetime, delay_seconds: float) -> datetime:
@@ -34,6 +36,7 @@ def ceil_schedule_time(now: datetime, delay_seconds: float) -> datetime:
 class Queue(Protocol):
     def enqueue(self, run_id: str, delay_seconds: float = 0.0) -> None: ...
     def enqueue_resume(self, run_id: str, approval_id: str | None = None) -> None: ...
+    def enqueue_diff(self, diff_id: str) -> None: ...
     def ping(self) -> bool: ...
 
 
@@ -47,13 +50,18 @@ class RQQueue:
         queue_name: str = "runs",
         job_path: str = DEFAULT_JOB_PATH,
         resume_job_path: str = DEFAULT_RESUME_JOB_PATH,
+        diff_queue_name: str = DIFF_QUEUE_NAME,
+        diff_job_path: str = DEFAULT_DIFF_JOB_PATH,
     ) -> None:
         self._redis_url = redis_url
         self._queue_name = queue_name
         self._job_path = job_path
         self._resume_job_path = resume_job_path
+        self._diff_queue_name = diff_queue_name
+        self._diff_job_path = diff_job_path
         self._connection: Any = None
         self._queue: Any = None
+        self._diff_queue: Any = None
 
     def _connect(self) -> Any:
         if self._queue is None:
@@ -69,6 +77,10 @@ class RQQueue:
     @property
     def queue(self) -> Any:
         return self._connect()
+
+    @property
+    def diff_queue(self) -> Any:
+        return self._connect_diff()
 
     @property
     def connection(self) -> Any:
@@ -127,6 +139,25 @@ class RQQueue:
                 if args and isinstance(args[0], str):
                     run_ids.add(args[0])
             return run_ids
+        except Exception as exc:  # redis/RQ connection or serialization error
+            raise QueueUnavailable(f"queue unavailable: {exc}") from exc
+
+    def _connect_diff(self) -> Any:
+        if self._diff_queue is None:
+            self._connect()
+            from rq import Queue
+
+            self._diff_queue = Queue(self._diff_queue_name, connection=self._connection)
+        return self._diff_queue
+
+    def enqueue_diff(self, diff_id: str) -> None:
+        """Enqueue a diff job on its own queue so diffs do not wait behind long runs."""
+        try:
+            queue = self._connect_diff()
+            traceparent = current_traceparent()
+            meta = {"traceparent": traceparent} if traceparent else None
+            kwargs = {"meta": meta} if meta is not None else {}
+            queue.enqueue(self._diff_job_path, diff_id, **kwargs)
         except Exception as exc:  # redis/RQ connection or serialization error
             raise QueueUnavailable(f"queue unavailable: {exc}") from exc
 

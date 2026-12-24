@@ -106,7 +106,7 @@ or a report line.
 | M5-T01 | S1 Registry | Migration: agents, agent_versions, fixture_sets, fixtures, diffs | M4 gate | done |
 | M5-T02 | S1 Registry | Version API with config_hash + immutability | T01 | done |
 | M5-T03 | S1 Fixtures | Golden-set loader, canonical hash, subset fixture | T01 | done |
-| M5-T04 | S2 Diff | Diff job worker: controlled run sets, statuses, failures | T02,T03 | todo |
+| M5-T04 | S2 Diff | Diff job worker: controlled run sets, statuses, failures | T02,T03 | done |
 | M5-T05 | S2 Diff | Paired compare, flags, explanation codes, unknown rules | T04 | todo |
 | M5-T06 | S2 Diff | Provenance + exclusions in GET /diffs/{id}; items pagination | T05 | todo |
 | M5-T07 | S3 Console | Vite + React + TS scaffold, typed API client, routes, runtime config | T06 | todo |
@@ -143,6 +143,6 @@ or a report line.
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
-| M5 | 13 | 3 |
+| M5 | 13 | 4 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **72** |
+| **Total** | **95** | **73** |
