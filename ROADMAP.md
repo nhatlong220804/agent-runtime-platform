@@ -209,9 +209,19 @@ via `after_seq` cursor loop, deduped and sorted strictly by `seq`; compact tool-
 so partial failure keeps summary + tool calls; `Back to runs` and keyboard operable;
 `lib/events.ts` + `lib/errors.ts`; 8 new Vitest tests (33 total), 4 new Playwright
 run-detail tests (9 total; shuffled-timeline order, partial retry, unknown run, keyboard
-Tab/Enter); build JS 285.45 kB / 89.30 kB gzip. Next: M5-T10 diff view (pick base/candidate
-versions + fixture set, submit, status/provenance/summary/regressions/exclusions, per-case
-explanation; pending/failed states; component + e2e diff flow).
+Tab/Enter); build JS 285.45 kB / 89.30 kB gzip. M5-T10 adds diff views: `/diffs` loads
+agent versions, fixture sets and recent diffs with independent loading/empty/error+Retry;
+create form selects base/candidate version, fixture set and concurrency 1..32, rejects
+missing/identical/invalid values client-side, posts `POST /diffs`, shows API error alert
+and navigates to `/diffs/:diffId`; detail auto-polls queued/running every 1 s with manual
+`Refresh status`, renders pending/failed error-code states, provenance, summary (null as
+`—`, never zero), regressions, fixed failures, exclusions, flag-filtered paginated items
+with independent retry, and per-case explanation via the single-item API (run links,
+latency/cost/tokens, flags/codes/exclusions, Close). New tests: 5 DiffsPage + 7
+DiffDetailPage Vitest (45 total), 3 Playwright diff-flow tests (12 total; pending→auto-poll
+→case explanation, failed diff, flag filter); build JS 309.53 kB / 93.67 kB gzip. Next:
+M5-T11 accessibility pass (labels, focus order, contrast, non-colour cues, axe checks +
+manual checklist).
 
 ## Non-goals
 

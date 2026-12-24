@@ -225,7 +225,203 @@ function filterRuns(url) {
   };
 }
 
+const DIFF_VERSIONS = [
+  {
+    id: "ver-base",
+    agent_id: "agent-e2e",
+    agent_name: "rag-banking-assistant",
+    version: "1.0.0",
+    model: "fake-model",
+    prompt_ref: "sha256:" + "a".repeat(64),
+    tools: [{ name: "search_policy", version: "1.0.0" }],
+    settings: { temperature: 0 },
+    config_hash: "a".repeat(64),
+    created_at: "2026-12-24T07:10:00Z",
+  },
+  {
+    id: "ver-candidate",
+    agent_id: "agent-e2e",
+    agent_name: "rag-banking-assistant",
+    version: "2.0.0",
+    model: "fake-model",
+    prompt_ref: "sha256:" + "b".repeat(64),
+    tools: [{ name: "search_policy", version: "1.0.0" }],
+    settings: { temperature: 0 },
+    config_hash: "b".repeat(64),
+    created_at: "2026-12-24T07:10:00Z",
+  },
+];
+
+const DIFF_FIXTURE_SETS = [
+  {
+    id: "fs-smoke",
+    name: "rag-golden-smoke",
+    source: "rag-banking-assistant",
+    item_count: 5,
+    hash: "c".repeat(64),
+    created_at: "2026-12-24T07:10:00Z",
+  },
+  {
+    id: "fs-all",
+    name: "rag-golden-all",
+    source: "rag-banking-assistant",
+    item_count: 150,
+    hash: "d".repeat(64),
+    created_at: "2026-12-24T07:10:00Z",
+  },
+];
+
+const DIFF_SUMMARY = {
+  n_fixtures: 4,
+  compared: 3,
+  excluded: 1,
+  outcome_changed: 2,
+  new_failure: 1,
+  fixed_failure: 1,
+  latency_regression: 1,
+  cost_delta_sum: "0.012500",
+  tokens_in_sum: 120,
+  tokens_out_sum: 45,
+  unknown_cost_n: 0,
+  unknown_tokens_n: 0,
+  answered_base: 2,
+  answered_candidate: 2,
+  base_succeeded: 3,
+  candidate_succeeded: 3,
+  deadline_reached: false,
+};
+
+const DIFF_PROVENANCE = {
+  config_hashes: { base: "a".repeat(64), candidate: "b".repeat(64) },
+  fixture_hash: "c".repeat(64),
+  concurrency: 4,
+  concurrency_base: 4,
+  concurrency_candidate: 4,
+  uncontrolled: false,
+  latency_threshold: { min_ms: 50, relative_percent: 20 },
+  timeout_seconds: 30,
+  max_attempts: 3,
+  wait_timeout_seconds: 600,
+  environment: { runner: "sandbox" },
+};
+
+const DIFF_REGRESSIONS = [
+  {
+    fixture_id: "fix-001",
+    flags: ["outcome_changed", "new_failure"],
+    explanation_codes: ["outcome_changed", "new_failure"],
+  },
+  {
+    fixture_id: "fix-002",
+    flags: ["latency_regression"],
+    explanation_codes: ["latency_regression"],
+  },
+];
+
+const DIFF_FIXED_FAILURES = [
+  {
+    fixture_id: "fix-003",
+    flags: ["outcome_changed", "fixed_failure"],
+    explanation_codes: ["outcome_changed", "fixed_failure"],
+  },
+];
+
+const DIFF_EXCLUSIONS = [
+  { fixture_id: "fix-004", side: "candidate", reason: "candidate_timeout" },
+];
+
+const DIFF_ITEMS = [
+  {
+    id: "item-1",
+    diff_id: "diff-e2e-detail",
+    fixture_id: "fix-001",
+    fixture_name: "q-001",
+    base_run_id: "run-base-e2e",
+    candidate_run_id: "run-cand-e2e",
+    outcome_base: "answered",
+    outcome_candidate: "failed",
+    latency_base_ms: 120,
+    latency_candidate_ms: 980,
+    cost_base: "0.100000",
+    cost_candidate: "0.120000",
+    tokens_base: { tokens_in: 80, tokens_out: 20 },
+    tokens_candidate: { tokens_in: 100, tokens_out: 25 },
+    flags: ["outcome_changed", "new_failure"],
+    explanation_codes: ["outcome_changed", "new_failure"],
+    excluded_side: null,
+    exclusion_reason: null,
+  },
+  {
+    id: "item-2",
+    diff_id: "diff-e2e-detail",
+    fixture_id: "fix-002",
+    fixture_name: "q-002",
+    base_run_id: "run-base-e2e-2",
+    candidate_run_id: "run-cand-e2e-2",
+    outcome_base: "answered",
+    outcome_candidate: "answered",
+    latency_base_ms: 100,
+    latency_candidate_ms: 400,
+    cost_base: "0.050000",
+    cost_candidate: "0.050000",
+    tokens_base: { tokens_in: 50, tokens_out: 10 },
+    tokens_candidate: { tokens_in: 50, tokens_out: 10 },
+    flags: ["latency_regression"],
+    explanation_codes: ["latency_regression"],
+    excluded_side: null,
+    exclusion_reason: null,
+  },
+  {
+    id: "item-3",
+    diff_id: "diff-e2e-detail",
+    fixture_id: "fix-003",
+    fixture_name: "q-003",
+    base_run_id: "run-base-e2e-3",
+    candidate_run_id: "run-cand-e2e-3",
+    outcome_base: "failed",
+    outcome_candidate: "answered",
+    latency_base_ms: null,
+    latency_candidate_ms: 110,
+    cost_base: null,
+    cost_candidate: "0.030000",
+    tokens_base: null,
+    tokens_candidate: { tokens_in: 40, tokens_out: 12 },
+    flags: ["outcome_changed", "fixed_failure"],
+    explanation_codes: ["outcome_changed", "fixed_failure"],
+    excluded_side: null,
+    exclusion_reason: null,
+  },
+];
+
+function makeDiffJob(id, status) {
+  const succeeded = status === "succeeded";
+  return {
+    id,
+    base_version_id: "ver-base",
+    candidate_version_id: "ver-candidate",
+    fixture_set_id: "fs-smoke",
+    status,
+    settings: { concurrency: 4 },
+    summary: succeeded ? DIFF_SUMMARY : null,
+    provenance: succeeded ? DIFF_PROVENANCE : null,
+    exclusions: succeeded ? DIFF_EXCLUSIONS : [],
+    regressions: succeeded ? DIFF_REGRESSIONS : [],
+    fixed_failures: succeeded ? DIFF_FIXED_FAILURES : [],
+    error_code: status === "failed" ? "base_run_failures" : null,
+    created_at: "2026-12-24T07:10:00Z",
+    started_at: status === "queued" ? null : "2026-12-24T07:10:01Z",
+    finished_at: succeeded || status === "failed" ? "2026-12-24T07:10:09Z" : null,
+  };
+}
+
+const DIFF_JOB_IDS = new Set(["diff-e2e-detail", "diff-e2e-failed", "diff-e2e-new"]);
+
 async function handleApi(req, res, url) {
+  if (url.pathname === "/api/diffs" && req.method === "POST") {
+    req.resume();
+    sendJson(res, 202, { diff_id: "diff-e2e-new", status: "queued" });
+    return;
+  }
   if (req.method !== "GET") {
     sendJson(res, 404, { error: { code: "not_found", message: "Unknown mock endpoint." } });
     return;
@@ -308,6 +504,107 @@ async function handleApi(req, res, url) {
       offset: 0,
       count: DETAIL_EVENTS.length,
     });
+    return;
+  }
+
+  const versionsMatch = url.pathname.match(/^\/api\/agents\/([^/]+)\/versions$/);
+  if (versionsMatch) {
+    const agentName = decodeURIComponent(versionsMatch[1]);
+    if (agentName !== "rag-banking-assistant") {
+      sendJson(res, 404, {
+        error: { code: "agent_not_found", message: `no versions for ${agentName}` },
+      });
+      return;
+    }
+    sendJson(res, 200, { items: DIFF_VERSIONS, count: DIFF_VERSIONS.length });
+    return;
+  }
+
+  if (url.pathname === "/api/fixture-sets") {
+    sendJson(res, 200, { items: DIFF_FIXTURE_SETS, count: DIFF_FIXTURE_SETS.length });
+    return;
+  }
+
+  if (url.pathname === "/api/diffs") {
+    sendJson(res, 200, {
+      items: [makeDiffJob("diff-e2e-detail", "succeeded"), makeDiffJob("diff-e2e-failed", "failed")],
+      count: 2,
+    });
+    return;
+  }
+
+  const diffItemsMatch = url.pathname.match(/^\/api\/diffs\/([^/]+)\/items$/);
+  if (diffItemsMatch) {
+    const diffId = decodeURIComponent(diffItemsMatch[1]);
+    if (!DIFF_JOB_IDS.has(diffId)) {
+      sendJson(res, 404, { error: { code: "diff_not_found", message: `diff ${diffId} not found` } });
+      return;
+    }
+    const status = diffId === "diff-e2e-failed" ? "failed" : "succeeded";
+    if (status !== "succeeded") {
+      sendJson(res, 200, { items: [], limit: 20, offset: 0, count: 0 });
+      return;
+    }
+    const flag = url.searchParams.get("flag");
+    const limitRaw = Number(url.searchParams.get("limit") ?? "20");
+    const offsetRaw = Number(url.searchParams.get("offset") ?? "0");
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 20;
+    const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
+    const allItems = DIFF_ITEMS.map((item) => ({ ...item, diff_id: diffId }));
+    const filtered = flag === null ? allItems : allItems.filter((item) => item.flags.includes(flag));
+    sendJson(res, 200, {
+      items: filtered.slice(offset, offset + limit),
+      limit,
+      offset,
+      count: filtered.length,
+    });
+    return;
+  }
+
+  const diffItemMatch = url.pathname.match(/^\/api\/diffs\/([^/]+)\/items\/([^/]+)$/);
+  if (diffItemMatch) {
+    const diffId = decodeURIComponent(diffItemMatch[1]);
+    const fixtureRef = decodeURIComponent(diffItemMatch[2]);
+    if (!DIFF_JOB_IDS.has(diffId)) {
+      sendJson(res, 404, { error: { code: "diff_not_found", message: `diff ${diffId} not found` } });
+      return;
+    }
+    const found = DIFF_ITEMS.find(
+      (item) => item.fixture_id === fixtureRef || item.fixture_name === fixtureRef
+    );
+    if (!found) {
+      sendJson(res, 404, {
+        error: { code: "diff_item_not_found", message: `item ${fixtureRef} not found` },
+      });
+      return;
+    }
+    sendJson(res, 200, { ...found, diff_id: diffId });
+    return;
+  }
+
+  const diffMatch = url.pathname.match(/^\/api\/diffs\/([^/]+)$/);
+  if (diffMatch) {
+    const diffId = decodeURIComponent(diffMatch[1]);
+    if (!DIFF_JOB_IDS.has(diffId)) {
+      sendJson(res, 404, { error: { code: "diff_not_found", message: `diff ${diffId} not found` } });
+      return;
+    }
+    if (diffId === "diff-e2e-new") {
+      const cookie = req.headers.cookie ?? "";
+      if (!cookie.includes("e2e_diff_poll=seen")) {
+        sendJson(res, 200, makeDiffJob(diffId, "queued"), {
+          "Set-Cookie": "e2e_diff_poll=seen; Path=/; SameSite=Lax",
+        });
+        return;
+      }
+      sendJson(res, 200, makeDiffJob(diffId, "succeeded"));
+      return;
+    }
+    sendJson(
+      res,
+      200,
+      makeDiffJob(diffId, diffId === "diff-e2e-failed" ? "failed" : "succeeded")
+    );
     return;
   }
 

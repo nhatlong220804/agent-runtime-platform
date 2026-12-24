@@ -5,6 +5,51 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T10 diff view: create/select diff, detail provenance/summary/regressions/exclusions, case explanation (2026-12-24)
+
+- Console `/diffs` (`console/src/pages/DiffsPage.tsx`): available versions for an
+  agent name (default `rag-banking-assistant`; `GET /agents/{name}/versions`, with
+  loading/empty/error+Retry and Load versions), fixture-set select
+  (`GET /fixture-sets`, loading/empty/error+Retry), create-diff form (Base version,
+  Candidate version, Fixture set, Concurrency 1..32 default 4) posting
+  `{base_version_id, candidate_version_id, fixture_set_id, settings: {concurrency}}` to
+  `POST /diffs` and navigating to `/diffs/{diff_id}`; client validation rejects missing
+  selections and identical base/candidate without calling the API; create errors show an
+  alert with API message/code; recent diffs list (`GET /diffs`) with status badges, links
+  to detail, version/fixture labels, created timestamp and error code, with
+  loading/empty/error+Retry.
+- Console `/diffs/:diffId` (`console/src/pages/DiffDetailPage.tsx`): loads
+  `GET /diffs/{id}` and polls every second while `queued`/`running` (plus manual
+  `Refresh status`); pending state explains results will appear when the worker finishes;
+  failed state shows an alert with `error_code` and no summary/items; load errors show
+  Retry. Succeeded diffs render:
+  - Provenance (base/candidate config hashes, fixture hash, concurrency sides,
+    uncontrolled flag, latency threshold `min_ms / relative_percent`, environment runner,
+    timeout/max attempts, timestamps).
+  - Summary over all design keys with null rendered as `—` (never zero-filled; cost delta
+    string kept as returned).
+  - Regressions, separate Fixed failures (flag/code chips), Exclusions
+    (`fixture_id`, `side`, `reason`), each with an empty message.
+  - Diff items (`GET /diffs/{id}/items?limit=20&offset=&flag=`) with Flag filter
+    (`outcome_changed|new_failure|fixed_failure|latency_regression|cost_delta`, resetting
+    offset), Previous/Next pagination (`Showing X–Y of Z items`, `Page N of M`), status-
+    specific loading/empty/error+Retry (partial item failure keeps summary/provenance).
+  - Per-case explanation: row `Explain` button fetches
+    `GET /diffs/{id}/items/{fixture_id}` and shows fixture name/id, outcomes, base/candidate
+    run links to `/runs/:id`, latency, cost, tokens (`in X / out Y`), flags, explanation
+    codes and exclusion fields, with loading/error+Retry and Close.
+- Fixtures/tests: `console/src/fixtures/diffs.ts`; `DiffsPage.test.tsx` (5 tests: create
+  + navigate + POST body; identical-version validation; create error; versions error+retry
+  + empty diffs; fixture-sets error+retry); `DiffDetailPage.test.tsx` (7 tests: full
+  succeeded render + case explanation + Close; queued→refresh→succeeded; failed diff;
+  load error+retry; flag filter/pagination query params; null summary as `—`; items
+  failure partial + retry). Playwright `e2e/diff-flow.spec.ts` (3 tests: create flow with
+  pending then auto-poll result + case explanation; list → failed diff → back; flag
+  filter); `e2e/server.mjs` adds versions/fixture-sets/diffs/items/item endpoints.
+- Gates: 45 Vitest passed, 12 Playwright e2e passed (3.5 s), ESLint clean, `tsc --noEmit`
+  clean, build green (`dist` JS 309.53 kB / 93.67 kB gzip, CSS 7.77 kB / 2.10 kB gzip).
+  No Python changes.
+
 ### Added - M5-T09 run detail view with ordered timeline and compact tool calls (2026-12-24)
 
 - Console `/runs/:runId` (`console/src/pages/RunDetailPage.tsx`): loads the run

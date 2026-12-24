@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T09)
+## Version diff and console (M5, in progress - M5-T01..T10)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -325,8 +325,13 @@ transitions raise `InvalidTransition`; they never return success.
   compact tool-call table without raw `result_summary`/`args_summary`/run `output`;
   loading/empty/error+Retry per section so partial failures keep summary + tool calls;
   `Back to runs` and keyboard operability; 33 Vitest + 9 Playwright tests.
-- Planned M5-T10..T13: diff view with component/e2e tests and accessibility pass,
-  static console service, real two-version comparison and reports.
+- M5-T10 adds diff views: `/diffs` lists agent versions, fixture sets and recent diffs and
+  creates a diff (client validation, `POST /diffs`, navigate to detail); `/diffs/:diffId`
+  polls pending jobs, shows failed error codes, provenance, summary (null as `—`),
+  regressions/fixed failures/exclusions, flag-filtered paginated items and a per-case
+  explanation fetched from the single-item endpoint; 45 Vitest + 12 Playwright tests.
+- Planned M5-T11..T13: accessibility pass (axe + manual checklist), static console service,
+  real two-version comparison and reports.
 
 ## Trust zones and boundaries
 

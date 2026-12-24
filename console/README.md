@@ -19,12 +19,13 @@ npm run e2e
 emits static files to `console/dist/` and copies `public/config.js` to
 `dist/config.js` unchanged.
 
-`npm test` runs Vitest component/client tests in jsdom (33 tests). `npm run e2e` runs
+`npm test` runs Vitest component/client tests in jsdom (45 tests). `npm run e2e` runs
 Playwright (Chromium) against `e2e/server.mjs`, a deterministic harness that
 serves `dist/`, a runtime `/config.js` pointing at `/api`, and a seeded mock
-REST API (runs list, run detail, events, tool calls; 9 tests) — no database,
-Redis or Python server is required. Install the browser once with
-`npx playwright install chromium` (CI uses `--with-deps`).
+REST API (runs list, run detail, events, tool calls, versions, fixture sets,
+diffs, diff items; 12 tests) — no database, Redis or Python server is required.
+Install the browser once with `npx playwright install chromium` (CI uses
+`--with-deps`).
 
 ## Runtime configuration
 
@@ -54,13 +55,14 @@ src/
   api/        typed REST client (types.ts, client.ts), React context
   components/ layout shell, StatusBadge (text + glyph + tone, never colour-only)
   config/     runtime config parser (window.__CONSOLE_CONFIG__)
-  fixtures/   story-like run fixtures used by component tests
+  fixtures/   story-like run and diff fixtures used by component tests
   lib/        status metadata, UTC formatting, ApiError description, event ordering
-  pages/      /runs (filters, pagination, loading/empty/error), /runs/:runId (summary,
-              seq-ordered timeline, compact tool calls, partial/empty/error states),
-              placeholders for /diffs, /diffs/:id
+  pages/      /runs (filters, pagination, states), /runs/:runId (summary, timeline,
+              tool calls), /diffs (versions/fixtures/recent diffs, create form),
+              /diffs/:diffId (provenance, summary, regressions/exclusions, items,
+              per-case explanation)
   test/       Vitest jsdom setup
-e2e/          Playwright specs + deterministic mock API/static server (runs list + detail)
+e2e/          Playwright specs + deterministic mock API/static server
 ```
 
 Routes are `/runs`, `/runs/:id`, `/diffs` and `/diffs/:id`; `/` redirects to
@@ -77,8 +79,7 @@ code/message and a Retry button, and stale rows are never shown as current
 (previous requests are aborted on filter change). Status badges show a label,
 a glyph and a tone; hostile agent names render as text only.
 
-Later M5 tasks fill the diff views, add axe/a11y checks and the static nginx
-compose service.
+Later M5 tasks add the axe/a11y pass and the static nginx compose service.
 
 ## Run detail (M5-T09)
 

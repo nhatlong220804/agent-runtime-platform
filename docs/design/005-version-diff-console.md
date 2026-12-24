@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T09 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e; 9/13 tasks) |
+| Status | in progress (M5-T01..T10 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views with provenance/summary/regressions/exclusions/case explanation + e2e diff flow; 10/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -349,6 +349,31 @@ Playwright `e2e/run-detail.spec.ts` (4 tests) covers shuffled-timeline ordering,
 compact tool calls + hidden raw output, partial failure + retry, unknown run
 error + back to runs, and keyboard Tab navigation; `e2e/server.mjs` serves
 `/api/runs/{id}`, `/events`, `/tool-calls` fixtures.
+
+M5-T10 adds the diff views. `/diffs` loads versions for an agent name (default
+`rag-banking-assistant`, `GET /agents/{name}/versions`), fixture sets
+(`GET /fixture-sets`) and recent diffs (`GET /diffs`), each with independent
+loading/empty/error+Retry states. The create form picks base version, candidate
+version, fixture set and concurrency (1..32, default 4), rejects missing choices
+and identical base/candidate client-side, posts
+`{base_version_id, candidate_version_id, fixture_set_id, settings:{concurrency}}`
+to `POST /diffs`, shows API errors with code/message, and navigates to
+`/diffs/{diff_id}`. `/diffs/:diffId` loads `GET /diffs/{id}` and polls every
+second while `queued`/`running` (manual `Refresh status` too); pending explains
+results arrive when the worker finishes, failed shows the `error_code` alert
+without summary/items, and load errors offer Retry. Succeeded diffs render
+provenance (config hashes, fixture hash, concurrency sides, uncontrolled,
+latency threshold `min_ms / relative_percent`, environment, timeout/max
+attempts, timestamps), summary over all design keys (null -> `—`, never
+zero-filled), regressions, separate fixed failures, exclusions and paginated
+diff items from `GET /diffs/{id}/items?limit=20&offset=&flag=` with flag filter
+(resets offset) and Previous/Next (`Showing X–Y of Z items`, `Page N of M`).
+Each item row has `Explain`, which fetches `GET /diffs/{id}/items/{fixture_id}`
+and shows outcomes, base/candidate run links, latency, cost, tokens
+(`in X / out Y`), flags, explanation codes and exclusion fields with
+loading/error+Retry and Close. `DiffsPage.test.tsx` (5) + `DiffDetailPage.test.tsx`
+(7) + `e2e/diff-flow.spec.ts` (3: create flow pending→auto-poll result→case
+explanation, list→failed diff→back, flag filter) cover the views.
 
 ### 5.4 Failure modes
 

@@ -172,8 +172,10 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   `/` redirects to `/runs`; `/runs` supports URL filters `status`, `agent`, `trigger`
   and `offset` with filter form, Previous/Next pagination and retry on error; `/runs/:runId`
   shows the run summary/failure class, a seq-ordered event timeline and compact tool calls
-  with independent retryable error states; routes `/diffs`, `/diffs/:diffId` are
-  placeholders for M5-T10. `npm run e2e` starts `e2e/server.mjs` on `127.0.0.1:4173`
+  with independent retryable error states; `/diffs` picks versions/fixture set/create
+  diff and lists recent diffs; `/diffs/:diffId` shows pending/failed states,
+  provenance/summary/regressions/exclusions, paginated items and per-case explanation.
+  `npm run e2e` starts `e2e/server.mjs` on `127.0.0.1:4173`
   serving `dist/` and a seeded mock API (no backend required); static nginx service comes
   later in M5.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per

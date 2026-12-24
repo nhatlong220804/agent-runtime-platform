@@ -531,3 +531,87 @@ a {
   color: var(--muted);
   font-size: 0.8rem;
 }
+
+/* Diffs */
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.field-narrow {
+  min-width: 7rem;
+  width: 7rem;
+}
+
+.compact-list,
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.compact-list li,
+.plain-list li {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.compact-list li:last-child,
+.plain-list li:last-child {
+  border-bottom: none;
+}
+
+.flagged-row {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.chip-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.78rem;
+}
+
+.pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.diff-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.case-card {
+  border-color: var(--accent);
+}
+
+.case-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.case-head h2 {
+  margin: 0;
+}
