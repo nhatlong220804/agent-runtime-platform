@@ -4,11 +4,12 @@ Every report answers the same four questions in the same order: **Measured / Wor
 Decision / Next** (see [`docs/REPORT_TEMPLATE.md`](../docs/REPORT_TEMPLATE.md)). A report with no
 measurements yet is `in progress`, not passed. Numbers in the README or docs must link to a report here.
 
-**Status (2026-12-23): 10 of 15 gate reports complete (`m1-verification.md`, `m2-environment.md`,
+**Status (2026-12-24): 12 of 15 gate reports complete (`m1-verification.md`, `m2-environment.md`,
 `snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`,
-`event_query.md`, `chaos.md`, `policy_adversarial.md`, `model_cost.md`); M4 supporting audit
-sample `m4-audit_sample.md` complete (M4-T14, not one of the 15 gate reports); remaining 5
-reports belong to M5/M6.**
+`event_query.md`, `chaos.md`, `policy_adversarial.md`, `model_cost.md`,
+`version_diff.md`, `console_e2e.md`); M4 supporting audit
+sample `m4-audit_sample.md` complete (M4-T14, not one of the 15 gate reports); remaining 3
+reports belong to M6.**
 
 ## Milestone gate reports
 
@@ -25,8 +26,8 @@ reports belong to M5/M6.**
 | [m4-audit_sample.md](m4-audit_sample.md) | M4 (supporting) | Does history/audit expose actor/run/attempt/tool/version/decision/reason without raw data or secrets? | complete - M4-T14 supporting evidence (not counted in 15 gate reports) | 4 audit rows + 3 history rows captured from deterministic in-memory run; redacted legacy meta + summary proof; 3 API + 1 unit script + 1 PG tests; unknown/malformed run 404; 506 non-integration / 78 integration local |
 | [policy_adversarial.md](policy_adversarial.md) | M4 | Does every adversarial row behave as specified (expected vs actual)? | complete - M4-T15, real-injection extended M4-T16 | 18/18 matrix rows pass (100%); real `RagToolAdapter.search_policy` injected output stays data, policy unchanged, follow-on `query_sql` denied (T16); policy latency p50 0.0162 ms / p95 0.0200 ms (<10 ms budget); fail-closed 1/1; approval rows 9-13 incl. PG concurrent 409; audit 4/4; rate limit default 20 per (run,tool); 530 non-integration (525 passed, 5 Windows skips) / 79 integration local |
 | [model_cost.md](model_cost.md) | M4 | Are per-run budgets pre-checked, post-accounted, versioned and honest about unknown? | complete - M4-T17 | deterministic `FakeModelProvider` pricing `v1` (USD/1k: in 1.0/out 2.0): 8 scenarios byte-identical sample; inside budget 60/20 => cost 0.100000; 3 pre-check refusals (tokens_in/tokens_out/cost) called=false provider calls 0 budget unchanged; 2 post overruns 80/60 => cost 0.200000, text withheld, overruns=1; missing/partial usage => tokens_unknown true, cost NULL, budget unchanged; no paid API call (HTTP provider contract via MockTransport); 530 non-integration (525 passed, 5 Windows skips) / 79 integration |
-| [version_diff.md](version_diff.md) | M5 | Do two real RAG versions produce a paired, explainable diff (≥1 regression or honest negative)? | not started | — |
-| [console_e2e.md](console_e2e.md) | M5 | Do run list, timeline and diff work in Playwright incl. states and a11y basics? | not started | — |
+| [version_diff.md](version_diff.md) | M5 | Do two real RAG versions produce a paired, explainable diff (>=1 regression or honest negative)? | complete - M5-T12/T13 | diff `3628da47...`: baseline `min_overlap=0.3` vs candidate `0.95` on full 150-question golden set; both 150/150 succeeded, 150 compared, 0 excluded, 44 `outcome_changed` (all answered->refused, answered 120->76), 30 unanswerable refused both, 0 new/fixed failures, 1 `latency_regression` (q-057 31->97 ms, single sample), cost/tokens null with 150 unknown; ~48.6 s |
+| [console_e2e.md](console_e2e.md) | M5 | Do run list, timeline and diff work in Playwright incl. states and a11y basics? | complete - M5-T11/T13 | console lint/typecheck clean, 45 Vitest, 22 Playwright (10 axe/keyboard, 0 WCAG A/AA violations light/dark), build JS 309.53 kB / 93.67 kB gzip, bundle scan 0 secret/HTML findings; static console service in compose smoke (local + CI) |
 | [clean_start.md](clean_start.md) | M6 | Can a newcomer go from fresh checkout to healthy + smoke run in ≤ 10 min? | not started | — |
 | [final_verification.md](final_verification.md) | M6 | Does the complete verification matrix pass (incl. kind and rollback)? | not started | — |
 | [release_review.md](release_review.md) | M6 | Threat review, rollback drill, known limitations, release notes evidence | not started | — |
@@ -40,6 +41,10 @@ python scripts/bench_event_query.py --base-url http://127.0.0.1:8001 --iteration
 python scripts/chaos_worker.py --project agent-platform-m3 --base-url http://127.0.0.1:8000 --scenario both --output reports/local/chaos-worker.json
 python scripts/chaos_resilience.py --project agent-platform-m3 --base-url http://127.0.0.1:8000 --scenario all --output reports/local/chaos-resilience.json
 .venv\Scripts\python.exe scripts/model_cost_sample.py --output reports/local/model_cost.json
+.venv\Scripts\python.exe scripts\run_real_version_diff.py --base-url http://127.0.0.1:8000 --preregister reports/local/version_diff_preregistration.json --output reports/local/version_diff.json --timeout 900
+cd console && npm ci && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e
+docker compose up -d --build
+API_BASE_URL=http://localhost:8000 CONSOLE_BASE_URL=http://localhost:8088 python scripts/smoke.py
 docker run --rm -v "$PWD:/repo" -e PYTHONPATH=/repo/src -w /repo python:3.12-slim python /repo/scripts/run_bench_matrix.py --sizes 20000,50000 --dupes 0,0.3,0.7 --seed 42 --repetitions 5 --warmup 1 --jobs 2 --verify first --dataset-root /tmp/bench-datasets --out-dir /repo/reports/local/bench-matrix
 # exact commands and environment lines are recorded inside each report header
 ```

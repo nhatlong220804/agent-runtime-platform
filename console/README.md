@@ -16,8 +16,13 @@ npm run e2e
 ```
 
 `npm run dev` serves the console at `http://127.0.0.1:5173`. `npm run build`
-emits static files to `console/dist/` and copies `public/config.js` to
-`dist/config.js` unchanged.
+runs `tsc --noEmit`, builds static files to `console/dist/`, copies
+`public/config.js` to `dist/config.js` unchanged, and runs
+`scripts/check-bundle.mjs` (scans `dist/` for connection strings, credentials,
+token literals and hard-coded bearer tokens, checks the default `config.js`
+assigns `window.__CONSOLE_CONFIG__` with an empty `apiToken`, and scans
+`src/` for `dangerouslySetInnerHTML`/`.innerHTML`/`document.write`).
+`npm run check:bundle` runs the scan alone.
 
 `npm test` runs Vitest component/client tests in jsdom (45 tests). `npm run e2e` runs
 Playwright (Chromium) against `e2e/server.mjs`, a deterministic harness that
@@ -49,9 +54,35 @@ window.__CONSOLE_CONFIG__ = {
 - If `/config.js` is missing or malformed, the shell renders a configuration
   error state instead of a blank page.
 
+## Container and compose service (M5-T13)
+
+`console/Dockerfile` is a multi-stage build: a `node:22-alpine` stage runs
+`npm ci` and `npm run build` (including the bundle scan), then the static
+`dist/` is served by `nginxinc/nginx-unprivileged:1.27-alpine` as uid/gid 101
+on port 8080.
+
+- `nginx.conf`: SPA fallback to `index.html`, `/config.js` served with
+  `Cache-Control: no-store`, immutable caching for hashed `/assets/`,
+  security headers (`X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`), `/healthz` returning `ok`, and a same-origin `/api/`
+  reverse proxy to `http://api:8000/`.
+- `docker-entrypoint.d/40-console-config.sh` generates `/usr/share/nginx/html/config.js`
+  at container start from `CONSOLE_API_BASE_URL` (default `/api`) and
+  `CONSOLE_API_TOKEN` (default empty), JSON-escaped. No token is baked into
+  the image. Set `CONSOLE_API_TOKEN` via compose environment/secret only for
+  deployments that require the static-token model.
+- Root `docker-compose.yml` runs `console` on host port `8088:8080` after the
+  `api` service is healthy. `python scripts/smoke.py` with
+  `CONSOLE_BASE_URL=http://localhost:8088` checks the console HTML shell,
+  runtime config, built asset, proxied `/api/health/live`, and scans the
+  served config + bundle for forbidden secret/URL patterns (CI
+  `compose-smoke` does the same).
+
 ## Structure
 
 ```text
+Dockerfile, nginx.conf, docker-entrypoint.d/, .dockerignore
+scripts/      check-bundle.mjs (secret/HTML scan used by npm run build)
 src/
   api/        typed REST client (types.ts, client.ts), React context
   components/ layout shell, StatusBadge (text + glyph + tone, never colour-only)
@@ -83,7 +114,8 @@ a glyph and a tone; hostile agent names render as text only.
 The CSS uses light/dark custom properties and visible `:focus-visible` rings.
 Accessibility checks live in `e2e/accessibility.spec.ts` (axe + keyboard) and
 the manual record in [`A11Y_CHECKLIST.md`](A11Y_CHECKLIST.md); the static nginx
-compose service and real two-version comparison/reports come later in M5.
+compose service and the real two-version comparison/reports are delivered in
+M5-T12/T13 (see below and root `reports/console_e2e.md`, `reports/version_diff.md`).
 
 ## Run detail (M5-T09)
 

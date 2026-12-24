@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -16,6 +17,81 @@ import uuid
 
 BASE = os.environ.get("API_BASE_URL", "http://localhost:8000").rstrip("/")
 TERMINAL = {"succeeded", "failed", "timed_out", "cancelled"}
+CONSOLE_FORBIDDEN = (
+    ("postgres connection string", re.compile(r"postgres(?:ql)?://", re.IGNORECASE)),
+    ("redis connection string", re.compile(r"redis://", re.IGNORECASE)),
+    ("compose database credential", re.compile(r"agent:agent@")),
+    ("test runtime token literal", re.compile(r"runtime-token")),
+    ("console token env key", re.compile(r"CONSOLE_API_TOKEN")),
+)
+
+
+def _fetch_text(url: str, timeout: float = 10.0) -> tuple[int, str]:
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        return response.status, response.read().decode("utf-8")
+
+
+def check_console(
+    console_url: str,
+    *,
+    api_base: str = "/api",
+    fetch=_fetch_text,
+) -> list[str]:
+    """Verify the static console service, runtime config, bundle and API proxy."""
+    base = console_url.rstrip("/")
+    failures: list[str] = []
+
+    def get(path: str) -> tuple[int, str] | None:
+        try:
+            status, body = fetch(base + path)
+        except Exception as exc:  # noqa: BLE001 - report any network/HTTP failure
+            failures.append(f"console unreachable at {path}: {exc}")
+            return None
+        if status != 200:
+            failures.append(f"console {path} returned HTTP {status}")
+        return status, body
+
+    health = get("/healthz")
+    if health is not None and health[1].strip() != "ok":
+        failures.append("console /healthz did not return ok")
+
+    index = get("/")
+    html = index[1] if index is not None else ""
+    if index is not None:
+        if 'id="root"' not in html or "/config.js" not in html:
+            failures.append("console index is missing the root element or config.js")
+    asset_match = re.search(r'src="(/assets/[^"]+\.js)"', html)
+    if index is not None and asset_match is None:
+        failures.append("console index has no built JS asset")
+
+    config = get("/config.js")
+    if config is not None:
+        body = config[1]
+        if "window.__CONSOLE_CONFIG__" not in body:
+            failures.append("console config.js is missing window.__CONSOLE_CONFIG__")
+        if f'apiBaseUrl: "{api_base}"' not in body:
+            failures.append(f"console config.js apiBaseUrl is not {api_base!r}")
+        if 'apiToken: ""' not in body:
+            failures.append("console config.js apiToken is not empty by default")
+
+    proxied = get("/api/health/live")
+    if proxied is not None and proxied[0] == 200:
+        try:
+            if json.loads(proxied[1]).get("status") != "ok":
+                failures.append("console API proxy did not return status ok")
+        except json.JSONDecodeError:
+            failures.append("console API proxy returned non-JSON")
+
+    bundle_text = ""
+    if asset_match is not None:
+        bundle = get(asset_match.group(1))
+        if bundle is not None:
+            bundle_text = bundle[1]
+    combined = (config[1] if config is not None else "") + "\n" + bundle_text
+    for label, pattern in CONSOLE_FORBIDDEN:
+        if pattern.search(combined):
+            failures.append(f"console bundle/config contains {label}")
+    return failures
 
 
 def request(method: str, path: str, body: dict | None = None, headers: dict | None = None):
@@ -99,6 +175,14 @@ def main() -> int:
         print("event history check failed:", items)
         return 1
     print("events ok:", [e["type"] for e in items])
+    console_url = os.environ.get("CONSOLE_BASE_URL")
+    if console_url:
+        failures = check_console(console_url)
+        if failures:
+            for failure in failures:
+                print("console smoke failure:", failure)
+            return 1
+        print("console smoke: ok", console_url)
     print("smoke: ok")
     return 0
 

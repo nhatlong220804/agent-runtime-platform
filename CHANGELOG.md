@@ -5,6 +5,36 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T13 reports, ADR acceptance, console service in compose smoke (2026-12-24)
+
+- Added static console service: `console/Dockerfile` (multi-stage `node:22-alpine` build ->
+  `nginxinc/nginx-unprivileged:1.27-alpine`, non-root uid/gid 101, port 8080),
+  `console/nginx.conf` (SPA fallback, `/config.js` no-store, immutable hashed assets,
+  same-origin `/api/` proxy to `api:8000`, security headers, `/healthz`),
+  `console/docker-entrypoint.d/40-console-config.sh` (runtime `/config.js` from
+  `CONSOLE_API_BASE_URL` default `/api` and `CONSOLE_API_TOKEN` default empty, JSON-escaped;
+  no token baked into the image), `console/.dockerignore`, and `console/scripts/check-bundle.mjs`
+  wired into `npm run build` (scans dist for connection strings/credentials/tokens, checks
+  `dist/config.js`, scans source for unsafe HTML APIs; 0 findings).
+- Added compose `console` service (`8088:8080`, depends on API healthy, healthcheck), extended
+  `scripts/smoke.py` with `check_console` (healthz, HTML shell, runtime config, built asset,
+  API proxy, forbidden secret/URL patterns) and `CONSOLE_BASE_URL`, and updated CI
+  `compose-smoke` to wait for console `/healthz` and run smoke with both URLs. Local compose
+  smoke passed (`console smoke: ok http://localhost:8088`, exit 0).
+- Completed `reports/version_diff.md` (pre-registered real diff `3628da47...`: 150/150
+  compared, 44 `outcome_changed` answered 120 -> 76, 0 exclusions, 0 new/fixed failures,
+  1 single-sample `latency_regression`, cost/tokens null with 150 unknown, ~48.6 s) and
+  `reports/console_e2e.md` (45 Vitest, 22 Playwright, 10 axe/keyboard tests, 0 WCAG A/AA
+  violations, build JS 309.53 kB / 93.67 kB gzip, bundle scan 0 findings, console compose
+  smoke); reports index 12/15 complete.
+- Accepted ADR 008 (diff semantics) and ADR 009 (console stack) with Spec vs reality tables;
+  filled design 005 §9 open questions and §10 Spec vs reality; updated milestone M5 gate
+  checklist to 8/8 passed and hand-off notes; README/ROADMAP/STATUS/architecture/constraints/
+  runbook/glossary/console README/design notes updated.
+- Tests: new `tests/unit/test_smoke_script.py` (3) => **619 non-integration collected (614
+  passed, 5 skipped on Windows)**, **86 integration passed**, ruff clean; console unchanged
+  (45 Vitest, 22 Playwright, lint/typecheck/build+bundle scan clean).
+
 ### Added - M5-T12 real two-version RAG compare: thin workload adapter, preregistered diff, persisted evidence (2026-12-24)
 
 - Added thin `rag-banking-assistant` workload adapter (`src/agent_platform/workloads/rag.py`):

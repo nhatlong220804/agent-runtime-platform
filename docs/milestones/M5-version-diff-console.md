@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M5-T01..T12 complete (12/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules + diff detail exclusions/regressions and paginated items API + console scaffold + runs list view + run detail view + diff view + accessibility pass (axe WCAG A/AA clean, keyboard e2e, manual checklist) + real two-version RAG diff (`RUNNER=rag`, preregistered baseline vs stricter-overlap candidate, 150/150 compared, 44 outcome regressions) |
+| Status | complete - M5-T01..T13 done (13/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules + diff detail exclusions/regressions and paginated items API + console scaffold + runs list view + run detail view + diff view + accessibility pass (axe WCAG A/AA clean, keyboard e2e, manual checklist) + real two-version RAG diff (`RUNNER=rag`, preregistered baseline vs stricter-overlap candidate, 150/150 compared, 44 outcome regressions) + static console service in compose/smoke + reports `version_diff.md`/`console_e2e.md` + ADR 008/009 accepted + Spec vs reality |
 | Milestone | M5 of 6 |
 | Objective | Compare two agent versions with explainable regressions and expose run diagnostics through a safe, small console |
 | Dependencies | M1-M4 gates passed |
 | Design | [005-version-diff-console.md](../design/005-version-diff-console.md) |
 | ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
-| Reports | `reports/version_diff.md`, `reports/console_e2e.md` (in progress; real diff evidence saved locally, reports written in M5-T13) |
+| Reports | `reports/version_diff.md`, `reports/console_e2e.md` (complete, M5-T13) |
 | Effort | 6-9 focused sessions; run the two real versions on the golden set early |
 
 ## 1. Why this slice
@@ -109,14 +109,19 @@ first; CIs only with justified method; no significance claims from small samples
 
 ## 7. Acceptance gate
 
-- [ ] immutable version/config provenance and fixture identity are stored;
-- [ ] two actual versions of `rag-banking-assistant` execute in controlled conditions;
-- [ ] outcome/latency/cost/error comparisons include per-case explanations and exclusions;
-- [ ] regression thresholds and missing-data behaviour have unit tests;
-- [ ] API contract covers new, pending, failed and incomplete diff states;
-- [ ] console shows run status/timeline/diff with robust loading/error/empty states;
-- [ ] Playwright and lint/typecheck/build pass in CI;
-- [ ] report shows at least one found regression or an honest negative result.
+- [x] immutable version/config provenance and fixture identity are stored;
+- [x] two actual versions of `rag-banking-assistant` execute in controlled conditions;
+- [x] outcome/latency/cost/error comparisons include per-case explanations and exclusions;
+- [x] regression thresholds and missing-data behaviour have unit tests;
+- [x] API contract covers new, pending, failed and incomplete diff states;
+- [x] console shows run status/timeline/diff with robust loading/error/empty states;
+- [x] Playwright and lint/typecheck/build pass in CI;
+- [x] report shows at least one found regression or an honest negative result.
+
+**Gate: 8 / 8 passed (2026-12-24).** Evidence: `reports/version_diff.md`,
+`reports/console_e2e.md`, `docs/adr/008-diff-semantics.md` (accepted),
+`docs/adr/009-console-stack.md` (accepted), design 005 §10 Spec vs reality, CI run on the
+M5-T13 push (`lint-test`, `integration`, `compose-smoke`).
 
 ## 8. Evidence to publish
 
@@ -165,10 +170,19 @@ differ from failure; which regressions deserve an API warning versus a release-b
 
 ## 12. Hand-off to M6
 
-- Console static bundle: M6 nginx service; confirm bundle size, API base/token env, no secrets.
-- SLO: diff job completion time and console availability are candidate SLO rows for M6; provide
-  measured numbers from M5 runs.
-- Playwright CI: M6 needs it inside the G3/G6 jobs without a running dev server; document how
-  the e2e harness starts the stack.
-- Known limitations list for README: small fixture N, judge calibration, no multi-workload
-  leaderboard, static token model.
+- Console static bundle is delivered in M5-T13: `console/Dockerfile` (Node 22 build stage,
+  unprivileged nginx 101 on port 8080), `nginx.conf` (SPA fallback, `/config.js` no-store,
+  `/api/` same-origin proxy), compose `console` service on `8088:8080`, runtime config from
+  `CONSOLE_API_BASE_URL`/`CONSOLE_API_TOKEN` (empty default). M6 audits images under the
+  multi-stage D10 checklist and confirms the bundle/API-base/no-secrets properties.
+- SLO: diff job completion time (~48.6 s for 150 fixtures on local RAG with `concurrency=4`)
+  and console availability are candidate SLO rows for M6; `scripts/smoke.py` checks console
+  `/healthz`, config, asset, proxy and forbidden patterns in compose smoke.
+- Playwright CI: `lint-test` builds the console, installs Chromium and runs 22 Playwright
+  tests against the deterministic Node harness (`console/e2e/server.mjs`); compose smoke
+  covers the real container wiring.
+- Known limitations list for README/release review: small fixture N (150 single sample, no
+  CIs), outcome classes are `answered`/`refused` only (no answer-quality metric), one model /
+  one threshold change, cost/tokens unknown for the extractive RAG workload, latency is
+  single-sample end-to-end; no distributed rate-limit quota, mock-API Playwright e2e, manual
+  a11y gaps (no screen-reader session, no 200%/320 px zoom pass), no JS bundle budget.

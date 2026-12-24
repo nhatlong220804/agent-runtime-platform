@@ -91,6 +91,23 @@ services:
       timeout: 3s
       retries: 12
 
+  console:
+    build:
+      context: ./console
+    environment:
+      CONSOLE_API_BASE_URL: /api
+      CONSOLE_API_TOKEN: ""
+    ports:
+      - "8088:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   worker:
     build:
       context: .

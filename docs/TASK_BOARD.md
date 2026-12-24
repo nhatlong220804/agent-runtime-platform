@@ -7,8 +7,12 @@ in one place. Pick the top unblocked `todo` task, do it, update this file and `S
 A task becomes `done` only when its "done when" criteria have evidence: a test, command output,
 or a report line.
 
-> M1 is complete (21/21 tasks done, gate passed, evidence in `reports/m1-verification.md`).
-> M2-M6 tasks are `todo`.
+> M1 complete (21/21, gate passed - `reports/m1-verification.md`); M2 complete (14/14, gate
+> passed - `reports/m2-environment.md`, `snapshot_benchmark.md`, `sandbox_security.md`); M3
+> complete (17/17, gate passed - `reports/load_test.md`, `event_query.md`, `chaos.md`,
+> `m3-observability.md`); M4 complete (17/17, gate passed - `reports/policy_adversarial.md`,
+> `model_cost.md`); M5 complete (13/13, gate passed - `reports/version_diff.md`,
+> `console_e2e.md`). M6 tasks are `todo` (13 tasks, 12/15 gate reports complete).
 
 ## M1 — Durable run foundation (21 tasks)
 
@@ -115,7 +119,7 @@ or a report line.
 | M5-T10 | S3 Console | Diff view: pick versions, provenance, summary, regressions, per-case | T08 | done |
 | M5-T11 | S3 Console | Accessibility pass + axe checks | T09,T10 | done |
 | M5-T12 | S4 Compare | Two real rag-banking-assistant versions; >=1 regression or honest negative | T05 | done |
-| M5-T13 | S4 Report | version_diff.md, console_e2e.md; ADR 008/009 accepted; Spec vs reality | T11,T12 | todo |
+| M5-T13 | S4 Report | version_diff.md, console_e2e.md; ADR 008/009 accepted; Spec vs reality | T11,T12 | done |
 
 ## M6 — Delivery, operations, release evidence (13 tasks)
 
@@ -143,6 +147,6 @@ or a report line.
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
-| M5 | 13 | 12 |
+| M5 | 13 | 13 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **81** |
+| **Total** | **95** | **82** |

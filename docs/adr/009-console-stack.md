@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M5 start; not implemented) |
+| Status | accepted (implemented M5-T07..T11, T13) |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/005-version-diff-console.md |
@@ -22,6 +22,16 @@ next to the existing compose stack without new runtime services.
 | Next.js / SSR framework | routing, SEO, server components | server runtime to deploy, heavier than an internal read-only console needs | rejected; revisit not expected |
 | Desktop app / CLI only | no browser | no browser UI or browser e2e coverage | rejected |
 | SPA with privileged API access | simpler auth | browser cannot hold DB/queue/admin credentials; violates trust boundary | rejected |
+
+## Spec vs reality
+
+| Spec said | Reality was | Change made |
+|---|---|---|
+| React + TypeScript + Vite static bundle, served by nginx as a separate compose service; no secrets, DB or queue clients in the bundle | Implemented (`console/`, Vite 7 / React 19 / TypeScript 5.9): static `dist/`, multi-stage `console/Dockerfile` with unprivileged `nginxinc/nginx-unprivileged:1.27-alpine` (uid 101, port 8080), compose `console` service on `8088:8080`; `scripts/check-bundle.mjs` scans dist+source with 0 findings | Added `/api/` same-origin proxy to `api:8000` so no browser CORS changes are needed; runtime config generated at container start by `40-console-config.sh` |
+| Only public REST API; runtime base URL and optional token not baked into the build | Implemented: `/config.js` sets `window.__CONSOLE_CONFIG__` (`apiBaseUrl` default `/api`, `apiToken` empty by default); missing/malformed config renders a config error screen; token stays in memory and is never displayed | None |
+| Three views only: runs, run detail, diff selection/result; distinct loading/empty/error/partial states | Implemented: `/runs`, `/runs/:id`, `/diffs`, `/diffs/:id` with URL-synced filters/pagination, seq-ordered timeline, compact tool-call table and per-case explanations; 45 Vitest + 22 Playwright tests cover loading/empty/error/partial/pending/failed states | Run detail also renders error class/trace/UTC timestamps and the diff detail auto-polls pending jobs every 1 s; no admin/editing route added |
+| Accessibility: semantics, labels, focus, keyboard, non-colour cues, contrast; axe basics in CI | Implemented: axe WCAG 2 A/AA + 2.1 A/AA scans over primary routes, error/partial/failed and dark scheme = 0 violations; badges have label+glyph; keyboard e2e; manual checklist `console/A11Y_CHECKLIST.md` | Known limitations recorded (no screen-reader manual session, no 200%/320 px zoom pass, filter remount focus); no screenshots/GIF committed |
+| No `dangerouslySetInnerHTML` on API-controlled fields; bundle scanned for secret patterns in a test | Implemented: React text rendering (hostile-name e2e), bundle scan in `npm run build` + `check_console` in `scripts/smoke.py` scanning served config/asset; compose smoke includes console readiness, config, asset and proxy checks | Scan lives in the build script and compose smoke rather than only a unit test |
 
 ## Decision
 
@@ -53,7 +63,3 @@ next to the existing compose stack without new runtime services.
 
 Reopen if the console needs write actions or per-user identity, or if the static-token model is
 judged insufficient in the M6 threat review.
-
-## Spec vs reality
-
-Not implemented yet. Fill after M5.

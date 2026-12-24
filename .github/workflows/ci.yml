@@ -97,19 +97,21 @@ jobs:
       - name: Wait for readiness
         run: |
           for i in $(seq 1 60); do
-            if curl -fsS http://localhost:8000/health/ready > /dev/null; then
-              echo "api ready"
+            if curl -fsS http://localhost:8000/health/ready > /dev/null \
+              && curl -fsS http://localhost:8088/healthz > /dev/null; then
+              echo "api and console ready"
               exit 0
             fi
             sleep 2
           done
-          echo "api never became ready"
+          echo "api or console never became ready"
           docker compose ps
           docker compose logs --no-color
           exit 1
-      - name: Smoke run (create + idempotent replay + worker completion)
+      - name: Smoke run (create + idempotent replay + worker completion + console)
         env:
           API_BASE_URL: http://localhost:8000
+          CONSOLE_BASE_URL: http://localhost:8088
         run: python3 scripts/smoke.py
       - name: Compose logs on failure
         if: failure()

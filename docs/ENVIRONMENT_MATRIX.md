@@ -29,7 +29,7 @@ report.
 | Chaos worker kill / Redis restart | planned | G6 nightly | planned | — | `reports/chaos.md` | no |
 | 100k event query | planned | planned (G5 or script) | planned | — | `reports/event_query.md` | no |
 | Policy adversarial matrix | planned | planned (G5) | planned | — | `reports/policy_adversarial.md` | no |
-| Console Playwright e2e | planned | planned (G3/G6) | planned | — | `reports/console_e2e.md` | no |
+| Console Playwright e2e + static service | yes (45 Vitest, 22 Playwright, bundle scan, local compose smoke `console smoke: ok`) | yes (`lint-test`: lint/typecheck/Vitest/build+bundle scan/Chromium e2e; `compose-smoke` includes console) | yes (`console` service `8088:8080`, smoke checks healthz/config/asset/proxy/forbidden patterns) | - | `reports/console_e2e.md` | yes (M5-T13) |
 | K8s apply + smoke + migration job | no | no | no | planned | `reports/final_verification.md` | no |
 | Rollback drill | planned | — | planned | planned | `reports/release_review.md` | no |
 

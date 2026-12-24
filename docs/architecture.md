@@ -48,9 +48,9 @@ flowchart TB
   RECON --> REPO
   SVC -.-> OBS
 
-  subgraph Later["In progress / designed (M4-M6)"]
+  subgraph Later["M4-M5 implemented, M6 designed"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker + M5-T05 paired comparison + M5-T06 detail/items API + M5-T07 console scaffold + M5-T08 runs list + e2e; run detail/diff views next]
+    UI[React read-only console · version diff<br/>M5 complete - gate 8/8: registry/version API + fixture sets + diff worker/API + paired comparison + detail/items + console (runs list/detail, diff views, accessibility pass) + real two-version RAG diff (44 regressions) + static nginx compose service in smoke; reports version_diff.md + console_e2e.md]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T12)
+## Version diff and console (M5 complete - M5-T01..T13)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -349,8 +349,21 @@ transitions raise `InvalidTransition`; they never return success.
   unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single
   sample), cost/tokens null with 150 unknown; 33 new tests = 616 non-integration + 86
   integration.
-- Planned M5-T13: reports (`version_diff.md`, `console_e2e.md`), ADR 008/009 acceptance,
-  Spec vs reality and static console service in compose smoke.
+- M5-T13 adds the static console service to compose: `console/Dockerfile` (Node 22 build stage
+  running `npm run build` incl. `scripts/check-bundle.mjs` secret/HTML scan, then
+  `nginxinc/nginx-unprivileged:1.27-alpine` as uid/gid 101 on port 8080), `console/nginx.conf`
+  (SPA fallback to `index.html`, `/config.js` `no-store`, immutable hashed `/assets/`,
+  same-origin `/api/` proxy to `api:8000`, security headers, `/healthz`), and
+  `console/docker-entrypoint.d/40-console-config.sh` generating runtime `/config.js` from
+  `CONSOLE_API_BASE_URL` (default `/api`) and `CONSOLE_API_TOKEN` (default empty, escaped; no
+  token baked into the image). Compose adds the `console` service on `8088:8080` depending on
+  API health. `scripts/smoke.py` `check_console` verifies healthz, HTML shell, runtime config,
+  built asset, API proxy and forbidden secret/URL patterns; CI `compose-smoke` waits on both
+  API readiness and console healthz and passes `CONSOLE_BASE_URL`. Local compose smoke passed
+  (`console smoke: ok`). `reports/version_diff.md` and `reports/console_e2e.md` are complete,
+  ADR 008/009 accepted, design 005 Spec vs reality filled; 3 new smoke unit tests = 619
+  non-integration + 86 integration, 45 Vitest + 22 Playwright unchanged. M5 gate 8/8 passed;
+  next is M6-T01 (final compose).
 
 ## Trust zones and boundaries
 

@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T12 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views + e2e diff flow, accessibility pass with axe WCAG A/AA + keyboard e2e + manual checklist, thin `rag-banking-assistant` workload runner + preregistered real two-version diff; 12/13 tasks) |
+| Status | complete - M5-T01..T13 implemented (migration `0010_m5_registry`, immutable version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views + e2e diff flow, accessibility pass with axe WCAG A/AA + keyboard e2e + manual checklist, thin `rag-banking-assistant` workload runner + preregistered real two-version diff, static console service in compose + smoke, reports complete; 13/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
-| Measured results | real two-version diff DONE (M5-T12): diff `3628da47-d6bb-4ca6-92b9-d94a505e2916`, 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 0 new/fixed failure, 1 `latency_regression`, cost/tokens null with 150 unknown; `reports/version_diff.md` + `reports/console_e2e.md` in progress for M5-T13 |
+| Measured results | real two-version diff complete (M5-T12/T13): diff `3628da47-d6bb-4ca6-92b9-d94a505e2916`, 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 0 new/fixed failure, 1 `latency_regression` (single sample), cost/tokens null with 150 unknown; console complete (M5-T11/T13): 45 Vitest, 22 Playwright e2e (10 axe/keyboard), 0 axe violations, bundle scan 0 findings, console in compose smoke; reports `version_diff.md`, `console_e2e.md` complete |
 
 ## 1. Problem and why now
 
@@ -410,7 +410,24 @@ regressions total; cost/tokens unknown (null sums, `unknown_cost_n`/`unknown_tok
 because the extractive answerer makes no LLM calls. Run took ~48.6 s (script 49.4 s). Tests:
 new `tests/unit/test_rag_workload_runner.py` (26),
 `tests/unit/test_run_real_version_diff_script.py` (5), `tests/unit/test_queue_schedule.py`
-(+2); reports `version_diff.md`/`console_e2e.md` remain for M5-T13.
+(+2).
+
+M5-T13 ships the static console service and closes the milestone. `console/Dockerfile`
+builds `dist/` in a `node:22-alpine` stage (`npm ci && npm run build`, which includes the
+bundle secret/HTML scan in `scripts/check-bundle.mjs`) and serves it from
+`nginxinc/nginx-unprivileged:1.27-alpine` as uid 101 on port 8080. `40-console-config.sh`
+generates `/usr/share/nginx/html/config.js` at container start from
+`CONSOLE_API_BASE_URL` (default `/api`) and `CONSOLE_API_TOKEN` (default empty, JSON
+escaped); `nginx.conf` adds SPA fallback, `no-store` for `/config.js`, immutable caching for
+hashed assets, security headers, `/healthz`, and a same-origin `/api/` proxy to `api:8000`.
+`docker-compose.yml` adds the `console` service (`8088:8080`, depends on API healthy, with
+healthcheck). CI `compose-smoke` waits for both API readiness and console `/healthz`, and
+`scripts/smoke.py` `check_console` verifies the HTML shell, config, built asset, API proxy
+and forbidden secret/URL patterns in the served config+bundle. Locally `docker compose up -d
+--build` plus the smoke script passed with `console smoke: ok`. `reports/version_diff.md` and
+`reports/console_e2e.md` are complete; ADR 008/009 are accepted with Spec vs reality tables;
+§9 open questions are resolved and §10 below records the spec-to-reality deltas; M5 milestone
+gate is 8/8 and reports are 12/15.
 
 ### 5.4 Failure modes
 
@@ -471,17 +488,26 @@ new `tests/unit/test_rag_workload_runner.py` (26),
   questions into refusals); documented before running in M5-T12 preregistration.
 - [x] Full 130 questions or a documented subset for the report? Full golden v2 (150
   questions, 120 answerable + 30 unanswerable) measured in 48.6 s, under the 10 min bound.
-- [ ] Should the console show tool calls (M4) in the run detail timeline? Default: yes, as a
-  compact list, no raw tool outputs.
-- [ ] Is a diff "idempotency key" needed? Default: no for v1; duplicate clicks create two jobs,
-  which is harmless but should be deduplicated by UI disable.
-- [ ] Does the diff worker need to run candidate and base concurrently to control for time of day
-  / provider drift? Default: sequential per fixture, alternated order, recorded.
+- [x] Should the console show tool calls (M4) in the run detail timeline? Default: yes, as a
+  compact list, no raw tool outputs. Implemented in M5-T09 (`Tool calls` table with step,
+  tool/version, status, policy effect/reason, latency, output bytes, error code; raw
+  `result_summary`/`args_summary`/run output never rendered).
+- [x] Is a diff "idempotency key" needed? Default: no for v1; duplicate clicks create two jobs,
+  which is harmless but should be deduplicated by UI disable. Implemented: `POST /diffs` has
+  no idempotency key; the create form disables its submit button while the request is in flight.
+- [x] Does the diff worker need to run candidate and base concurrently to control for time of day
+  / provider drift? Default: sequential per fixture, alternated order, recorded. Implemented in
+  `DiffWorker`: base/candidate runs are created per fixture with alternating dispatch order,
+  bounded by the `concurrency` window, and environment/settings are recorded in provenance.
 
 ## 10. Spec vs reality
 
-Not implemented yet. Fill after M5.
-
 | Spec said | Reality was | Change made | ADR |
 |---|---|---|---|
-| | | | |
+| Golden fixture set is the RAG 130-question set | RAG golden v2 is 150 questions (120 answered + 30 unanswerable); the 130-question note referred to golden v1 | Loader snapshots golden v2 (`src/agent_platform/fixtures/data/rag_banking_golden_v2.jsonl`, SHA-256 `e434d01c...88df0bb`); real diff runs all 150 | 008 |
+| Diff API contract `POST /diffs` with concurrency/timeout settings; `GET /diffs/{id}` pending/running/succeeded/failed; per-case and explanation endpoints | Implemented as designed, with settings extended to `max_attempts` and `wait_timeout_seconds`; `DiffItemOut` also exposes cost as 6dp string, nullable tokens, flags, explanation codes and exclusion fields; `regressions` and `fixed_failures` are separate lists | Additional persisted columns/keys (`run_ids`, exclusion fields, cost/tokens, `uncontrolled`) were required to make exclusions/unknowns/explanations inspectable; no idempotency key in v1 | 008 |
+| "Same environment" recorded in provenance; cost/token metrics carried per case | Environment is recorded as the workload runner name (`rag`) plus concurrency/timeout/attempts; there is no host fingerprint in the diff provenance. Cost/tokens come from `model_calls`; the real extractive RAG workload records none, so all 150 pairs are unknown/null | Provenance records runner/env string and controlled settings; unknown cost/tokens remain null with `unknown_cost_n`/`unknown_tokens_n` counts; a future LLM workload can supply usage | 008 |
+| Console is a static React/TS/Vite bundle served by nginx; no secrets in bundle; three views; axe/a11y basics | Implemented; also added a same-origin `/api/` reverse proxy in nginx and a runtime-generated `/config.js` entrypoint; Node 22 in Docker/CI vs Node 26 locally; 45 Vitest + 22 Playwright tests, 0 axe violations; known manual-a11y gaps (no screen-reader session, no zoom pass, filter remount focus) | Added console service to compose/smoke; bundle scan runs in `npm run build` and `scripts/smoke.py`; no screenshots/GIF committed | 009 |
+| `runs.agent_version_fk` nullable FK in contract | Implemented as `runs.agent_version_id` UUID FK to `agent_versions` (`ON DELETE SET NULL`) in migration `0010_m5_registry` | Name follows the existing `_id` convention; nullable keeps M1-M4 rows valid | - |
+| Failure: "diff requested while versions still running -> 409 `runs_incomplete` or running pending flag" | Diff jobs always create fresh run sets, so version runs cannot already be in flight; pending diffs return `queued`/`running` status and items lists are empty until succeeded | No `runs_incomplete` error path needed; documented in API tests | - |
+| Feature flags `DIFF_WORKER_ENABLED`, `CONSOLE_ENABLED` | `DIFF_WORKER_ENABLED` exists for the dedicated diff worker; there is no `CONSOLE_ENABLED` flag — the console is a separate compose service that can be stopped/omitted | Compose service itself is the enable/disable switch; no backend flag added | 009 |

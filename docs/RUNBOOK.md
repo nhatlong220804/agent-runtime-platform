@@ -5,7 +5,8 @@ exercised and their output recorded in `reports/clean_start.md`, `reports/chaos.
 `reports/release_review.md` before this runbook is marked verified. Until then treat every
 command as **unverified**.
 
-Compose service names assumed: `api`, `worker`, `postgres`, `redis`, `console`, `migrate`.
+Compose service names assumed: `api`, `worker`, `diff-worker`, `postgres`, `redis`, `console`,
+`migrate`.
 Environment variables and defaults are listed in `design/006-production-delivery.md` §5.2.
 
 ## 1. Start / stop / health
@@ -15,6 +16,9 @@ docker compose up -d --build                     # start everything (migrate job
 docker compose ps                                # services and health states
 curl -fsS http://localhost:8000/health/live      # api process alive
 curl -fsS http://localhost:8000/health/ready     # 200 only when DB and queue are healthy
+curl -fsS http://localhost:8088/healthz          # console static service alive (nginx)
+curl -fsS http://localhost:8088/api/health/live  # same-origin proxy to the API
+API_BASE_URL=http://localhost:8000 CONSOLE_BASE_URL=http://localhost:8088 python scripts/smoke.py
 docker compose logs -f api worker                # structured JSON logs
 docker compose down                              # stop (volumes stay)
 ```
@@ -162,13 +166,27 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   items); `GET /diffs/{id}/items?limit=&offset=&flag=` paginates ordered per-case rows with
   flag validation (422 on unknown flag/limit/offset); `GET /diffs/{id}/items/{fixture}`
   accepts fixture id or name and returns 404 `diff_item_not_found` when absent.
-- Console scaffold (M5-T07) + runs list (M5-T08): from `console/`, run `npm ci` then
+- Console (M5-T07..T11 + M5-T13 service): from `console/`, run `npm ci` then
   `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm run e2e`
   (install Chromium once with `npx playwright install chromium`; CI uses `--with-deps`);
   `npm run dev` serves `http://127.0.0.1:5173`. The built static bundle reads runtime
   `/config.js` (`window.__CONSOLE_CONFIG__` with `apiBaseUrl` and optional `apiToken`)
   copied from `public/config.js`; replace it per deployment and never commit a token or
   bake one into the build. Missing/malformed config shows a configuration error screen.
+  In compose the `console` service builds `console/Dockerfile` (Node 22 build stage running
+  `npm run build`, which includes `scripts/check-bundle.mjs` scanning the bundle for
+  connection strings/credentials/token literals and source for unsafe HTML APIs, then serves
+  `dist/` from `nginxinc/nginx-unprivileged:1.27-alpine` as uid 101 on port 8080; published on
+  host `8088`). At container start `40-console-config.sh` generates `/config.js` from
+  `CONSOLE_API_BASE_URL` (default `/api`) and `CONSOLE_API_TOKEN` (default empty), escaped;
+  never bake the token into the image. `nginx.conf` serves the SPA fallback, `no-store` for
+  `/config.js`, immutable hashed `/assets/`, security headers, `/healthz`, and proxies `/api/`
+  same-origin to `api:8000`. `scripts/smoke.py` `check_console` verifies `/healthz`, HTML
+  shell, config, asset, proxy and forbidden patterns; CI `compose-smoke` runs it with
+  `CONSOLE_BASE_URL=http://localhost:8088`. If the console is down, check
+  `docker compose ps console` / `docker compose logs console`; if assets are stale, rebuild
+  the image (`docker compose up -d --build console`). Removing the `console` service disables
+  the UI without touching API behaviour.
   `/` redirects to `/runs`; `/runs` supports URL filters `status`, `agent`, `trigger`
   and `offset` with filter form, Previous/Next pagination and retry on error; `/runs/:runId`
   shows the run summary/failure class, a seq-ordered event timeline and compact tool calls
@@ -179,7 +197,7 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   serving `dist/` and a seeded mock API (no backend required); `e2e/accessibility.spec.ts`
   runs axe WCAG A/AA scans and keyboard checks (manual checklist in
   `console/A11Y_CHECKLIST.md`; known limitations: no screen-reader manual session, no
-  200%/320 px zoom pass yet, filter remount focus). Static nginx service comes later.
+  200%/320 px zoom pass yet, filter remount focus).
 - Real two-version RAG compare (M5-T12): install the optional extra once with
   `pip install -e ".[dev,rag]"` and have a sibling `02-rag-agent` checkout (or set
   `RAG_PROJECT_PATH`). For a local real compare on Windows or to keep the RAG index cached
