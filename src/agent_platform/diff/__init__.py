@@ -12,15 +12,33 @@ from .compare import (
     latency_regression_threshold_ms,
     normalize_outcome,
 )
-from .contracts import DIFF_QUEUE_NAME, DIFF_STATUSES, DiffItem, DiffJob
-from .errors import DiffNotFound
-from .service import DiffService, normalize_diff_settings
+from .contracts import (
+    DIFF_ITEM_FLAGS,
+    DIFF_QUEUE_NAME,
+    DIFF_STATUSES,
+    DiffExclusion,
+    DiffFlaggedItem,
+    DiffItem,
+    DiffJob,
+)
+from .errors import DiffItemNotFound, DiffNotFound
+from .service import (
+    DiffService,
+    derive_exclusions,
+    derive_fixed_failures,
+    derive_regressions,
+    normalize_diff_settings,
+)
 
 __all__ = [
+    "DIFF_ITEM_FLAGS",
     "DIFF_QUEUE_NAME",
     "DIFF_STATUSES",
     "CaseMetrics",
+    "DiffExclusion",
+    "DiffFlaggedItem",
     "DiffItem",
+    "DiffItemNotFound",
     "DiffJob",
     "DiffNotFound",
     "DiffService",
@@ -30,6 +48,9 @@ __all__ = [
     "compare_excluded",
     "compare_pair",
     "concurrency_uncontrolled",
+    "derive_exclusions",
+    "derive_fixed_failures",
+    "derive_regressions",
     "is_latency_regression",
     "latency_regression_threshold_ms",
     "normalize_diff_settings",

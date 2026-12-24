@@ -9,6 +9,13 @@ from typing import Any
 
 DIFF_QUEUE_NAME = "diffs"
 DIFF_STATUSES = ("queued", "running", "succeeded", "failed")
+DIFF_ITEM_FLAGS = (
+    "outcome_changed",
+    "new_failure",
+    "fixed_failure",
+    "latency_regression",
+    "cost_delta",
+)
 
 DEFAULT_CONCURRENCY = 4
 MAX_CONCURRENCY = 32
@@ -53,3 +60,17 @@ class DiffItem:
     explanation_codes: list[str] = field(default_factory=list)
     excluded_side: str | None = None
     exclusion_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class DiffExclusion:
+    fixture_id: str
+    side: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class DiffFlaggedItem:
+    fixture_id: str
+    flags: list[str]
+    explanation_codes: list[str]

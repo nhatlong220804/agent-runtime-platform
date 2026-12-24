@@ -157,7 +157,11 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   concurrency; unknown cost/tokens stay null and make `cost_delta_sum`/`tokens_in_sum`/
   `tokens_out_sum` null with `unknown_cost_n`/`unknown_tokens_n` counting them (never zero).
   A missing/invalid terminal outcome is an explicit `invalid_outcome` exclusion; excluded
-  rows never contribute to compared flags or deltas.
+  rows never contribute to compared flags or deltas. `GET /diffs/{id}` returns persisted
+  `exclusions`/`regressions`/`fixed_failures` (empty for pending/failed jobs without
+  items); `GET /diffs/{id}/items?limit=&offset=&flag=` paginates ordered per-case rows with
+  flag validation (422 on unknown flag/limit/offset); `GET /diffs/{id}/items/{fixture}`
+  accepts fixture id or name and returns 404 `diff_item_not_found` when absent.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

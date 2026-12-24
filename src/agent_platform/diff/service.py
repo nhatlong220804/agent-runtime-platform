@@ -13,15 +13,18 @@ from ..versions.errors import AgentVersionNotFound
 from .contracts import (
     DEFAULT_CONCURRENCY,
     DEFAULT_WAIT_TIMEOUT_SECONDS,
+    DIFF_ITEM_FLAGS,
     DIFF_STATUSES,
     MAX_ATTEMPTS,
     MAX_CONCURRENCY,
     MAX_TIMEOUT_SECONDS,
     MAX_WAIT_TIMEOUT_SECONDS,
+    DiffExclusion,
+    DiffFlaggedItem,
     DiffItem,
     DiffJob,
 )
-from .errors import DiffNotFound
+from .errors import DiffItemNotFound, DiffNotFound
 
 _DIFF_SETTINGS_KEYS = frozenset(
     {"concurrency", "timeout_seconds", "max_attempts", "wait_timeout_seconds"}
@@ -212,5 +215,118 @@ class DiffService:
         job = self.get_diff(diff_id)
         return self.repo.list_diff_items(job.id)
 
+    def fixture_names(self, job: DiffJob) -> dict[str, str]:
+        fixture_set = self.repo.get_fixture_set(job.fixture_set_id)
+        if fixture_set is None:
+            return {}
+        fixtures, _ = self.repo.list_fixtures(
+            fixture_set.id, limit=max(fixture_set.item_count, 1), offset=0
+        )
+        return {fixture.id: fixture.name for fixture in fixtures}
 
-__all__ = ["DiffService", "normalize_diff_settings"]
+    def page_items(
+        self,
+        diff_id: Any,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        flag: str | None = None,
+    ) -> tuple[list[DiffItem], int, int, int]:
+        job = self.get_diff(diff_id)
+        if flag is not None and flag not in DIFF_ITEM_FLAGS:
+            raise InvalidRequest(
+                f"unknown diff flag: {flag}; expected one of {', '.join(DIFF_ITEM_FLAGS)}"
+            )
+        effective_limit = self.settings.api_default_page_size if limit is None else limit
+        if isinstance(effective_limit, bool) or not isinstance(effective_limit, int):
+            raise InvalidRequest("limit must be an integer")
+        if effective_limit < 1:
+            raise InvalidRequest("limit must be >= 1")
+        if effective_limit > self.settings.api_max_page_size:
+            raise InvalidRequest(f"limit must be <= {self.settings.api_max_page_size}")
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise InvalidRequest("offset must be an integer")
+        if offset < 0:
+            raise InvalidRequest("offset must be >= 0")
+        items = self.repo.list_diff_items(job.id)
+        if flag is not None:
+            items = [item for item in items if flag in item.flags]
+        total = len(items)
+        return items[offset : offset + effective_limit], total, effective_limit, offset
+
+    def get_item(self, diff_id: Any, fixture_ref: Any) -> DiffItem:
+        job = self.get_diff(diff_id)
+        reference = str(fixture_ref)
+        items = self.repo.list_diff_items(job.id)
+        for item in items:
+            if item.fixture_id == reference:
+                return item
+        fixture_set = self.repo.get_fixture_set(job.fixture_set_id)
+        if fixture_set is not None:
+            fixtures, _ = self.repo.list_fixtures(
+                fixture_set.id, limit=max(fixture_set.item_count, 1), offset=0
+            )
+            matching_ids = {
+                fixture.id for fixture in fixtures if fixture.name == reference
+            }
+            for item in items:
+                if item.fixture_id in matching_ids:
+                    return item
+        raise DiffItemNotFound(f"diff item {reference} not found")
+
+
+def derive_exclusions(items: list[DiffItem]) -> list[DiffExclusion]:
+    return [
+        DiffExclusion(
+            fixture_id=item.fixture_id,
+            side=item.excluded_side or "",
+            reason=item.exclusion_reason or "",
+        )
+        for item in items
+        if item.excluded_side is not None
+    ]
+
+
+def derive_fixed_failures(items: list[DiffItem]) -> list[DiffFlaggedItem]:
+    return [
+        DiffFlaggedItem(
+            fixture_id=item.fixture_id,
+            flags=list(item.flags),
+            explanation_codes=list(item.explanation_codes),
+        )
+        for item in items
+        if item.excluded_side is None and "fixed_failure" in item.flags
+    ]
+
+
+def derive_regressions(items: list[DiffItem]) -> list[DiffFlaggedItem]:
+    regressions: list[DiffFlaggedItem] = []
+    for item in items:
+        if item.excluded_side is not None:
+            continue
+        flags = set(item.flags)
+        if "fixed_failure" in flags:
+            flags -= {"fixed_failure", "outcome_changed"}
+        if flags & {
+            "outcome_changed",
+            "new_failure",
+            "latency_regression",
+            "cost_delta",
+        }:
+            regressions.append(
+                DiffFlaggedItem(
+                    fixture_id=item.fixture_id,
+                    flags=list(item.flags),
+                    explanation_codes=list(item.explanation_codes),
+                )
+            )
+    return regressions
+
+
+__all__ = [
+    "DiffService",
+    "derive_exclusions",
+    "derive_fixed_failures",
+    "derive_regressions",
+    "normalize_diff_settings",
+]

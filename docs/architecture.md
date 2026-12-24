@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker + M5-T05 paired comparison; console/exclusions API next]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker + M5-T05 paired comparison + M5-T06 detail/items API; console next]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T05)
+## Version diff and console (M5, in progress - M5-T01..T06)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -296,8 +296,15 @@ transitions raise `InvalidTransition`; they never return success.
   summary reports paired counts, deltas, unknown counts and answered counts per side with
   unknown-affected sums null; provenance records both concurrency sides, `uncontrolled` and
   the latency threshold.
-- Planned M5-T06..T13: provenance/exclusions API + items pagination/flag filter, read-only
-  React/TypeScript console + Playwright e2e, real two-version comparison and reports.
+- M5-T06 exposes diff detail (`api/diffs.py`, `diff/service.py`): `GET /diffs/{id}` returns
+  `exclusions`, `regressions` and separate `fixed_failures` derived from persisted items
+  (empty lists for pending/failed jobs without items); `GET /diffs/{id}/items?limit=&offset=&flag=`
+  paginates ordered per-case rows with validated flag filtering (default 20, max 100) and
+  filtered count; `GET /diffs/{id}/items/{fixture}` accepts fixture id or name; per-item
+  rows expose run links, outcomes, nullable latency/cost/tokens, flags, explanation codes
+  and exclusions.
+- Planned M5-T07..T13: read-only React/TypeScript console + Playwright e2e, real
+  two-version comparison and reports.
 
 ## Trust zones and boundaries
 

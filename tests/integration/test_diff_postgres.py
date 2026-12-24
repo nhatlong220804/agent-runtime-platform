@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from agent_platform.config import Settings
 from agent_platform.db.repository import SqlRepository
-from agent_platform.diff.service import DiffService
+from agent_platform.diff.service import DiffService, derive_exclusions
 from agent_platform.diff.worker import DiffWorker
 from agent_platform.domain.clock import FakeClock
 from agent_platform.domain.models import RunStatus
@@ -258,6 +258,66 @@ def test_diff_transition_is_atomic_and_guards_state_on_postgres():
             changes={"finished_at": now},
         ) is None
         assert repo.get_diff_job(str(uuid.uuid4())) is None
+    finally:
+        _truncate(engine)
+        engine.dispose()
+
+
+def test_diff_exclusions_persist_and_are_readable_on_postgres():
+    engine = create_engine(_database_url(), pool_pre_ping=True, future=True)
+    try:
+        _truncate(engine)
+        Session = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+        repo = SqlRepository(Session)
+        clock = FakeClock()
+        settings = Settings.from_env()
+        base, candidate, fixture_set = _seed(
+            repo,
+            clock,
+            settings,
+            item_payloads=[{"name": "q-001", "payload": {"message": "one"}}],
+        )
+        service = DiffService(repo, clock, settings, _RecordingQueue())
+        job = service.create_diff(
+            base_version_id=base.id,
+            candidate_version_id=candidate.id,
+            fixture_set_id=fixture_set.id,
+            settings={"wait_timeout_seconds": 1},
+        )
+        run_queue = _RecordingQueue()
+        assert DiffWorker(repo, clock, settings, run_queue).process_diff(job.id) == "failed"
+        done = service.get_diff(job.id)
+        assert done.status == "failed"
+        assert done.error_code == "base_run_failures"
+        assert done.summary["excluded"] == 1
+        assert done.summary["compared"] == 0
+        assert done.provenance["uncontrolled"] is False
+
+        items, total, effective_limit, effective_offset = service.page_items(
+            job.id, limit=10, offset=0
+        )
+        assert total == 1 and effective_limit == 10 and effective_offset == 0
+        assert len(items) == 1
+        assert items[0].excluded_side == "both"
+        assert items[0].exclusion_reason == "base_timeout+candidate_timeout"
+        exclusions = derive_exclusions(items)
+        assert len(exclusions) == 1
+        assert exclusions[0].fixture_id == items[0].fixture_id
+        assert exclusions[0].side == "both"
+        assert exclusions[0].reason == "base_timeout+candidate_timeout"
+
+        by_id = service.get_item(job.id, items[0].fixture_id)
+        by_name = service.get_item(job.id, "q-001")
+        assert by_id == items[0] and by_name == items[0]
+        names = service.fixture_names(done)
+        assert names[items[0].fixture_id] == "q-001"
+        # A second service instance reads the persisted exclusion from PostgreSQL.
+        service2 = DiffService(repo, clock, settings, _RecordingQueue())
+        again = service2.page_items(job.id, flag="outcome_changed")[0]
+        assert again == []
+        assert service2.get_item(job.id, "q-001").exclusion_reason == (
+            "base_timeout+candidate_timeout"
+        )
     finally:
         _truncate(engine)
         engine.dispose()

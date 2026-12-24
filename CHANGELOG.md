@@ -5,6 +5,31 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T06 diff detail provenance/exclusions and paginated items API (2026-12-24)
+
+- `GET /diffs/{id}` (and list rows) now returns `exclusions` (`{fixture_id, side,
+  reason}` from persisted `diff_items.excluded_side`/`exclusion_reason`), `regressions`
+  (`{fixture_id, flags, explanation_codes}` for compared items with `outcome_changed` /
+  `new_failure` / `latency_regression` / `cost_delta`, fixed-failure only items listed
+  separately) and `fixed_failures`; pending queued diffs and failed jobs without items
+  return empty sections while still exposing persisted summary/provenance when present.
+- Added `GET /diffs/{id}/items?limit=&offset=&flag=` (default limit 20, max 100,
+  `offset >= 0`, flag filter over `outcome_changed|new_failure|fixed_failure|
+  latency_regression|cost_delta`, filtered `count`) and `GET /diffs/{id}/items/{fixture}`
+  accepting fixture id or fixture name; per-item rows expose both run ids, outcomes,
+  nullable latency/cost/tokens (cost as 6dp string), flags, explanation codes, exclusion
+  fields and `fixture_name`. Unknown diff -> 404 `diff_not_found`, unknown item/fixture ->
+  404 `diff_item_not_found`, invalid flag/limit/offset -> 422 `invalid_request`.
+- Added `DiffItemNotFound`, `DiffExclusion`, `DiffFlaggedItem`, `DIFF_ITEM_FLAGS`,
+  `DiffService.fixture_names/page_items/get_item` and `derive_exclusions/
+  derive_regressions/derive_fixed_failures`; package exports updated.
+- Tests: `tests/api/test_diff_details_api.py` (3 contract tests: pending empty sections,
+  completed detail/exclusions/regressions/fixed-failures/items pagination/filter/single
+  item/validation, failed diff with excluded item and failed-without-items);
+  `tests/integration/test_diff_postgres.py` (+1 PG test for persisted exclusions, item
+  read by id/name, fixture names and filtered page). Full local: 581 non-integration
+  (576 passed, 5 Windows-only skips), 86 integration, ruff clean.
+
 ### Added - M5-T05 paired diff comparison (2026-12-24)
 
 - `src/agent_platform/diff/compare.py` (+ package exports): `normalize_outcome` maps

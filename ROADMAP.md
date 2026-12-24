@@ -177,8 +177,15 @@ threshold max(50 ms, 20% of base) on completed pairs, uncontrolled concurrency s
 summary design keys (`compared`/`excluded`/`cost_delta_sum`/`tokens_in_sum`/`tokens_out_sum`/
 `unknown_cost_n`/answered counts) and provenance concurrency sides/uncontrolled/threshold;
 10 compare unit + 5 worker tests + enriched PG item assertions (total local 578
-non-integration / 85 integration; M5 5/13 tasks). Next: M5-T06 provenance/exclusions API +
-items pagination/flag filter.
+non-integration / 85 integration; M5 5/13 tasks). M5-T06 exposes persisted diff evidence:
+`GET /diffs/{id}` + list rows return `exclusions`/`regressions`/separate `fixed_failures`
+(empty lists for pending/failed jobs without items); `GET /diffs/{id}/items?limit=&offset=&flag=`
+paginates ordered rows (default 20, max 100, known flags validated 422, filtered count);
+`GET /diffs/{id}/items/{fixture}` accepts fixture id/name (404 `diff_item_not_found`);
+per-item cost 6dp string or null, nullable metrics/tokens, outcome flags/codes/exclusions;
+3 API contract tests (pending/completed/failed/excluded) + 1 PG exclusions persistence test
+(total local 581 non-integration / 86 integration; M5 6/13 tasks). Next: M5-T07 console
+scaffold (Vite + React + TS, typed API client, routes, runtime config).
 
 ## Non-goals
 

@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T05 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules; 5/13 tasks) |
+| Status | in progress (M5-T01..T06 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API; 6/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -280,6 +280,23 @@ threshold crossing. `build_summary` reports `n_fixtures`, `compared`, `excluded`
 makes the affected sum `null` instead of undercounting/zero-filling. Provenance records
 `concurrency_base`, `concurrency_candidate`, `uncontrolled` and
 `latency_threshold: {min_ms: 50, relative_percent: 20}`.
+
+M5-T06 exposes the persisted diff evidence through the API (`api/diffs.py`,
+`diff/service.py`, `diff/errors.py`). `GET /diffs/{id}` and list rows include `exclusions`
+from `diff_items.excluded_side`/`exclusion_reason` as `{fixture_id, side, reason}`,
+`regressions` as `{fixture_id, flags, explanation_codes}` for compared items with
+`outcome_changed`/`new_failure`/`latency_regression`/`cost_delta` (items whose only
+regression signal is `fixed_failure` are listed separately), and `fixed_failures` using the
+same shape; queued and failed jobs return valid empty lists when no items exist while
+preserving persisted summary/provenance/error_code. `GET /diffs/{id}/items` returns
+`{items, limit, offset, count}` ordered by fixture name/id, validates `limit` (default 20,
+max 100), `offset >= 0` and `flag` in `outcome_changed|new_failure|fixed_failure|
+latency_regression|cost_delta` (unknown flag -> 422 `invalid_request`), filters by flag and
+counts the filtered set. Each `DiffItemOut` exposes id, diff_id, fixture_id/fixture_name,
+base/candidate run ids, outcomes, nullable latency, cost as 6dp string, tokens, flags,
+explanation codes and exclusion fields. `GET /diffs/{id}/items/{fixture}` accepts a fixture
+id or fixture name; unknown diff -> 404 `diff_not_found`, unknown item -> 404
+`diff_item_not_found`.
 
 ### 5.4 Failure modes
 
