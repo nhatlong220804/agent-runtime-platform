@@ -1,0 +1,87 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      note:
+        description: "Dry-run note recorded in the workflow log (no release is created)"
+        required: false
+        default: "workflow_dispatch validation build"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release evidence present
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          for f in reports/final_verification.md reports/release_review.md CHANGELOG.md; do
+            test -s "$f" || { echo "missing release evidence: $f"; exit 1; }
+          done
+      - name: Build application image
+        run: docker build -t "agent-platform:${GITHUB_REF_NAME}" .
+      - name: Build console image
+        run: docker build -t "agent-platform-console:${GITHUB_REF_NAME}" console
+      - name: Save tagged images and checksums
+        run: |
+          mkdir -p dist
+          docker save "agent-platform:${GITHUB_REF_NAME}" | gzip > "dist/agent-platform-${GITHUB_REF_NAME}.tar.gz"
+          docker save "agent-platform-console:${GITHUB_REF_NAME}" | gzip > "dist/agent-platform-console-${GITHUB_REF_NAME}.tar.gz"
+          sha256sum dist/*.tar.gz > dist/SHA256SUMS
+      - name: Assemble release notes with verification matrix
+        run: |
+          {
+            echo "# ${GITHUB_REF_NAME} - agent runtime platform"
+            echo
+            echo "**Not production-ready.** Known limitations and rollback notes are in the verification matrix."
+            echo
+            for f in reports/final_verification.md reports/release_review.md; do
+              if [ -s "$f" ]; then
+                cat "$f"
+                echo
+              else
+                echo "($f is not present in this dispatch validation build)"
+                echo
+              fi
+            done
+            echo "## Tagged images"
+            echo
+            echo '```'
+            echo "agent-platform:${GITHUB_REF_NAME}"
+            echo "agent-platform-console:${GITHUB_REF_NAME}"
+            echo '```'
+            echo
+            cat dist/SHA256SUMS
+          } > dist/release_notes.md
+          cp dist/release_notes.md release_notes.md
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: |
+            dist/
+            release_notes.md
+          if-no-files-found: error
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/agent-platform-${GITHUB_REF_NAME}.tar.gz" \
+            "dist/agent-platform-console-${GITHUB_REF_NAME}.tar.gz" \
+            dist/SHA256SUMS \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file dist/release_notes.md \
+            --verify-tag
