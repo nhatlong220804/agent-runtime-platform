@@ -12,9 +12,9 @@ or a report line.
 > complete (17/17, gate passed - `reports/load_test.md`, `event_query.md`, `chaos.md`,
 > `m3-observability.md`); M4 complete (17/17, gate passed - `reports/policy_adversarial.md`,
 > `model_cost.md`); M5 complete (13/13, gate passed - `reports/version_diff.md`,
-> `console_e2e.md`). M6 is in progress (M6-T01..T09 done; 9/13 tasks, 13/15 gate reports
-> complete - `reports/clean_start.md`; `reports/release_review.md` in progress with rollback
-> drill complete; supporting `reports/image_audit.md`, `reports/k8s_apply.md`,
+> `console_e2e.md`). M6 is in progress (M6-T01..T10 done; 10/13 tasks, 13/15 gate reports
+> complete - `reports/clean_start.md`; `reports/release_review.md` in progress with rollback drill
+> and threat/design review complete; supporting `reports/image_audit.md`, `reports/k8s_apply.md`,
 > `reports/ci_gates.md`, `reports/heavy_ci.md`, `reports/runbook_exercise.md`).
 
 ## M1 — Durable run foundation (21 tasks)
@@ -137,7 +137,7 @@ or a report line.
 | M6-T07 | S4 SLO | Fill docs/SLO.md from measured numbers; unmeasured labels | M1-M5 reports | done |
 | M6-T08 | S4 Runbook | Write + exercise docs/RUNBOOK.md commands | T01 | done |
 | M6-T09 | S4 Rollback | Rollback drill: previous tag, readiness, history unchanged | T08 | done |
-| M6-T10 | S5 Review | Threat model review; all designs/ADRs updated + accepted | M1-M5 | todo |
+| M6-T10 | S5 Review | Threat model review; all designs/ADRs updated + accepted | M1-M5 | done |
 | M6-T11 | S5 Docs | README limitations/quickstart/links; CHANGELOG; reports index; demo script | T07,T08,T10 | todo |
 | M6-T12 | S6 Demo | Record 60-90 s demo: run, failure/recovery, policy denial, diff | T11 | todo |
 | M6-T13 | S6 Release | Final verification matrix, cleanup, tag v0.1.0, release notes | T04,T06,T09,T12 | todo |
@@ -151,5 +151,5 @@ or a report line.
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
 | M5 | 13 | 13 |
-| M6 | 13 | 9 |
-| **Total** | **95** | **91** |
+| M6 | 13 | 10 |
+| **Total** | **95** | **92** |

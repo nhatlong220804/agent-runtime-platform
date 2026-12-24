@@ -190,11 +190,15 @@ call path). Version diffing and a read-only web console are delivered in M5 (com
 > `fsGroup: 10001` workspace permission fixes, and corrects runbook commands/API-token
 > overclaim (BUG-023/024; supporting `reports/runbook_exercise.md`; 2 more tests = 650
 > non-integration, 645 passed, 5 Windows skips). M6-T09 drills rollback: `APP_TAG` compose
-> image tags + `.	ask.ps1 rollback -Tag` (make target added), rc.2→rc.1 ready in 7.91 s with
+> image tags + `.\task.ps1 rollback -Tag` (make target added), rc.2→rc.1 ready in 7.91 s with
 > `runs=1, run_events=4` and last run id unchanged, rc.1 smoke succeeded (`2,8`), rc.2 redeploy
 > in 15.27 s with history unchanged; `.gitattributes` pins `*.sh` LF after a Windows CRLF
 > checkout broke the rc.1 console image (BUG-025; `reports/release_review.md` §1; 2 more tests
-> = 652 non-integration, 647 passed, 5 Windows skips). M6 is in progress (9/13 tasks) and is
+> = 652 non-integration, 647 passed, 5 Windows skips). M6-T10 reviews `docs/THREAT_MODEL.md`:
+> 28/28 threats final (24 mitigated test/design, 4 accepted with reasons) and all
+> designs/ADRs accepted with Spec vs reality filled (ADR 010 accepted; design 006 §10), accepted
+> risks listed in README limitations (`reports/release_review.md` §2-3; 2 doc-validation tests
+> = 654 non-integration, 649 passed, 5 Windows skips). M6 is in progress (10/13 tasks) and is
 > not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -325,8 +329,10 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   `agent_platform.workspace.verify` CLI), see `reports/runbook_exercise.md`; M6-T09 rollback
   drill rc.2→rc.1 ready 7.91 s with history `1,4,last id` unchanged, rc.1 smoke ok (`2,8`),
   rc.2 redeployed 15.27 s history unchanged (`APP_TAG` image tags, task/make rollback targets,
-  `.gitattributes` LF fix BUG-025), see `reports/release_review.md` §1; threat/design review,
-  docs, demo and release tag remain). See
+  `.gitattributes` LF fix BUG-025), see `reports/release_review.md` §1; M6-T10 threat/design
+  review: TH-01..TH-28 all final (24 mitigated, 4 accepted with reasons), ADRs 001-010 and
+  designs 001-006 accepted, design 006 §10 Spec vs reality filled, accepted risks in README
+  limitations (`reports/release_review.md` §2-3); docs, demo and release tag remain). See
   [`docs/STATUS.md`](docs/STATUS.md) and
   report limitations; nothing here is production-ready.
 
@@ -348,7 +354,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **652 collected** (647 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **654 collected** (649 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Real two-version RAG diff (M5-T12) | **diff `3628da47...`**: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single sample, no significance claim), cost/tokens null with 150 unknown; ~48.6 s (script 49.4 s); preregistered baseline vs `min_overlap=0.95` | `scripts/run_real_version_diff.py`; raw `reports/local/version_diff.json`; [`reports/version_diff.md`](reports/version_diff.md) complete |
 | Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB); bundle scan 0 secret/HTML findings; static console service in compose smoke (`8088:8080`, unprivileged nginx, runtime `/config.js`, same-origin `/api/` proxy) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test`; compose `console` + `scripts/smoke.py`; [`reports/console_e2e.md`](reports/console_e2e.md) |
@@ -357,6 +363,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | Kubernetes (M6-T03/T04) | `deploy/k8s/` Kustomize (`kubectl apply -k`): kind v0.31.0 single-node K8s v1.35.0 apply -> steady state **30.6 s**, **0 restarts**, migrate Job **1/1**, 3 PVCs Bound, smoke exit 0, console proxy 200; probes + requests/limits + non-root/read-only rootfs (console not read-only); k3s untested | [`reports/k8s_apply.md`](reports/k8s_apply.md) |
 | RUNBOOK exercise (M6-T08) | `docs/RUNBOOK.md` §1-8/11-14 verified: health/smoke/Prometheus target up; backlog restart 2.75 s; DB outage 503 3.97 s/recover 0.03 s; Redis 3.99 s/0.02 s; pg_dump 0.25 s/restore 0.51 s counts match; workspace backup 0.20 s/restore 0.18 s verify ok; kind re-apply 51.9 s 0 restarts uid 10001 write; fixed workspace volume permissions + verify CLI | [`reports/runbook_exercise.md`](reports/runbook_exercise.md) |
 | Rollback drill (M6-T09) | `APP_TAG` compose image tags + `task.ps1`/Makefile `rollback`; rc.2→rc.1 ready 7.91 s, readiness 200, history `runs=1, run_events=4, alembic=1` + last id unchanged, rc.1 smoke ok (`2,8`), rc.2 redeploy 15.27 s history unchanged; verify CLI absent on rc.1/present on rc.2; `.gitattributes` `*.sh text eol=lf` (BUG-025) | [`reports/release_review.md`](reports/release_review.md) |
+| Threat/design review (M6-T10) | `docs/THREAT_MODEL.md` 28/28 final (24 mitigated, 4 accepted with reasons: TH-10/11/24/26); all ADRs 001-010 + designs 001-006 accepted with Spec vs reality; ADR 010 accepted; design 006 §10 filled; accepted risks in README limitations; 2 doc-validation tests | [`reports/release_review.md`](reports/release_review.md) |
 | SLO labels (M6-T07) | `docs/SLO.md` S-01..S-10 all measured or explicit `unmeasured`; S-03 POST p95 469.31/695.40 ms missed target kept; S-02/S-05/S-06/S-07/S-09/S-10 measured from reports | [`docs/SLO.md`](docs/SLO.md) |
 | Heavy CI G6/G7 (M6-T06) | `.github/workflows/nightly.yml` (5 jobs, run `51566753118` **success**, ~25.5 min, 9 artifact files + summary): benchmark 6/6 combos all restores verified; load 30/50 0 errors, POST p95 320.4/543.1 ms, GET p95 9.9-14.8 ms; chaos all pass (worker kill 40.074 s, zombie 40.43 s, AOF Redis preserved 4 jobs attempt 1 once, duplicate scheduler, DB outage, poison); Playwright 22 pass. `.github/workflows/release.yml`: dispatch dry-run `51563984567` **success** (tagged image tarballs ~80.2/21.1 MB + `SHA256SUMS` + notes, no release created; tag `v*` release creation at M6-T13) | [`reports/heavy_ci.md`](reports/heavy_ci.md) |
 | CI gates G1-G5 (M6-T05) | Explicit `lint-test` (G1/G3 + Linux skip guard), `integration` (G2 PG16/Redis7 + sandbox subset), `compose-smoke` (G4 + always teardown), `fast-regression` (G5 8-file snapshot/policy/diff subset, local **103 passed + 1 Windows skip in ~3.6 s**, 10 min timeout); read-only permissions, concurrency cancel-in-progress; G6/G7 remain M6-T06 | [`reports/ci_gates.md`](reports/ci_gates.md) |
@@ -423,7 +430,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 652 non-integration tests (647 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 654 non-integration tests (649 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
@@ -823,7 +830,11 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   7.91 s, history unchanged, rc.1 smoke ok, rc.2 redeploy 15.27 s), adds `APP_TAG` compose
   tags + rollback task/Makefile target, and `.gitattributes` LF pin for `*.sh` after a Windows
   CRLF checkout broke the console image (BUG-025; 2 new tests = 652 non-integration, 647
-  passed, 5 Windows skips; `reports/release_review.md` §1). Compose smoke
+  passed, 5 Windows skips; `reports/release_review.md` §1). M6-T10 reviews the threat model
+  (28/28 rows final: 24 mitigated, 4 accepted with reasons), accepts ADRs 001-010/designs
+  001-006 and fills design 006 Spec vs reality, lists accepted risks in README limitations
+  (2 doc tests = 654 non-integration, 649 passed, 5 Windows skips; `reports/release_review.md`
+  §2-3). Compose smoke
   still uses `EchoRunner` and API authentication is not built yet -
   the control plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
@@ -831,6 +842,15 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   `RECONCILE_AGE_SECONDS` (30 s default); before that threshold a lost job stays queued.
 - Explicitly **not** claimed: production readiness, high availability, exactly-once execution, or
   performance beyond what a committed report measured.
+- **Security and deployment accepted risks (M6-T10 review):** single-host compose has no HA;
+  kind PostgreSQL/Redis are dev-grade with an example Secret; API token authentication is not
+  built (the static console token is forwarded, not enforced; single tenant, single trusted
+  caller); the workspace store is passive with no per-run authorization; side effects are
+  at-least-once; base images are digest-pinned and npm is lock-filed, but Python dependencies
+  use bounded ranges with no hash lock, CVE scan or SBOM; there was no penetration test or
+  certification (threat review + adversarial tests only). Details:
+  [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`reports/release_review.md`](reports/release_review.md)
+  §2-3.
 
 ## Contributing
 

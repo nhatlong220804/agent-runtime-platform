@@ -42,3 +42,11 @@ PostgreSQL/Redis; do not treat SQLite tests as database-concurrency proof.
 Revisit RQ if measured queue/recovery behavior cannot support the M3 load/failure matrix with
 operable reconciliation, or if durable delayed jobs become a demonstrated bottleneck. Revisit the
 repository transaction design if real side effects are added without a worker fencing model.
+
+## Spec vs reality
+
+| Spec said | Reality was | Change made | ADR |
+|---|---|---|---|
+| PostgreSQL is authoritative; Redis/RQ carries run UUIDs only and does not own business status | Implemented: service layer owns idempotency/transitions; RQ job payload is run id; reconciler/reaper recover lost dispatch (M3 chaos: Redis restart re-enqueued 4 lost jobs once) | No change; confirmed by M1/M3 tests and `reports/chaos.md` | 001 |
+| In-memory adapters for deterministic tests plus real PostgreSQL/Redis integration suite; SQLite is not concurrency proof | Implemented: local unit/API run on memory adapters, 86 integration tests use PostgreSQL 16/Redis 7; SQLite not used as concurrency evidence | No change; `reports/m1-verification.md`, CI `integration` job | 001 |
+| Post-commit enqueue failure is a real reconciliation requirement; background work is at-least-once | Confirmed in M3 (`queue_unavailable` leaves durable queued run; reconciler re-enqueues after 30 s age); side effects remain at-least-once | Kept as accepted limitation; reconciliation added in M3 | 001 |

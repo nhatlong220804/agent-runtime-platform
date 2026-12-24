@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Milestone | M6 |
-| Status | in progress - rollback drill complete (M6-T09); threat/design review M6-T10; known limitations, release notes, demo and tag M6-T11..T13 |
+| Status | in progress - rollback drill (M6-T09) and threat/design review (M6-T10) complete; known limitations, release notes, demo and tag M6-T11..T13 |
 | Question | Threat review, rollback drill, known limitations, release notes evidence |
 | Design | [docs/design/006-production-delivery.md](../docs/design/006-production-delivery.md); [docs/milestones/M6-production-delivery.md](../docs/milestones/M6-production-delivery.md) |
 | Template | [docs/REPORT_TEMPLATE.md](../docs/REPORT_TEMPLATE.md) |
@@ -41,18 +41,46 @@ Additional evidence:
 - Two compose/rollback unit tests added (5 tests in `test_compose_config.py`); full local suite
   verified separately for M6-T09.
 
-## 2. Threat review (M6-T10)
+## 2. Threat review (M6-T10, complete)
 
-_not started_ - `docs/THREAT_MODEL.md` rows TH-01..TH-28 are reviewed and linked in M6-T10.
+`docs/THREAT_MODEL.md` was reviewed row by row against the implementation and committed
+reports (not only the design). Result: **28/28 rows final** — 24 `mitigated (test)` (23 rows)
+or `mitigated (design)` (TH-28) and 4 `accepted (reason)`:
 
-## 3. Design review, ADRs and Spec vs reality (M6-T10)
+| Threat | Decision | Reason / compensating note | Evidence |
+|---|---|---|---|
+| TH-10 | accepted | worker process holds the only Docker socket; never mounted into the sandbox container (privileged boundary) | [sandbox_security.md](sandbox_security.md), ADR 003 |
+| TH-11 | accepted | single-tenant scope; content-addressed store is passive (no authorization by hash/path) | [sandbox_security.md](sandbox_security.md), design 001/002 |
+| TH-24 | accepted | prompt is built from fixture/question text only; no host secret values enter sandbox/prompt | [sandbox_security.md](sandbox_security.md), `test_sandbox_isolation.py` |
+| TH-26 | accepted | base images digest-pinned/tested and npm lock-filed, but Python deps use bounded ranges (no hash lock), no CVE scan or SBOM | [image_audit.md](image_audit.md), `test_image_audit.py`, `console/package-lock.json` |
 
-_not started_ - design/ADR acceptance pass and Spec-vs-reality updates are M6-T10.
+- Every mitigated row names a test/report citation (policy adversarial matrix, sandbox
+  security/Docker inspect tests, manifest/blob/verify tests, scheduler/webhook/reaper/zombie
+  tests, redaction/bundle/history scans, compose/k8s config tests, rollback drill).
+- Review covered sandbox controls, Docker socket handling, secret flow, output handling,
+  console trust, supply chain and rollback against the code/tests; accepted risks are also
+  listed in README limitations.
+- Added `tests/unit/test_threat_model_doc.py` (2 tests): asserts TH-01..TH-28 all have allowed
+  final statuses, evidence paths, accepted reasons, and that ADRs/designs are accepted with
+  filled Spec-vs-reality sections.
+- No formal penetration test or certification was performed (accepted risk; recorded).
+
+## 3. Design review, ADRs and Spec vs reality (M6-T10, complete)
+
+- Design docs 001–006 reviewed and marked accepted/implemented for their milestones;
+  design 006 §10 Spec vs reality filled with the M6 deltas (compose `EchoRunner` gap, warm-base
+  clean-start timing, `workspace-init` added after T01, `APP_TAG` local images vs pinned
+  third-party bases, kind-only/k3s untested, dev-grade K8s dependencies, nightly informational
+  gates, rollback/runbook findings, accepted security residuals).
+- ADRs 001–010 accepted. ADR 001 gained its Spec-vs-reality table; ADR 010 moved from
+  `proposed` to `accepted (M6-T10)` with consequences, revisit trigger and Spec vs reality.
+- Consequences/revisit triggers remain recorded in each ADR; no ADR was superseded in M6.
 
 ## 4. Known limitations, release notes and demo (M6-T11..T13)
 
 _not started_ - README limitations/quickstart/release notes wording, demo recording and
-`v0.1.0` tag/release are M6-T11..T13.
+`v0.1.0` tag/release are M6-T11..T13. Accepted risks are already listed in README limitations
+as part of the M6-T10 review.
 
 ## 5. Measured
 
@@ -64,6 +92,8 @@ _not started_ - README limitations/quickstart/release notes wording, demo record
   (`workspace.verify` absent vs present).
 - First rollback attempt exposed Windows checkout CRLF bug in the console image (fixed with
   `.gitattributes`, BUG-025).
+- Threat review: TH-01..TH-28 all have final statuses/evidence (24 mitigated, 4 accepted);
+  design/ADR review complete (ADR 010 accepted); 2 doc-validation tests added.
 
 ## 6. Worse than expected / anomalies
 
@@ -72,19 +102,22 @@ _not started_ - README limitations/quickstart/release notes wording, demo record
   normalization and adding `.gitattributes`; a clean Linux checkout would not hit this.
 - Initial `make rollback` / `APP_TAG` support was missing from compose and task runners; added
   in M6-T09 and exercised via `task.ps1`.
+- Accepted security/deployment residuals remain (single-host non-HA compose, dev-grade kind
+  PostgreSQL/Redis with example Secret, no API token authentication / single trusted caller,
+  single tenant, at-least-once effects, Python dependency ranges without hash lock/CVE scan/SBOM,
+  no penetration test). These are explicitly accepted, not mitigated claims.
 
 ## 7. Decision
 
-- Accept the M6-T09 rollback drill: previous tag redeploy, readiness and unchanged history
-  verified with timestamps. Keep M6-T10..T13 open for threat/design review, docs, demo and the
-  `v0.1.0` release.
+- Accept the M6-T09 rollback drill and M6-T10 threat/design review (all TH rows statused with
+  evidence, accepted risks listed, ADRs/designs accepted with Spec vs reality). Keep M6-T11..T13
+  open for final docs/limitations, demo and the `v0.1.0` release.
 
 ## 8. Next
 
-1. M6-T10 - threat model review (TH-01..TH-28 with evidence links) + design/ADR acceptance and
-   Spec vs reality.
-2. M6-T11 - README limitations/quickstart/links, CHANGELOG, reports index, demo script.
-3. M6-T12 - demo recording; M6-T13 - final verification matrix, cleanup, tag `v0.1.0` release.
+1. M6-T11 - README limitations/quickstart/links, CHANGELOG, reports index, demo script.
+2. M6-T12 - record 60-90 s demo (real run, failure/recovery, policy denial, version diff).
+3. M6-T13 - final verification matrix, cleanup, tag `v0.1.0` + release notes.
 
 ## 9. Gate checklist (from milestone doc)
 

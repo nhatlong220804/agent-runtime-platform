@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | proposed (accepted at M6 start; not implemented) |
+| Status | accepted (M6-T10, 2026-12-24) — compose/kind/CI gates and rollback implemented and verified; k3s and cold-pull timing untested; see Spec vs reality |
 | Date | 2026-12-17 |
 | Deciders | Nguyen Hong Nhat Long |
 | Related design doc | docs/design/006-production-delivery.md |
@@ -64,4 +64,10 @@ deterministic benchmark gate on PR).
 
 ## Spec vs reality
 
-Not implemented yet. Fill after M6.
+| Spec said | Reality was | Change made | ADR |
+|---|---|---|---|
+| Compose stack (postgres, redis, api, worker, diff-worker, console, one-shot migrate) with healthchecks, optional Prometheus profile and clean start <= 10 min | Implemented; clean start 45.3 s no-cache with warm base images (compose smoke uses EchoRunner, sandbox only integration); M6-T08 added one-shot `workspace-init` and M6-T09 added `APP_TAG` image tags/rollback target | Added `workspace-init`, `APP_TAG` + rollback task/Makefile after runbook/rollback exercise; clean-start timing not re-run after `workspace-init` (sub-second) | 010 |
+| Raw K8s manifests applied with kubectl/kustomize; probes, limits, migration Job | Implemented and applied on kind v0.31.0 single-node K8s v1.35.0 (30.6 s steady, 0 restarts; M6-T08 fsGroup fix re-applied 51.9 s); k3s not tested; DB/Redis dev-grade with example Secret | Added `fsGroup: 10001` for workspace PVC write; recorded kind-only/untested k3s limitation | 010 |
+| Split fast PR gates G1-G5 from heavy nightly/dispatch G6/G7; no absolute public-runner performance thresholds | Implemented: read-only permissions, concurrency cancel-in-progress, timeouts, Linux skip guard, explicit G5 fast-regression; nightly/dispatch runs green with artifacts/summary; tag release dry-run green; heavy runs informational, not PR gates | Added console `npm run build` before nightly e2e and AOF-aware chaos expectation; release creation deliberately deferred to `v0.1.0` tag at M6-T13 | 010 |
+| Tagged images + previous-tag rollback; migration downgrade or forward-recovery note | Drill executed: rc.2→rc.1 ready 7.91 s, history unchanged; no migration between tags so no downgrade needed; rollback exposed Windows CRLF checkout bug (fixed `.gitattributes`) | Added `.gitattributes`, `APP_TAG` compose tags, rollback targets; recorded drill in `reports/release_review.md` §1 | 010 |
+| Compose is single-host non-HA; kind manifests are dev-grade, not production templates | True and accepted: no HA, no managed DB, static API token/no API auth, single-tenant, at-least-once effects, no pen test; documented in README limitations/risk review | Kept as accepted limitations; no production-readiness claim | 010 |

@@ -5,6 +5,22 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T10 threat/design review; TH-01..TH-28 final statuses, ADRs/designs accepted (2026-12-24)
+
+- `docs/THREAT_MODEL.md` reviewed against implementation/tests: 28/28 threats final — 24
+  mitigated (test/design) and 4 accepted with explicit reasons (TH-10 worker-only Docker socket,
+  TH-11 single-tenant/passive store, TH-24 prompt built from fixtures/no secrets, TH-26
+  supply-chain residuals: base digests pinned/npm lock tested, Python ranges not hash-locked,
+  no CVE scan/SBOM); every row cites report/test evidence; review log + checklist updated.
+- Design review: all designs 001–006 and ADRs 001–010 accepted; ADR 010 moved to accepted with
+  Spec vs reality; ADR 001 gained Spec vs reality; design 006 §10 filled with M6 deltas
+  (`EchoRunner` compose gap, warm-base clean-start, `workspace-init`, `APP_TAG`, kind-only/k3s
+  untested, dev-grade K8s data services, nightly informational gates, rollback findings).
+- README limitations now lists all accepted security/deployment risks; `reports/release_review.md`
+  §2-3 filled (report still in progress for T11–T13 docs/demo/tag).
+- Added `tests/unit/test_threat_model_doc.py` (2 tests) => **654 non-integration collected
+  (649 passed, 5 skipped on Windows)**; ruff clean.
+
 ### Changed - M6-T09 rollback drill; APP_TAG image tags, rollback task, LF fix, release review started (2026-12-24)
 
 - `docker-compose.yml`: app services use `agent-platform:${APP_TAG:-dev}` and console
