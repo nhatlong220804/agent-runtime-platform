@@ -8,8 +8,7 @@ measurements yet is `in progress`, not passed. Numbers in the README or docs mus
 `snapshot_benchmark.md`, `sandbox_security.md`, `m3-observability.md`, `load_test.md`,
 `event_query.md`, `chaos.md`, `policy_adversarial.md`, `model_cost.md`,
 `version_diff.md`, `console_e2e.md`, `clean_start.md`); supporting samples
-`m4-audit_sample.md` (M4-T14) and `image_audit.md` (M6-T02) are complete (not one of the 15
-gate reports); remaining 2 gate reports belong to M6.**
+`m4-audit_sample.md` (M4-T14), `image_audit.md` (M6-T02) and `k8s_apply.md` (M6-T03/T04) are complete (not one of the 15 gate reports); remaining 2 gate reports belong to M6.**
 
 ## Milestone gate reports
 
@@ -28,6 +27,7 @@ gate reports); remaining 2 gate reports belong to M6.**
 | [model_cost.md](model_cost.md) | M4 | Are per-run budgets pre-checked, post-accounted, versioned and honest about unknown? | complete - M4-T17 | deterministic `FakeModelProvider` pricing `v1` (USD/1k: in 1.0/out 2.0): 8 scenarios byte-identical sample; inside budget 60/20 => cost 0.100000; 3 pre-check refusals (tokens_in/tokens_out/cost) called=false provider calls 0 budget unchanged; 2 post overruns 80/60 => cost 0.200000, text withheld, overruns=1; missing/partial usage => tokens_unknown true, cost NULL, budget unchanged; no paid API call (HTTP provider contract via MockTransport); 530 non-integration (525 passed, 5 Windows skips) / 79 integration |
 | [version_diff.md](version_diff.md) | M5 | Do two real RAG versions produce a paired, explainable diff (>=1 regression or honest negative)? | complete - M5-T12/T13 | diff `3628da47...`: baseline `min_overlap=0.3` vs candidate `0.95` on full 150-question golden set; both 150/150 succeeded, 150 compared, 0 excluded, 44 `outcome_changed` (all answered->refused, answered 120->76), 30 unanswerable refused both, 0 new/fixed failures, 1 `latency_regression` (q-057 31->97 ms, single sample), cost/tokens null with 150 unknown; ~48.6 s |
 | [console_e2e.md](console_e2e.md) | M5 | Do run list, timeline and diff work in Playwright incl. states and a11y basics? | complete - M5-T11/T13 | console lint/typecheck clean, 45 Vitest, 22 Playwright (10 axe/keyboard, 0 WCAG A/AA violations light/dark), build JS 309.53 kB / 93.67 kB gzip, bundle scan 0 secret/HTML findings; static console service in compose smoke (local + CI) |
+| [k8s_apply.md](k8s_apply.md) | M6 (supporting) | Do the K8s manifests apply on kind with probes green, migration Job succeeded and one smoke run? | complete - M6-T03/T04 | `deploy/k8s/` Kustomize: namespace, ConfigMap, example-generated Secret, postgres/redis StatefulSets (PVCs, probes, resources), `migrate` Job (wait-for-postgres -> `alembic upgrade head`), api/worker/diff-worker Deployments (wait-for-migration initContainer, probes, read-only rootfs, non-root 10001), console NodePort; kind v0.31.0 single node K8s v1.35.0: apply -> steady state 30.6 s, 0 restarts, migrate 1/1, 3 PVCs Bound, smoke exit 0 + console proxy 200; k3s untested |
 | [image_audit.md](image_audit.md) | M6 (supporting) | Are the application and console images multi-stage, non-root, digest-pinned, secret-free and lean? | complete - M6-T02 | app `/opt/venv` builder -> runtime `USER 10001:10001` (`id -u` 10001, 11 layers, ~353 MB), console Node 22 build -> nginx-unprivileged `USER 101:101` (`id -u` 101, 13 layers, ~74.6 MB); digest-pinned bases in Dockerfiles + compose; `docker history` 0 secret hits (21/34 entries); compose smoke green with pinned images |
 | [clean_start.md](clean_start.md) | M6 | Can a newcomer go from fresh checkout to healthy + smoke run in ≤ 10 min? | complete - M6-T01 | Windows 11/Docker Desktop; no-cache rebuild 25.7 s + start 18.7 s to all 6 services healthy + smoke 0.8 s = 45.3 s (≤ 10 min met; base images warm); migrate exit 0; console/worker/diff-worker healthchecks exercised; Prometheus optional profile target up; compose smoke uses EchoRunner (sandbox in compose not claimed) |
 | [final_verification.md](final_verification.md) | M6 | Does the complete verification matrix pass (incl. kind and rollback)? | not started | — |
@@ -49,6 +49,7 @@ API_BASE_URL=http://localhost:8000 CONSOLE_BASE_URL=http://localhost:8088 python
 docker compose down -v --remove-orphans --rmi local && docker compose build --no-cache && docker compose up -d
 docker build -t agent-platform:audit . && docker build -t agent-platform-console:audit console
 docker compose --profile prometheus up -d prometheus
+kubectl apply -k deploy/k8s && kubectl -n agent-platform get pods,jobs,svc,pvc
 docker run --rm -v "$PWD:/repo" -e PYTHONPATH=/repo/src -w /repo python:3.12-slim python /repo/scripts/run_bench_matrix.py --sizes 20000,50000 --dupes 0,0.3,0.7 --seed 42 --repetitions 5 --warmup 1 --jobs 2 --verify first --dataset-root /tmp/bench-datasets --out-dir /repo/reports/local/bench-matrix
 # exact commands and environment lines are recorded inside each report header
 ```

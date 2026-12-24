@@ -11,7 +11,7 @@ report.
 | `local` | Windows dev machine (Windows 11 Pro, Python 3.12.10) | via compose containers (not host-published) | via compose containers | Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1 (WSL2) installed 2026-12-17 (`reports/m2-environment.md`) | no | unit/API tests use in-memory adapters; Docker sandbox integration tests run locally; compose smoke verified locally and on CI |
 | `ci` | GitHub Actions `ubuntu-latest` | yes (service containers) | yes (service containers) | docker available for image build | no | PR gates G1-G5; nightly G6 |
 | `compose` | Docker Compose on dev machine or CI runner | yes (container) | yes (container) | yes | no | smoke, manual demo, M2 benchmark on controlled host when a daemon exists |
-| `kind` | kind / k3s single-node cluster | in-cluster StatefulSet (dev-grade) | same | yes | yes | M6 manifests verification |
+| `kind` | kind v0.31.0 single-node cluster (Kubernetes v1.35.0) on Docker Desktop | in-cluster StatefulSet (dev-grade) | same | yes | yes | M6 manifests verification; k3s untested |
 
 > Local Docker was **not available** on the dev machine when M1 began. That fact must not be
 > silently changed: if M2-T01 shows Docker is now present, record the version and date in
@@ -23,7 +23,8 @@ report.
 |---|---|---|---|---|---|---|
 | Lint / type / unit / API tests | yes (80 tests, ruff clean) | yes (G1 `lint-test`) | - | - | `reports/m1-verification.md`, CI run 50032044745 | yes |
 | PostgreSQL + Redis integration | no | yes (12 tests) | smoke | - | CI `integration` job (run 50032044745) | yes |
-| Compose clean start + smoke | yes (local Docker Desktop, `reports/m1-verification.md` §1a) | yes (`compose-smoke` job) | ran on CI runner and locally | - | `reports/m1-verification.md`, CI | yes (timed fresh clean start `reports/clean_start.md` still M6) |
+| Compose clean start + smoke | yes (local Docker Desktop, `reports/m1-verification.md` §1a) | yes (`compose-smoke` job) | ran on CI runner and locally | - | `reports/m1-verification.md`, `reports/clean_start.md`, CI | yes (timed no-cache clean start 45.3 s, M6-T01) |
+| K8s manifests apply + smoke | - | not a gate | - | yes (kind v0.31.0, K8s v1.35.0; 0 restarts, migrate 1/1, smoke ok) | `reports/k8s_apply.md` | yes (M6-T03/T04; k3s untested) |
 | Snapshot benchmark (20k-50k files) | planned (needs Docker) | not a gate (G6 artifact) | planned | — | `reports/snapshot_benchmark.md` | no |
 | Load 30-50 concurrent runs | planned (needs stack) | G6 nightly | planned | — | `reports/load_test.md` | no |
 | Chaos worker kill / Redis restart | planned | G6 nightly | planned | — | `reports/chaos.md` | no |

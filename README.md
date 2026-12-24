@@ -159,7 +159,15 @@ call path). Version diffing and a read-only web console are delivered in M5 (com
 > `@sha256:`, `.dockerignore` excludes `.env`/console/deploy/node_modules, `docker history`
 > 0 secret hits across 21/34 entries, app image 11 layers/~353 MB and console 13
 > layers/~74.6 MB; supporting `reports/image_audit.md`; 4 more tests = 629 non-integration
-> (624 passed, 5 Windows skips). M6 is in progress (2/13 tasks) and is not done yet.
+> (624 passed, 5 Windows skips). M6-T03/T04 add `deploy/k8s/` Kustomize manifests (namespace,
+> ConfigMap, example-generated Secret, postgres/redis StatefulSets with PVCs/probes/resources,
+> one-shot `migrate` Job waiting for Postgres then `alembic upgrade head`, api/worker/diff-worker
+> Deployments with wait-for-migration initContainers, read-only rootfs, non-root uid 10001, RQ
+> `HEALTHCHECK_QUEUE` probes, console NodePort) and verified them on kind v0.31.0 single node
+> K8s v1.35.0: apply -> steady state 30.6 s, 0 restarts, migrate 1/1, 3 PVCs Bound, smoke exit 0
+> + console proxy 200 (`reports/k8s_apply.md` supporting); 5 more tests = 634 non-integration
+> (629 passed, 5 Windows skips); k3s untested. M6 is in progress (4/13 tasks) and is not done
+> yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -277,7 +285,9 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   migrate job, optional Prometheus profile, Redis AOF/workspace/Prometheus named volumes;
   clean start 45.3 s no-cache with base images warm, see `reports/clean_start.md`; compose
   smoke still uses the inert `EchoRunner`; M6-T02 multi-stage non-root digest-pinned images
-  with clean `docker history`, see `reports/image_audit.md`; K8s manifests, SLO fill, runbook
+  with clean `docker history`, see `reports/image_audit.md`; M6-T03/T04 K8s manifests applied
+  on kind v0.31.0 single node K8s v1.35.0 (0 restarts, migrate 1/1, smoke ok; k3s untested;
+  worker still EchoRunner, dev example Secret), see `reports/k8s_apply.md`; SLO fill, runbook
   verification, rollback drill and release review remain). See [`docs/STATUS.md`](docs/STATUS.md) and
   report limitations; nothing here is production-ready.
 
@@ -299,12 +309,13 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **629 collected** (624 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **634 collected** (629 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Real two-version RAG diff (M5-T12) | **diff `3628da47...`**: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single sample, no significance claim), cost/tokens null with 150 unknown; ~48.6 s (script 49.4 s); preregistered baseline vs `min_overlap=0.95` | `scripts/run_real_version_diff.py`; raw `reports/local/version_diff.json`; [`reports/version_diff.md`](reports/version_diff.md) complete |
 | Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB); bundle scan 0 secret/HTML findings; static console service in compose smoke (`8088:8080`, unprivileged nginx, runtime `/config.js`, same-origin `/api/` proxy) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test`; compose `console` + `scripts/smoke.py`; [`reports/console_e2e.md`](reports/console_e2e.md) |
 | Clean start (M6-T01) | **45.3 s** fresh no-cache rebuild (25.7 s) + start to all 6 services healthy (18.7 s) + smoke (0.8 s); <= 10 min target met (base images cached); cached start 23.1 s + smoke 0.8 s; migrate exit 0; Prometheus profile target up | [`reports/clean_start.md`](reports/clean_start.md) |
 | Image audit (M6-T02) | App image multi-stage `USER 10001:10001` (`id -u` 10001, 11 layers, ~353 MB); console `USER 101:101` (`id -u` 101, 13 layers, ~74.6 MB); all bases pinned `@sha256:`; `docker history` **0** secret hits (21/34 entries) | [`reports/image_audit.md`](reports/image_audit.md) |
+| Kubernetes (M6-T03/T04) | `deploy/k8s/` Kustomize (`kubectl apply -k`): kind v0.31.0 single-node K8s v1.35.0 apply -> steady state **30.6 s**, **0 restarts**, migrate Job **1/1**, 3 PVCs Bound, smoke exit 0, console proxy 200; probes + requests/limits + non-root/read-only rootfs (console not read-only); k3s untested | [`reports/k8s_apply.md`](reports/k8s_apply.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -368,7 +379,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 629 non-integration tests (624 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 634 non-integration tests (629 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
@@ -383,6 +394,16 @@ curl.exe http://localhost:8000/health/ready   # Linux/macOS: curl ...
 curl.exe http://localhost:8088/healthz        # console static service
 .\task.ps1 smoke          # create -> replay -> real worker -> succeeded + ordered events + console check
 docker compose --profile prometheus up -d prometheus   # optional: scrape api:8000/metrics on :9090
+
+# 2b. Kubernetes (kind single node; k3s untested)
+kind create cluster --name agent-platform
+docker build -t agent-platform:local . && docker build -t agent-platform-console:local console
+kind load docker-image agent-platform:local agent-platform-console:local --name agent-platform
+.\task.ps1 k8s-apply      # kubectl apply -k deploy\k8s (or: make k8s-apply)
+.\task.ps1 k8s-status     # pods Running/Completed, migrate Job 1/1, PVCs Bound
+kubectl -n agent-platform port-forward svc/api 18000:8000
+kubectl -n agent-platform port-forward svc/console 18088:8080
+# API_BASE_URL=http://127.0.0.1:18000 CONSOLE_BASE_URL=http://127.0.0.1:18088 .\task.ps1 smoke
 
 # 3. Integration tests against real PostgreSQL 16 + Redis 7 (CI wires service containers)
 #    Point DATABASE_URL / REDIS_URL at local services (the compose file keeps DB/Redis internal).
@@ -735,7 +756,11 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   (`@sha256:`), excludes `.env`/console/deploy/node_modules from build context, and records
   supporting `reports/image_audit.md` (app 11 layers/~353 MB, console 13 layers/~74.6 MB,
   `docker history` 0 secret hits; 4 new tests = 629 non-integration, 624 passed, 5 Windows
-  skips). Compose smoke still uses `EchoRunner` and API authentication is not built yet -
+  skips). M6-T03/T04 add `deploy/k8s/` Kustomize manifests (migration Job, probes, resources,
+  non-root/read-only app pods, StatefulSets with PVCs, example Secret) verified on kind v0.31.0
+  single-node K8s v1.35.0 (steady state 30.6 s, 0 restarts, migrate 1/1, smoke exit 0; k3s
+  untested; 5 new tests = 634 non-integration, 629 passed, 5 Windows skips). Compose smoke
+  still uses `EchoRunner` and API authentication is not built yet -
   the control plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
   run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after

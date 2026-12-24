@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | draft (in progress - M6-T01 final compose + M6-T02 image audit complete; 2/13 tasks) |
+| Status | draft (in progress - M6-T01..T04 complete: compose, image audit, K8s manifests + kind apply; 4/13 tasks) |
 | Milestone | [M6](../milestones/M6-production-delivery.md) |
 | Related ADRs | [010-deployment-and-ci](../adr/010-deployment-and-ci.md) |
-| Measured results | `reports/clean_start.md` complete (M6-T01): no-cache rebuild 25.7 s + start 18.7 s to all six services healthy + smoke 0.8 s = 45.3 s (<=10 min; base images warm), cached start 23.1 s + 0.8 s; optional Prometheus profile target up; compose smoke uses EchoRunner (limitation). `reports/image_audit.md` supporting complete (M6-T02): app image multi-stage `USER 10001:10001` (11 layers, ~353 MB), console `USER 101:101` (13 layers, ~74.6 MB), digest-pinned bases in Dockerfiles + compose, `docker history` 0 secret hits. `final_verification.md` and `release_review.md` not started |
+| Measured results | `reports/clean_start.md` complete (M6-T01): no-cache rebuild 25.7 s + start 18.7 s to all six services healthy + smoke 0.8 s = 45.3 s (<=10 min; base images warm), cached start 23.1 s + 0.8 s; optional Prometheus profile target up; compose smoke uses EchoRunner (limitation). `reports/image_audit.md` supporting complete (M6-T02): app image multi-stage `USER 10001:10001` (11 layers, ~353 MB), console `USER 101:101` (13 layers, ~74.6 MB), digest-pinned bases in Dockerfiles + compose, `docker history` 0 secret hits. M6-T03/T04 `deploy/k8s/` Kustomize manifests + kind v0.31.0 single-node K8s v1.35.0 apply: 30.6 s to steady state, 0 restarts, migrate Job 1/1, PVCs Bound, smoke exit 0 + console proxy 200 (`reports/k8s_apply.md` supporting; k3s untested). `final_verification.md` and `release_review.md` not started |
 
 ## 1. Problem and why now
 

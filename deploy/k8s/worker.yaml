@@ -1,0 +1,239 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workspace
+  labels:
+    app.kubernetes.io/name: workspace
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+        app.kubernetes.io/component: worker
+    spec:
+      initContainers:
+        - name: wait-for-migration
+          image: agent-platform:local
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - |
+              import os, sys, time
+              from alembic.config import Config
+              from alembic.runtime.migration import MigrationContext
+              from alembic.script import ScriptDirectory
+              from sqlalchemy import create_engine
+              head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+              engine = create_engine(os.environ["DATABASE_URL"])
+              for _ in range(120):
+                  try:
+                      with engine.connect() as conn:
+                          if MigrationContext.configure(conn).get_current_revision() == head:
+                              sys.exit(0)
+                  except Exception:
+                      pass
+                  time.sleep(2)
+              sys.exit("database migration did not reach head")
+          envFrom:
+            - configMapRef:
+                name: agent-platform-config
+            - secretRef:
+                name: agent-platform-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: agent-platform:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agent_platform.worker"]
+          env:
+            - name: WORKER_ID
+              value: worker-k8s-1
+            - name: HEALTHCHECK_QUEUE
+              value: runs
+          envFrom:
+            - configMapRef:
+                name: agent-platform-config
+            - secretRef:
+                name: agent-platform-secrets
+          readinessProbe:
+            exec:
+              command: ["python", "-m", "agent_platform.worker.healthcheck"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["python", "-m", "agent_platform.worker.healthcheck"]
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: workspace
+              mountPath: /data/workspace
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: workspace
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: diff-worker
+  labels:
+    app.kubernetes.io/name: diff-worker
+    app.kubernetes.io/component: diff-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: diff-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: diff-worker
+        app.kubernetes.io/component: diff-worker
+    spec:
+      initContainers:
+        - name: wait-for-migration
+          image: agent-platform:local
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - |
+              import os, sys, time
+              from alembic.config import Config
+              from alembic.runtime.migration import MigrationContext
+              from alembic.script import ScriptDirectory
+              from sqlalchemy import create_engine
+              head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+              engine = create_engine(os.environ["DATABASE_URL"])
+              for _ in range(120):
+                  try:
+                      with engine.connect() as conn:
+                          if MigrationContext.configure(conn).get_current_revision() == head:
+                              sys.exit(0)
+                  except Exception:
+                      pass
+                  time.sleep(2)
+              sys.exit("database migration did not reach head")
+          envFrom:
+            - configMapRef:
+                name: agent-platform-config
+            - secretRef:
+                name: agent-platform-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: diff-worker
+          image: agent-platform:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agent_platform.diff.worker"]
+          env:
+            - name: WORKER_ID
+              value: diff-worker-k8s-1
+            - name: DIFF_WORKER_ENABLED
+              value: "true"
+            - name: HEALTHCHECK_QUEUE
+              value: diffs
+          envFrom:
+            - configMapRef:
+                name: agent-platform-config
+            - secretRef:
+                name: agent-platform-secrets
+          readinessProbe:
+            exec:
+              command: ["python", "-m", "agent_platform.worker.healthcheck"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["python", "-m", "agent_platform.worker.healthcheck"]
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: workspace
+              mountPath: /data/workspace
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: workspace

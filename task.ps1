@@ -10,7 +10,7 @@
 #>
 param(
   [Parameter(Position = 0)]
-  [ValidateSet("setup", "lint", "test", "test-integration", "migrate", "run-api", "run-worker", "smoke", "clean")]
+  [ValidateSet("setup", "lint", "test", "test-integration", "migrate", "run-api", "run-worker", "smoke", "k8s-apply", "k8s-status", "k8s-delete", "clean")]
   [string]$Task = "test"
 )
 
@@ -46,6 +46,15 @@ function Invoke-Task {
     }
     "smoke" {
       & $py scripts\smoke.py
+    }
+    "k8s-apply" {
+      kubectl apply -k deploy\k8s
+    }
+    "k8s-status" {
+      kubectl -n agent-platform get pods,jobs,svc,pvc
+    }
+    "k8s-delete" {
+      kubectl delete -k deploy\k8s
     }
     "clean" {
       Get-ChildItem -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force

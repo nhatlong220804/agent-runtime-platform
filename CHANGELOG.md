@@ -5,6 +5,27 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M6-T03/T04 K8s manifests (migration Job, probes, resources, StatefulSets) + kind apply verified (2026-12-24)
+
+- New `deploy/k8s/` Kustomize (`kubectl apply -k deploy/k8s`, `make k8s-apply`,
+  `.\task.ps1 k8s-apply` / `k8s-status` / `k8s-delete`): namespace, ConfigMap,
+  `secretGenerator` from `secret.env.example` (dev-only; no real Secret committed),
+  postgres/redis StatefulSets + headless Services with PVC templates and `pg_isready`/
+  `redis-cli ping` probes, one-shot `migrate` Job (`wait-for-postgres` initContainer then
+  `alembic upgrade head`), api/worker/diff-worker Deployments with `wait-for-migration`
+  initContainer (polls Alembic revision to head), readiness/liveness probes, RQ
+  `HEALTHCHECK_QUEUE` exec probes for worker/diff-worker, non-root `10001:10001`, dropped
+  ALL capabilities, seccomp RuntimeDefault, read-only rootfs for app/migrate pods, workspace
+  PVC, console Deployment + NodePort (not read-only: runtime `config.js`/nginx cache).
+- New `tests/unit/test_k8s_manifests.py` (5) => **634 non-integration collected (629
+  passed, 5 skipped on Windows)**, 86 integration unchanged, ruff clean; console unchanged.
+- Supporting `reports/k8s_apply.md`: kind v0.31.0 single-node cluster, K8s **v1.35.0**;
+  `kind create cluster` Ready 17 s; images built/loaded; fresh `kubectl apply -k` reached
+  steady state (7 pods Ready/Completed, `migrate` succeeded 1, 3 PVCs Bound) in **30.6 s**
+  with **0 restarts**; smoke via port-forward exit 0 (events `run.created, run.queued,
+  run.started, run.succeeded`, console smoke ok), console `/api/health/ready` proxy 200.
+  k3s untested, documented limitation.
+
 ### Changed - M6-T02 multi-stage, non-root, digest-pinned images; image audit (2026-12-24)
 
 - `Dockerfile` is now multi-stage: a `builder` stage (`python:3.12-slim@sha256:...`) creates

@@ -1,10 +1,11 @@
 # Local task runner for Linux/macOS. Windows users: .\task.ps1 <task>
 PYTHON ?= python
 
-.PHONY: help setup lint test test-integration migrate run-api run-worker smoke clean
+.PHONY: help setup lint test test-integration migrate run-api run-worker smoke \
+	k8s-apply k8s-status k8s-delete clean
 
 help:
-	@echo "setup lint test test-integration migrate run-api run-worker smoke clean"
+	@echo "setup lint test test-integration migrate run-api run-worker smoke k8s-apply k8s-status k8s-delete clean"
 
 setup:
 	test -d .venv || $(PYTHON) -m venv .venv
@@ -31,6 +32,15 @@ run-worker:
 
 smoke:
 	$(PYTHON) scripts/smoke.py
+
+k8s-apply:
+	kubectl apply -k deploy/k8s
+
+k8s-status:
+	kubectl -n agent-platform get pods,jobs,svc,pvc
+
+k8s-delete:
+	kubectl delete -k deploy/k8s
 
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
