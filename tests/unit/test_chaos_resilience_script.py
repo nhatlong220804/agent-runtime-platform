@@ -76,6 +76,36 @@ def test_parse_iso_ms_and_reconcile_log_records():
     ]
 
 
+def test_redis_restart_recovery_accepts_lossy_reconciled_and_aof_preserved_only():
+    base = dict(
+        jobs_lost=False,
+        jobs_preserved=False,
+        reconciled_all=False,
+        runs_succeeded_once=True,
+        reconcile_records=0,
+    )
+    # Lossy Redis: jobs lost, reconciler must log every run.
+    assert chaos.redis_restart_recovery_valid(
+        **{**base, "jobs_lost": True, "reconciled_all": True, "reconcile_records": 4}
+    )
+    assert not chaos.redis_restart_recovery_valid(**{**base, "jobs_lost": True})
+    # AOF Redis: jobs preserved, no reconciliation needed and none should occur.
+    assert chaos.redis_restart_recovery_valid(
+        **{**base, "jobs_preserved": True, "reconcile_records": 0}
+    )
+    assert not chaos.redis_restart_recovery_valid(
+        **{**base, "jobs_preserved": True, "reconcile_records": 1}
+    )
+    assert not chaos.redis_restart_recovery_valid(**base)
+    assert not chaos.redis_restart_recovery_valid(
+        **{
+            **base,
+            "jobs_preserved": True,
+            "runs_succeeded_once": False,
+        }
+    )
+
+
 def test_poison_checks_accept_bounded_attempts_and_reject_extra_attempt():
     good = chaos.poison_checks(
         POISON_EVENTS,

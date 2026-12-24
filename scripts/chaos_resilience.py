@@ -4,9 +4,12 @@
 Runs against a compose stack (default project agent-platform-m3) with at least two worker
 containers (``--scale worker=2``) and reconciles enabled on the workers:
 
-- ``redis_restart``: pause workers, create queued runs, crash/restart Redis (losing in-memory
-  queue jobs), unpause workers, and verify reconciliation re-enqueues every queued run exactly once
-  (attempt 1) after the age threshold. Captures readiness 503 during the outage.
+- ``redis_restart``: pause workers, create queued runs, crash/restart Redis, unpause workers,
+  and verify recovery. With a lossy Redis (no persistence) the queued jobs are lost and the
+  reconciler must re-enqueue every run exactly once (attempt 1) after the age threshold; with
+  Redis AOF persistence (compose default from M6) the queued jobs survive the restart and the
+  workers must run each run exactly once (attempt 1) with no duplicates. Captures readiness
+  503 during the outage.
 - ``duplicate_scheduler``: create a due cron schedule while two worker scheduler instances are
   active and verify exactly one run is created for the slot.
 - ``db_outage``: stop PostgreSQL, verify ``/health/ready`` returns 503 with database error and
@@ -33,6 +36,24 @@ import httpx
 
 TERMINAL_STATUSES = {"succeeded", "failed", "timed_out", "cancelled"}
 TERMINAL_EVENT_TYPES = {"run.succeeded", "run.failed", "run.timed_out", "run.cancelled"}
+
+
+def redis_restart_recovery_valid(
+    *,
+    jobs_lost: bool,
+    jobs_preserved: bool,
+    reconciled_all: bool,
+    runs_succeeded_once: bool,
+    reconcile_records: int,
+) -> bool:
+    """Lossy Redis needs reconciliation; AOF Redis must preserve jobs with no duplicate work."""
+    if not runs_succeeded_once:
+        return False
+    if jobs_lost:
+        return reconciled_all
+    if jobs_preserved:
+        return reconcile_records == 0
+    return False
 
 
 def now_epoch_ms() -> float:
@@ -520,6 +541,17 @@ def scenario_redis_restart(args: argparse.Namespace, client: httpx.Client) -> di
             and [e["type"] for e in events_by_run[run_id]].count("run.succeeded") == 1
             for run_id in run_ids
         )
+        jobs_lost = (
+            result["queue_len_after_restart"] == 0
+            and result["scheduled_len_after_restart"] == 0
+        )
+        jobs_preserved = (
+            result["queue_len_after_restart"] == len(run_ids)
+            and result["scheduled_len_after_restart"] == 0
+        )
+        reconciled_all = set(run_ids) <= logged_run_ids
+        result["queue_jobs_lost_on_restart"] = jobs_lost
+        result["queue_jobs_preserved_on_restart"] = jobs_preserved
         checks = {
             "ready_before_restart": result["health_before"]["status_code"] == 200,
             "workers_stopped_before_restart": all(
@@ -548,14 +580,21 @@ def scenario_redis_restart(args: argparse.Namespace, client: httpx.Client) -> di
                 "ready_after_redis"
             ]["status_code"]
             == 200,
-            "queue_jobs_lost_on_restart": result["queue_len_after_restart"] == 0
-            and result["scheduled_len_after_restart"] == 0,
+            "queue_jobs_lost_or_preserved": jobs_lost or jobs_preserved,
             "workers_running_after_start": all(
                 state == "running"
                 for state in result["worker_states_after_start"].values()
             ),
             "all_runs_succeeded_attempt_1_once": runs_succeeded_once,
-            "reconciler_logged_each_run": set(run_ids) <= logged_run_ids,
+            # Lossy Redis: reconciler logs each lost run. AOF Redis: jobs never lost, so
+            # reconciliation is not required (and must not duplicate work).
+            "queue_recovery_valid": redis_restart_recovery_valid(
+                jobs_lost=jobs_lost,
+                jobs_preserved=jobs_preserved,
+                reconciled_all=reconciled_all,
+                runs_succeeded_once=runs_succeeded_once,
+                reconcile_records=len(reconcile_records),
+            ),
         }
         result["checks"] = checks
         result["passed"] = all(checks.values())

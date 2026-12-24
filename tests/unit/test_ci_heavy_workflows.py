@@ -102,7 +102,8 @@ def test_nightly_runs_full_benchmark_load_chaos_and_playwright():
     assert teardown["if"] == "always()" and "docker compose down -v" in teardown["run"]
     e2e = _runs(jobs["console-e2e"])
     assert "npm ci" in e2e and "npx playwright install --with-deps chromium" in e2e
-    assert "npm run e2e" in e2e
+    assert "npm run build" in e2e and "npm run e2e" in e2e
+    assert e2e.index("npm run build") < e2e.index("npm run e2e")
     summary = _runs(jobs["summary"])
     assert "actions/download-artifact@" in "\n".join(
         str(step.get("uses", "")) for step in jobs["summary"]["steps"]

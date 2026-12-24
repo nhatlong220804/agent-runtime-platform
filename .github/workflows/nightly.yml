@@ -163,6 +163,9 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: console
         run: npx playwright install --with-deps chromium
+      - name: Build console for e2e harness
+        working-directory: console
+        run: npm run build
       - name: Playwright e2e (G6)
         working-directory: console
         run: npm run e2e
