@@ -36,6 +36,7 @@ from ..domain.models import (
     EV_STARTED,
     EV_SUCCEEDED,
     EV_TIMED_OUT,
+    TRIGGER_TYPES,
     Run,
     RunEvent,
     clamp_message,
@@ -231,6 +232,7 @@ class RunService:
         agent_name: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        trigger_type: str | None = None,
     ) -> tuple[list[Run], int, int, int]:
         effective_limit = self.settings.api_default_page_size if limit is None else limit
         if effective_limit < 1:
@@ -244,8 +246,14 @@ class RunService:
                 RunStatus(status)
             except ValueError as exc:
                 raise InvalidRequest(f"unknown status: {status}") from exc
+        if trigger_type is not None and trigger_type not in TRIGGER_TYPES:
+            raise InvalidRequest(f"unknown trigger_type: {trigger_type}")
         items, total = self.repo.list_runs(
-            status=status, agent_name=agent_name, limit=effective_limit, offset=offset
+            status=status,
+            agent_name=agent_name,
+            limit=effective_limit,
+            offset=offset,
+            trigger_type=trigger_type,
         )
         return items, total, effective_limit, offset
 

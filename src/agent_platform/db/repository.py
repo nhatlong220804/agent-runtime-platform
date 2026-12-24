@@ -466,12 +466,15 @@ class SqlRepository:
         agent_name: str | None = None,
         limit: int = 20,
         offset: int = 0,
+        trigger_type: str | None = None,
     ) -> tuple[list[Run], int]:
         conditions = []
         if status is not None:
             conditions.append(RunRow.status == status)
         if agent_name is not None:
             conditions.append(RunRow.agent_name == agent_name)
+        if trigger_type is not None:
+            conditions.append(RunRow.trigger_type == trigger_type)
         with self._sf() as session:
             total = session.execute(
                 select(func.count()).select_from(RunRow).where(*conditions)

@@ -30,13 +30,14 @@ describe("ApiClient", () => {
     const result = await client.listRuns({
       status: "succeeded",
       agentName: "rag-banking",
+      triggerType: "diff",
       limit: 10,
       offset: 20,
     });
     expect(result).toEqual({ items: [], limit: 10, offset: 20, count: 0 });
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(
-      "http://api.test/runs?status=succeeded&agent_name=rag-banking&limit=10&offset=20"
+      "http://api.test/runs?status=succeeded&agent_name=rag-banking&trigger_type=diff&limit=10&offset=20"
     );
     const headers = calls[0].init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer runtime-token");

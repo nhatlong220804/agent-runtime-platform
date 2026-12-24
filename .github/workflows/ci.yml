@@ -35,6 +35,12 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+      - name: Install Playwright Chromium
+        working-directory: console
+        run: npx playwright install --with-deps chromium
+      - name: Console e2e
+        working-directory: console
+        run: npm run e2e
 
   integration:
     runs-on: ubuntu-latest

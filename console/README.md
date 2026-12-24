@@ -12,11 +12,18 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run e2e
 ```
 
 `npm run dev` serves the console at `http://127.0.0.1:5173`. `npm run build`
 emits static files to `console/dist/` and copies `public/config.js` to
 `dist/config.js` unchanged.
+
+`npm test` runs Vitest component/client tests in jsdom. `npm run e2e` runs
+Playwright (Chromium) against `e2e/server.mjs`, a deterministic harness that
+serves `dist/`, a runtime `/config.js` pointing at `/api`, and a seeded mock
+REST API — no database, Redis or Python server is required. Install the browser
+once with `npx playwright install chromium` (CI uses `--with-deps`).
 
 ## Runtime configuration
 
@@ -44,11 +51,29 @@ window.__CONSOLE_CONFIG__ = {
 ```text
 src/
   api/        typed REST client (types.ts, client.ts), React context
-  components/ layout shell (header nav, main outlet, footer API base)
+  components/ layout shell, StatusBadge (text + glyph + tone, never colour-only)
   config/     runtime config parser (window.__CONSOLE_CONFIG__)
-  pages/      route placeholders for /runs, /runs/:id, /diffs, /diffs/:id
+  fixtures/   story-like run fixtures used by component tests
+  lib/        status metadata and formatting helpers
+  pages/      /runs (filters, pagination, loading/empty/error), placeholders
+              for /runs/:id, /diffs, /diffs/:id
+  test/       Vitest jsdom setup
+e2e/          Playwright specs + deterministic mock API/static server
 ```
 
 Routes are `/runs`, `/runs/:id`, `/diffs` and `/diffs/:id`; `/` redirects to
-`/runs`. Later M5 tasks fill the run list/detail and diff views, add Playwright
-e2e/a11y checks and the static nginx compose service.
+`/runs`.
+
+## Runs list (M5-T08)
+
+`/runs` reads filters from the URL (`status`, `agent`, `trigger`, `offset`),
+sends them to `GET /runs` as `status`, `agent_name`, `trigger_type`, `limit=20`
+and `offset`, and keeps the URL shareable/back-button friendly. The form applies
+filters at offset 0 and resets all filters. States are distinct: loading panel,
+empty message (`No runs match these filters.`), error alert with the API error
+code/message and a Retry button, and stale rows are never shown as current
+(previous requests are aborted on filter change). Status badges show a label,
+a glyph and a tone; hostile agent names render as text only.
+
+Later M5 tasks fill the run detail and diff views, add axe/a11y checks and the
+static nginx compose service.

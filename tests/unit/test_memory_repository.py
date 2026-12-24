@@ -9,7 +9,7 @@ from agent_platform.domain.models import new_event, new_run
 from agent_platform.domain.status import RunStatus
 
 
-def _new(key="key-0001", agent="echo", now=None):
+def _new(key="key-0001", agent="echo", now=None, trigger_type="api", trigger_key=None):
     run, events = new_run(
         agent_name=agent,
         agent_version="0.1.0",
@@ -17,6 +17,8 @@ def _new(key="key-0001", agent="echo", now=None):
         timeout_seconds=30,
         max_attempts=3,
         idempotency_key=key,
+        trigger_type=trigger_type,
+        trigger_key=trigger_key,
         now=now or __import__("datetime").datetime(2026, 1, 1, tzinfo=__import__("datetime").UTC),
     )
     return run, events
@@ -78,6 +80,19 @@ def test_list_runs_filters_orders_and_paginates(repo):
     assert q_total == 5 and len(queued) == 5
     none, n_total = repo.list_runs(status="succeeded", limit=10, offset=0)
     assert n_total == 0 and none == []
+
+    cron_run, cron_events = _new(
+        key="key-cron01", agent="echo", trigger_type="cron", trigger_key="cron|s|slot-1"
+    )
+    repo.create_run(cron_run, cron_events)
+    cron, cron_total = repo.list_runs(trigger_type="cron", limit=10, offset=0)
+    assert cron_total == 1 and [r.id for r in cron] == [cron_run.id]
+    api_runs, api_total = repo.list_runs(trigger_type="api", limit=10, offset=0)
+    assert api_total == 5 and all(r.trigger_type == "api" for r in api_runs)
+    combined, combined_total = repo.list_runs(
+        agent_name="echo", trigger_type="cron", limit=10, offset=0
+    )
+    assert combined_total == 1 and combined[0].id == cron_run.id
 
 
 def test_guarded_update_rejects_stale_version_and_wrong_status(repo):

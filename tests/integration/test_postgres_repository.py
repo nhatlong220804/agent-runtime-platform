@@ -204,6 +204,18 @@ def test_filters_pagination_and_event_order(repo):
     assert echo_total == 4 and all(r.agent_name == "echo" for r in echo)
     queued, q_total = repo.list_runs(status="queued", limit=10, offset=0)
     assert q_total == 5
+    clock.advance(1)
+    cron = create(
+        repo,
+        clock,
+        idempotency_key="key-cron-01",
+        trigger_type="cron",
+        trigger_key="cron|schedule|slot-1",
+    ).run.id
+    cron_items, cron_total = repo.list_runs(trigger_type="cron", limit=10, offset=0)
+    assert cron_total == 1 and [r.id for r in cron_items] == [cron]
+    api_items, api_total = repo.list_runs(agent_name="echo", trigger_type="api", limit=10)
+    assert api_total == 4 and all(r.trigger_type == "api" for r in api_items)
 
     # events for a claimed run: seq continues 1..4 in order
     claimed = service.claim(ids[0])

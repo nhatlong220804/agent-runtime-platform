@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T07 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config; 7/13 tasks) |
+| Status | in progress (M5-T01..T08 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list; 8/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -311,6 +311,23 @@ plus `/` -> `/runs` and a not-found page, with accessible skip link/nav/main/foo
 (show runtime API base, never token), light/dark tokens and visible focus; page bodies
 are placeholders until M5-T08..T10. CI `lint-test` runs console `npm ci`, lint,
 `tsc --noEmit`, Vitest and build. `console/README.md` documents commands/config.
+
+M5-T08 adds the `/runs` list view. `GET /runs` accepts a validated `trigger_type`
+filter (`api|chat|cron|webhook|diff`; unknown -> 422 `invalid_request`) beside
+`status`/`agent_name`, backed by SQL and in-memory repositories. The console reads
+filters from the URL (`status`, `agent`, `trigger`, `offset`), sends them as
+`status`/`agent_name`/`trigger_type` with `limit=20` and `offset`, applies filters
+at offset 0, resets all filters, and paginates with Previous/Next while reporting
+`Showing X–Y of Z runs` and `Page N of M`. States are distinct: loading panel,
+empty message, error alert with API code/message and Retry, and stale rows are
+never shown as current (previous requests are aborted on filter change). Status
+badges show text, a glyph and a tone (never colour-only); hostile agent names
+render as text. Story-like fixtures live in `console/src/fixtures/runs.ts`;
+component tests in `console/src/pages/RunsPage.test.tsx` + `StatusBadge.test.tsx`.
+Playwright e2e (`console/e2e/runs-list.spec.ts`) runs against a deterministic
+Node harness (`console/e2e/server.mjs`) serving `dist/`, runtime `/config.js` and
+a seeded mock API (filters, pagination, empty/error/retry, XSS text rendering);
+CI `lint-test` installs Chromium and runs `npm run e2e`.
 
 ### 5.4 Failure modes
 

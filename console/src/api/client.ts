@@ -164,6 +164,7 @@ export class ApiClient {
     params: {
       status?: string;
       agentName?: string;
+      triggerType?: string;
       limit?: number;
       offset?: number;
     } = {},
@@ -173,6 +174,7 @@ export class ApiClient {
       query: {
         status: params.status,
         agent_name: params.agentName,
+        trigger_type: params.triggerType,
         limit: params.limit,
         offset: params.offset,
       },

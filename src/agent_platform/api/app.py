@@ -264,11 +264,16 @@ def create_app(
     def list_runs(
         status: str | None = Query(default=None),
         agent_name: str | None = Query(default=None),
+        trigger_type: str | None = Query(default=None),
         limit: int | None = Query(default=None, ge=1),
         offset: int = Query(default=0, ge=0),
     ) -> RunListOut:
         items, total, effective_limit, effective_offset = service.list_runs(
-            status=status, agent_name=agent_name, limit=limit, offset=offset
+            status=status,
+            agent_name=agent_name,
+            trigger_type=trigger_type,
+            limit=limit,
+            offset=offset,
         )
         return RunListOut(
             items=[to_run_out(r) for r in items],

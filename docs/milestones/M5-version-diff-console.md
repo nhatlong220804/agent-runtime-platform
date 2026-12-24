@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M5-T01..T07 complete (7/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules + diff detail exclusions/regressions and paginated items API + console scaffold (Vite/React/TS, typed API client, layout routes, runtime config) |
+| Status | in progress - M5-T01..T08 complete (8/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules + diff detail exclusions/regressions and paginated items API + console scaffold + runs list view (filters/pagination/status badges/loading-empty-error, component tests + Playwright e2e) |
 | Milestone | M5 of 6 |
 | Objective | Compare two agent versions with explainable regressions and expose run diagnostics through a safe, small console |
 | Dependencies | M1-M4 gates passed |

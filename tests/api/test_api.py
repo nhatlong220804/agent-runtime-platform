@@ -123,6 +123,30 @@ def test_list_runs_filters_and_pagination(env):
     assert env.client.get("/runs?limit=101").status_code == 422
     assert env.client.get("/runs?status=bogus").status_code == 422
     assert env.client.get("/runs?offset=-1").status_code == 422
+    assert env.client.get("/runs?trigger_type=bogus").status_code == 422
+    assert env.client.get("/runs?trigger_type=api").json()["count"] == 5
+
+
+def test_list_runs_trigger_type_filter(env):
+    env.client.post("/runs", json=run_payload(), headers={"Idempotency-Key": "key-abcdef12"})
+    for i, trigger in enumerate(("cron", "webhook", "diff")):
+        env.service.create_run(
+            agent_name="echo",
+            agent_version="0.1.0",
+            input={"message": "hello"},
+            timeout_seconds=30,
+            max_attempts=3,
+            idempotency_key=f"key-trig-{i:04d}",
+            trigger_type=trigger,
+            trigger_key=f"{trigger}|fixture|{i}",
+        )
+    for trigger in ("api", "cron", "webhook", "diff"):
+        listing = env.client.get(f"/runs?trigger_type={trigger}").json()
+        assert listing["count"] == 1, trigger
+        assert [i["trigger_type"] for i in listing["items"]] == [trigger]
+    combined = env.client.get("/runs?agent_name=echo&trigger_type=diff").json()
+    assert combined["count"] == 1
+    assert env.client.get("/runs?agent_name=other&trigger_type=diff").json()["count"] == 0
 
 
 def test_events_listing_ordered_and_paginated(env):

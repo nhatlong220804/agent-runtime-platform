@@ -191,8 +191,19 @@ no baked token; typed `ApiClient`/`ApiError` covering runs/events/tool-calls/ver
 fixtures/diffs/items/createDiff; layout shell routes `/runs`, `/runs/:runId`, `/diffs`,
 `/diffs/:diffId` + `/` -> `/runs` + not-found, accessible skip/nav/main/footer, light/dark
 CSS; 9 console tests, eslint/typecheck/build green (JS 270.37 kB / 85.59 kB gzip); CI
-`lint-test` runs console npm ci/lint/typecheck/test/build. Next: M5-T08 runs list view
-(filters, pagination, badges, loading/empty/error states, component tests + e2e list).
+`lint-test` runs console npm ci/lint/typecheck/test/build. M5-T08 adds the `/runs` list
+view: `GET /runs` validated `trigger_type` filter (SQL/memory/service/API; unknown 422);
+URL-synced status/agent/trigger/offset filters sent with limit 20 + offset; labelled form
+with Apply (offset reset) and Reset; Previous/Next pagination with `Showing X–Y of Z runs`
+and `Page N of M`; text+glyph+tone `StatusBadge` for seven statuses; distinct
+loading/empty/error states with API code/message + Retry; stale rows never shown as current
+(previous request aborted); hostile names rendered as text; story-like fixtures in
+`src/fixtures/runs.ts`; 16 new Vitest tests (25 total), ESLint/typecheck/build green
+(JS 277.59 kB / 87.93 kB gzip); Playwright 1.66 e2e list (5 tests) against deterministic
+`console/e2e/server.mjs` mock API/static harness; CI installs Chromium and runs `npm run
+e2e`; Python 583 non-integration (578 passed, 5 skipped local) / 86 integration. Next:
+M5-T09 run detail view (status, error class, ordered event timeline, linked tool calls,
+keyboard operable; component tests + e2e timeline order).
 
 ## Non-goals
 

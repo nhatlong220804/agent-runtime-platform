@@ -129,9 +129,38 @@ def test_list_runs_validation(env):
     svc.create_run(**BASE)
     items, total, limit, offset = svc.list_runs()
     assert total == 1 and limit == 20 and offset == 0
-    for kwargs in ({"limit": 0}, {"limit": 101}, {"offset": -1}, {"status": "bogus"}):
+    for kwargs in (
+        {"limit": 0},
+        {"limit": 101},
+        {"offset": -1},
+        {"status": "bogus"},
+        {"trigger_type": "manual"},
+    ):
         with pytest.raises(InvalidRequest):
             svc.list_runs(**kwargs)
+
+
+def test_list_runs_trigger_type_filter(env):
+    svc = make_service(env)
+    api = svc.create_run(**BASE).run
+    cron = svc.create_run(
+        **{**BASE, "idempotency_key": "key-0002"},
+        trigger_type="cron",
+        trigger_key="cron|s|slot-1",
+    ).run
+    webhook = svc.create_run(
+        **{**BASE, "idempotency_key": "key-0003"},
+        trigger_type="webhook",
+        trigger_key="delivery-0001",
+    ).run
+    items, total, _, _ = svc.list_runs(trigger_type="cron")
+    assert total == 1 and [r.id for r in items] == [cron.id]
+    items, total, _, _ = svc.list_runs(trigger_type="webhook")
+    assert total == 1 and items[0].id == webhook.id
+    items, total, _, _ = svc.list_runs(trigger_type="api")
+    assert total == 1 and items[0].id == api.id
+    _, total, _, _ = svc.list_runs(status="queued", trigger_type="api")
+    assert total == 1
 
 
 def test_list_events_pagination_and_unknown_run(env):

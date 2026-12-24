@@ -5,6 +5,43 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T08 runs list view, trigger filter, Playwright e2e list (2026-12-24)
+
+- Backend: `GET /runs` accepts validated `trigger_type` (`api|chat|cron|webhook|diff`;
+  unknown -> 422 `invalid_request`) alongside `status` and `agent_name`; implemented in
+  SQL repository (`RunRow.trigger_type` condition), in-memory repository and
+  `RunService.list_runs` with `TRIGGER_TYPES` validation. Extended unit
+  (`test_memory_repository.py`, `test_service.py`), API (`test_api.py`: filter per
+  trigger type, combined agent+trigger, invalid trigger 422) and PG integration
+  (`test_postgres_repository.py`) assertions.
+- Console `/runs` (`console/src/pages/RunsPage.tsx`): URL-synced filters
+  `status`/`agent`/`trigger`/`offset` sent as `status`/`agent_name`/`trigger_type` with
+  `limit=20` and `offset`; filter form with labelled Status/Agent/Trigger controls, Apply
+  resets offset to 0, Reset clears all; Previous/Next pagination with disabled bounds,
+  `Showing X–Y of Z runs` and `Page N of M`; status badge column (`StatusBadge`: visible
+  label + non-colour glyph + tone, `data-status`, unknown statuses rendered verbatim);
+  run id links to `/runs/:id`; loading panel (`role="status"`), distinct empty message,
+  error alert (`role="alert"`) with API code/message and Retry, stale rows never shown as
+  current and previous requests aborted on filter change; hostile agent names render as
+  text only.
+- Console infrastructure: `console/src/lib/runStatus.ts`, `console/src/lib/format.ts`
+  (UTC timestamp formatter, offset parser), `console/src/fixtures/runs.ts` (story-like
+  fixtures for every status), `console/src/test/setup.ts` (jsdom + jest-dom + cleanup),
+  Vitest config in `vite.config.ts`, `@testing-library/react`/`user-event`/`jest-dom`/
+  `jsdom` devDependencies.
+- Playwright e2e: `@playwright/test` config (`console/playwright.config.ts`) and
+  `console/e2e/` — `server.mjs` deterministic Node harness serving `dist/`, runtime
+  `/config.js` (`apiBaseUrl: "/api"`) and a seeded mock `/api/runs` with filtering,
+  pagination, cookie-scoped flaky failure, API-down and empty-agent scenarios;
+  `runs-list.spec.ts` (5 tests: list/pagination/badges, filters/reset, empty state,
+  error+retry, XSS text-only). CI `lint-test` installs Chromium (`--with-deps`) and runs
+  `npm run e2e` after build.
+- Tests: console 25 Vitest passed (16 new: 8 RunsPage + 8 StatusBadge, plus 1 client
+  trigger_type assertion); 5 Playwright e2e passed; ESLint clean; `tsc --noEmit` clean;
+  build green (`dist` JS 277.59 kB / 87.93 kB gzip, CSS 5.59 kB / 1.67 kB gzip). Python:
+  583 non-integration collected (578 passed, 5 skipped locally), 86 integration passed,
+  ruff clean. Docs links 0 missing.
+
 ### Added - M5-T07 console scaffold: Vite + React + TS, typed API client, layout shell (2026-12-24)
 
 - Added `console/` (Vite 7 + React 19 + TypeScript 5.9, ESLint 9 flat config,

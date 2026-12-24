@@ -93,6 +93,7 @@ class InMemoryRepository:
         agent_name: str | None = None,
         limit: int = 20,
         offset: int = 0,
+        trigger_type: str | None = None,
     ) -> tuple[list[Run], int]:
         with self._lock:
             runs = list(self._runs.values())
@@ -100,6 +101,8 @@ class InMemoryRepository:
                 runs = [r for r in runs if str(r.status) == str(status)]
             if agent_name is not None:
                 runs = [r for r in runs if r.agent_name == agent_name]
+            if trigger_type is not None:
+                runs = [r for r in runs if r.trigger_type == trigger_type]
             runs.sort(key=lambda r: (r.created_at, r.id), reverse=True)
             total = len(runs)
             page = runs[offset : offset + limit]

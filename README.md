@@ -7,7 +7,7 @@
 Durable, sandboxed runtime for AI agents: an idempotent run API, PostgreSQL state, Redis/RQ
 dispatch, a Docker sandbox with isolation controls, a deterministic workspace manifest, triggers,
 crash recovery, observability, and M4 tool governance (registry, adapters and the first gateway
-call path). Version diffing and a small web console remain on the M5 roadmap.
+call path). Version diffing and a read-only web console are delivered in M5 (in progress).
 
 > Status: **M1 complete; M2 complete - gate passed (2026-12-20); M3 complete - gate passed 8/8
 > (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 in progress (M5-T01..T04 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
@@ -109,7 +109,11 @@ call path). Version diffing and a small web console remain on the M5 roadmap.
 > `GET /diffs/{id}/items?flag=` and single-item lookup by fixture id/name, and M5-T07
 > scaffolds the static React + TypeScript + Vite console (`console/`) with a typed API
 > client, layout shell routes `/runs`, `/runs/:id`, `/diffs`, `/diffs/:id` and runtime
-> `/config.js` API base/token config;
+> `/config.js` API base/token config, and M5-T08 adds the `/runs` list view (validated
+> `trigger_type` filter on `GET /runs`, URL-synced status/agent/trigger filters,
+> pagination, text+glyph status badges, distinct loading/empty/error states with retry,
+> story-like fixtures, 25 Vitest tests and a 5-test Playwright e2e list run against a
+> deterministic mock-API/static harness in CI);
 > M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -218,7 +222,8 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   `reports/model_cost.md`; paid real-provider cost was not measured). M5 version diff/console is in
   progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets, M5-T04
   async diff worker/API, M5-T05 paired comparison rules, M5-T06 diff detail/paginated
-  items API and M5-T07 console scaffold done; M5-T08..T13 pending); M6 production delivery is
+  items API, M5-T07 console scaffold and M5-T08 runs list view + Playwright e2e list done;
+  M5-T09..T13 pending); M6 production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -240,9 +245,9 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **581 collected** (576 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **583 collected** (578 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
-| Console gates (current) | **9 Vitest tests passed**; ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 270.37 kB / 85.59 kB gzip) | `cd console && npm run lint && npm run typecheck && npm test && npm run build`; CI `lint-test` |
+| Console gates (current) | **25 Vitest tests passed** + **5 Playwright e2e passed**; ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 277.59 kB / 87.93 kB gzip; CSS 5.59 kB) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test` |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -300,12 +305,13 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 581 non-integration tests (576 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 583 non-integration tests (578 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
 npm --prefix console test
 npm --prefix console run build
+npm --prefix console run e2e   # Playwright Chromium (npx playwright install chromium)
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
@@ -344,7 +350,7 @@ missing). Compatibility: Python 3.12+, Linux/Windows with Docker, PostgreSQL 16,
 | Endpoint | Purpose |
 |---|---|
 | `POST /runs` | Create a run (`?trigger_type=api` or `chat`); requires `Idempotency-Key`. 201 new / 200 identical replay / 409 conflict / 422 / 503 `queue_unavailable` |
-| `GET /runs?status=&agent_name=&limit=&offset=` | Filtered, newest-first list `{items, limit, offset, count}` |
+| `GET /runs?status=&agent_name=&trigger_type=&limit=&offset=` | Filtered, newest-first list `{items, limit, offset, count}`; `trigger_type` validated against `api\|chat\|cron\|webhook\|diff` (422 otherwise) |
 | `GET /runs/{uuid}` | Run resource or 404 `run_not_found` |
 | `GET /runs/{uuid}/events?after_seq=&limit=&offset=` | Event history ordered by `seq`; exclusive `after_seq` cursor (cannot mix with `offset`) |
 | `GET /runs/{uuid}/events/stream` | DB-backed SSE stream (`Last-Event-ID` replay, 300 ms poll, `: ping`, closes on terminal) |
@@ -377,8 +383,9 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 581
-Python non-integration tests + console `npm ci`/ESLint/`tsc --noEmit`/9 Vitest/build),
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 583
+Python non-integration tests + console `npm ci`/ESLint/`tsc --noEmit`/25 Vitest/build/Chromium
++ 5 Playwright e2e against the deterministic harness),
 `integration` (`alembic upgrade head` + 86 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
 `compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
@@ -442,7 +449,9 @@ src/agent_platform/
                 rules (outcome classes, latency threshold, flags/explanations, unknown-not-zero),
                 detail exclusions/regressions + paginated flagged items; API router
 console/        M5 read-only React + TypeScript + Vite console: runtime /config.js API
-                base/token, typed API client, layout shell routes /runs, /runs/:id, /diffs, /diffs/:id
+                base/token, typed API client, layout shell routes /runs, /runs/:id, /diffs,
+                /diffs/:id, runs list (filters/pagination/states/badges), fixtures, Vitest
+                component tests, Playwright e2e + deterministic mock API/static harness
 migrations/     Alembic env + 0001_initial .. 0010_m5_registry
 tests/          unit/, api/, adversarial/ (matrix rows + PG concurrency + prompt injection), integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
 scripts/        smoke.py, load_test.py, seed_events.py, seed_fixtures.py, bench_event_query.py,
@@ -595,7 +604,17 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   screen, no token baked; typed `ApiClient`/`ApiError` covering runs/events/tool-calls/
   versions/fixtures/diffs/items/createDiff; layout shell routes `/runs`, `/runs/:runId`,
   `/diffs`, `/diffs/:diffId` with accessible skip/nav/main/footer and placeholder pages;
-  CI runs console lint, `tsc --noEmit`, 9 Vitest tests and build); M6 operations
+  CI runs console lint, `tsc --noEmit`, 9 Vitest tests and build); M5-T08 adds the `/runs`
+  list view (`GET /runs` validated `trigger_type` filter in SQL/memory/service/API; URL
+  filters `status`/`agent`/`trigger`/`offset`, limit 20, Previous/Next pagination with
+  `Showing X–Y of Z runs`/`Page N of M`, Apply resets offset and Reset clears filters,
+  text+glyph+tone `StatusBadge` for all seven statuses, distinct loading/empty/error
+  states with API code/message and Retry, aborted stale requests never shown as current,
+  hostile names rendered as text, story-like fixtures in `src/fixtures/runs.ts`; 16 new
+  Vitest tests = 25 total; Playwright 1.66 Chromium e2e list with deterministic
+  `e2e/server.mjs` mock API/static harness covering list/pagination, filters/reset,
+  empty, error+retry and XSS text = 5 tests; CI installs Chromium and runs `npm run e2e`);
+  M6 operations
   hardening and API authentication are not built yet - the control plane assumes a single
   trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
