@@ -337,6 +337,28 @@ kubectl delete -k deploy/k8s                    # make k8s-delete
   local-path storage, worker still uses the inert default `EchoRunner` (no Docker socket or
   sandbox runner in K8s), `:local` images loaded via kind.
 
+## 14. CI heavy harness and release
+
+```powershell
+gh workflow run nightly.yml --ref main                 # G6: benchmark, load, chaos, e2e, summary
+gh run list --workflow nightly.yml --limit 1
+gh run watch <run-id> --exit-status
+gh run download <run-id> -n nightly-summary -D reports/local/nightly
+gh workflow run release.yml --ref main -f note="dispatch validation"   # dry-run build, no release
+gh release list                                        # tag v* push creates the release
+```
+
+- Nightly (cron `17 2 * * *` + dispatch): artifacts `nightly-benchmark` (6 JSON),
+  `nightly-load`, `nightly-chaos` (worker + resilience), `nightly-summary`; e2e artifact is
+  only produced when Playwright has failures/retained traces. Heavy results are informational
+  on shared runners, not PR gates.
+- Release: `push` tag `v*` verifies `reports/final_verification.md` and
+  `reports/release_review.md`, builds `agent-platform:<tag>` and
+  `agent-platform-console:<tag>`, saves tarballs + `SHA256SUMS` + `release_notes.md`, and runs
+  `gh release create <tag> ... --verify-tag`. Dispatch is a dry-run validation only.
+- First real release creation is the `v0.1.0` tag at release close (M6-T13); nightly evidence
+  is in `reports/heavy_ci.md`.
+
 ---
 
 **Unverified items until M6**: all commands unless the referenced report section says otherwise.

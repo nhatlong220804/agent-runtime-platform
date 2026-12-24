@@ -5,6 +5,32 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M6-T06 nightly/dispatch heavy CI (G6) and tag release workflow (G7) (2026-12-24)
+
+- `.github/workflows/nightly.yml` (`schedule: 17 2 * * *` + `workflow_dispatch`, read-only
+  permissions): `workspace-benchmark` (full 20k/50k x 0/30/70% matrix, 90 min timeout),
+  `load-test` (compose stack + `scripts/load_test.py --concurrency 30,50`, 45 min),
+  `chaos` (compose `--scale worker=2` + `chaos_worker.py --scenario both` +
+  `chaos_resilience.py --scenario all`, 60 min), `console-e2e` (`npm ci` + Playwright
+  Chromium + `npm run build` + `npm run e2e`, 20 min), `summary` (downloads `nightly-*`
+  artifacts, runs `scripts/nightly_summary.py`, writes `GITHUB_STEP_SUMMARY`, uploads
+  `nightly-summary`).
+- `.github/workflows/release.yml` (`push` tags `v*` + `workflow_dispatch`,
+  `contents: write`): verifies `reports/final_verification.md`, `reports/release_review.md`,
+  `CHANGELOG.md` on tags; builds `agent-platform:<ref>` and `agent-platform-console:<ref>`;
+  saves gzipped image tarballs + `SHA256SUMS`; assembles release notes from the verification
+  matrix; uploads artifacts; `gh release create` only on tag push.
+- New `scripts/nightly_summary.py`, `tests/unit/test_ci_heavy_workflows.py` (6) and
+  `redis_restart_recovery_valid` helper + test in `scripts/chaos_resilience.py` /
+  `tests/unit/test_chaos_resilience_script.py` => **646 non-integration collected (641
+  passed, 5 skipped on Windows)**, 86 integration unchanged, ruff clean.
+- Dispatch evidence: nightly run `51566753118` success (all 5 jobs; benchmark 6/6 combos
+  all restores verified, load 30/50 0 errors, chaos all pass with AOF Redis preserving 4
+  queued jobs attempt 1 once, worker kill 40.074 s/zombie 40.43 s, Playwright 22 pass,
+  9 artifact files indexed in summary; ~25.5 min); release dry-run `51563984567` success
+  (tagged image tarballs ~80.2 MB / ~21.1 MB + `SHA256SUMS` + notes, no release created;
+  tag-release creation deferred to M6-T13). Supporting `reports/heavy_ci.md`.
+
 ### Changed - M6-T05 finalize G1-G5 PR gates with explicit G5 job, skip guard, timeouts and concurrency (2026-12-24)
 
 - `.github/workflows/ci.yml`: workflow `permissions: {contents: read}`, concurrency group

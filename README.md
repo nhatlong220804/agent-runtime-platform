@@ -10,7 +10,7 @@ crash recovery, observability, and M4 tool governance (registry, adapters and th
 call path). Version diffing and a read-only web console are delivered in M5 (complete).
 
 > Status: **M1 complete; M2 complete - gate passed (2026-12-20); M3 complete - gate passed 8/8
-> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 complete - gate passed 8/8 (M5-T01..T13 complete); M6 in progress (M6-T01..T02 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 complete - gate passed 8/8 (M5-T01..T13 complete); M6 in progress (M6-T01..T06 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -171,8 +171,17 @@ call path). Version diffing and a read-only web console are delivered in M5 (com
 > job timeouts (20/25/20/10 min), JUnit skip guard failing any skipped Linux unit test, new
 > explicit G5 `fast-regression` job over 8 deterministic snapshot/policy/diff test files
 > (local 103 passed + 1 Windows skip, ~3.6 s; `reports/ci_gates.md` supporting); 5 more tests
-> = 639 non-integration (634 passed, 5 Windows skips); G6 nightly/dispatch and G7 release
-> workflows remain. M6 is in progress (5/13 tasks) and is not done yet.
+> = 639 non-integration (634 passed, 5 Windows skips). M6-T06 adds
+> `.github/workflows/nightly.yml` (cron + dispatch: full 20k/50k workspace benchmark, load
+> 30/50, chaos worker kill/zombie + Redis/DB/poison, Playwright e2e, artifact markdown
+> summary) and `release.yml` (tag `v*` + dispatch: tagged app/console images + SHA256SUMS +
+> release notes from verification matrix + GitHub release on tag push); dispatch run
+> `51566753118` all 5 jobs green (benchmark 6/6 combos restores verified, load 0 errors,
+> chaos all pass incl. AOF Redis preserving 4 jobs, Playwright 22 pass, 9 artifact files,
+> ~25.5 min; `reports/heavy_ci.md`), release dry-run `51563984567` built image tarballs +
+> notes without creating a release (first tag release at M6-T13); 7 more tests = 646
+> non-integration (641 passed, 5 Windows skips). M6 is in progress (6/13 tasks) and is not
+> done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -294,8 +303,10 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   on kind v0.31.0 single node K8s v1.35.0 (0 restarts, migrate 1/1, smoke ok; k3s untested;
   worker still EchoRunner, dev example Secret), see `reports/k8s_apply.md`; M6-T05 G1-G5 PR
   gates finalized (skip guard, timeouts, concurrency, G5 fast-regression), see
-  `reports/ci_gates.md`; G6/G7 workflows, SLO fill, runbook verification, rollback drill and
-  release review remain). See [`docs/STATUS.md`](docs/STATUS.md) and
+  `reports/ci_gates.md`; M6-T06 G6 nightly/dispatch run green with artifacts/summary and G7
+  release workflow dry-run green (tag release creation at M6-T13), see `reports/heavy_ci.md`;
+  SLO fill, runbook verification, rollback drill and release review remain). See
+  [`docs/STATUS.md`](docs/STATUS.md) and
   report limitations; nothing here is production-ready.
 
 ## Results at a glance
@@ -316,13 +327,14 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **639 collected** (634 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **646 collected** (641 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Real two-version RAG diff (M5-T12) | **diff `3628da47...`**: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single sample, no significance claim), cost/tokens null with 150 unknown; ~48.6 s (script 49.4 s); preregistered baseline vs `min_overlap=0.95` | `scripts/run_real_version_diff.py`; raw `reports/local/version_diff.json`; [`reports/version_diff.md`](reports/version_diff.md) complete |
 | Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB); bundle scan 0 secret/HTML findings; static console service in compose smoke (`8088:8080`, unprivileged nginx, runtime `/config.js`, same-origin `/api/` proxy) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test`; compose `console` + `scripts/smoke.py`; [`reports/console_e2e.md`](reports/console_e2e.md) |
 | Clean start (M6-T01) | **45.3 s** fresh no-cache rebuild (25.7 s) + start to all 6 services healthy (18.7 s) + smoke (0.8 s); <= 10 min target met (base images cached); cached start 23.1 s + smoke 0.8 s; migrate exit 0; Prometheus profile target up | [`reports/clean_start.md`](reports/clean_start.md) |
 | Image audit (M6-T02) | App image multi-stage `USER 10001:10001` (`id -u` 10001, 11 layers, ~353 MB); console `USER 101:101` (`id -u` 101, 13 layers, ~74.6 MB); all bases pinned `@sha256:`; `docker history` **0** secret hits (21/34 entries) | [`reports/image_audit.md`](reports/image_audit.md) |
 | Kubernetes (M6-T03/T04) | `deploy/k8s/` Kustomize (`kubectl apply -k`): kind v0.31.0 single-node K8s v1.35.0 apply -> steady state **30.6 s**, **0 restarts**, migrate Job **1/1**, 3 PVCs Bound, smoke exit 0, console proxy 200; probes + requests/limits + non-root/read-only rootfs (console not read-only); k3s untested | [`reports/k8s_apply.md`](reports/k8s_apply.md) |
+| Heavy CI G6/G7 (M6-T06) | `.github/workflows/nightly.yml` (5 jobs, run `51566753118` **success**, ~25.5 min, 9 artifact files + summary): benchmark 6/6 combos all restores verified; load 30/50 0 errors, POST p95 320.4/543.1 ms, GET p95 9.9-14.8 ms; chaos all pass (worker kill 40.074 s, zombie 40.43 s, AOF Redis preserved 4 jobs attempt 1 once, duplicate scheduler, DB outage, poison); Playwright 22 pass. `.github/workflows/release.yml`: dispatch dry-run `51563984567` **success** (tagged image tarballs ~80.2/21.1 MB + `SHA256SUMS` + notes, no release created; tag `v*` release creation at M6-T13) | [`reports/heavy_ci.md`](reports/heavy_ci.md) |
 | CI gates G1-G5 (M6-T05) | Explicit `lint-test` (G1/G3 + Linux skip guard), `integration` (G2 PG16/Redis7 + sandbox subset), `compose-smoke` (G4 + always teardown), `fast-regression` (G5 8-file snapshot/policy/diff subset, local **103 passed + 1 Windows skip in ~3.6 s**, 10 min timeout); read-only permissions, concurrency cancel-in-progress; G6/G7 remain M6-T06 | [`reports/ci_gates.md`](reports/ci_gates.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
@@ -387,7 +399,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 639 non-integration tests (634 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 646 non-integration tests (641 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
@@ -770,7 +782,14 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   untested; 5 new tests = 634 non-integration, 629 passed, 5 Windows skips). M6-T05 finalizes
   G1-G5 PR gates (read-only permissions, concurrency cancel-in-progress, job timeouts,
   JUnit skip guard, explicit G5 fast-regression job; 5 new tests = 639 non-integration, 634
-  passed, 5 Windows skips; `reports/ci_gates.md`). Compose smoke still uses `EchoRunner` and API authentication is not built yet -
+  passed, 5 Windows skips; `reports/ci_gates.md`). M6-T06 adds `.github/workflows/nightly.yml`
+  (cron + dispatch heavy jobs: full 20k/50k workspace benchmark, load 30/50, chaos with
+  worker scale 2, Playwright e2e, summary job; dispatch run `51566753118` all green, 9
+  artifact files + markdown summary, ~25.5 min) and `release.yml` (tag `v*` + dispatch:
+  tagged app/console image tarballs, `SHA256SUMS`, notes from verification matrix, GitHub
+  release on tag push; dispatch dry-run `51563984567` green, no release created; 7 new tests
+  = 646 non-integration, 641 passed, 5 Windows skips; `reports/heavy_ci.md`). Compose smoke
+  still uses `EchoRunner` and API authentication is not built yet -
   the control plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
   run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after
