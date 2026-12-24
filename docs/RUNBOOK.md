@@ -150,6 +150,14 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   `DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS` / `DIFF_POLL_INTERVAL_SECONDS`. If `diff-worker` is
   down, jobs remain `queued` and can be drained after restart; duplicate delivery of a
   terminal diff is skipped and stale `running` diffs are not auto-retried in M5-T04.
+  M5-T05 paired results live on `diff_items`/`summary`/`provenance`: `answered`/`refused`/
+  `failed`/`timed_out`/`cancelled`/`unknown` outcomes, flags `outcome_changed`, `new_failure`,
+  `fixed_failure`, `latency_regression`, `cost_delta` and explanation codes; latency
+  regression needs a completed pair with `delta >= max(50 ms, 20% of base)` and controlled
+  concurrency; unknown cost/tokens stay null and make `cost_delta_sum`/`tokens_in_sum`/
+  `tokens_out_sum` null with `unknown_cost_n`/`unknown_tokens_n` counting them (never zero).
+  A missing/invalid terminal outcome is an explicit `invalid_outcome` exclusion; excluded
+  rows never contribute to compared flags or deltas.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

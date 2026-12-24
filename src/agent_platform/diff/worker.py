@@ -22,6 +22,17 @@ from ..domain.errors import InvalidRequest, QueueUnavailable
 from ..domain.status import RunStatus, is_terminal
 from ..service.queue import RQQueue
 from ..service.runs import RunService
+from .compare import (
+    LATENCY_MIN_DELTA_MS,
+    LATENCY_RELATIVE_PERCENT,
+    CaseMetrics,
+    PairComparison,
+    build_summary,
+    collect_case_metrics,
+    compare_excluded,
+    compare_pair,
+    concurrency_uncontrolled,
+)
 from .contracts import DIFF_QUEUE_NAME, DiffItem, DiffJob
 from .service import DiffService
 
@@ -125,6 +136,11 @@ class DiffWorker:
 
         settings = job.settings
         concurrency = int(settings["concurrency"])
+        base_concurrency = concurrency
+        candidate_concurrency = concurrency
+        uncontrolled = concurrency_uncontrolled(
+            base_concurrency, candidate_concurrency
+        )
         timeout_seconds = int(settings["timeout_seconds"])
         max_attempts = int(settings["max_attempts"])
         wait_timeout_seconds = int(settings["wait_timeout_seconds"])
@@ -192,75 +208,116 @@ class DiffWorker:
             self.clock.sleep(poll_interval)
 
         items: list[DiffItem] = []
+        comparisons: list[PairComparison] = []
         base_succeeded = 0
         candidate_succeeded = 0
-        excluded_count = 0
         for pair in pairs:
             fixture = pair["fixture"]
-            sides: dict[str, tuple[str | None, str | None]] = {}
+            runs: dict[str, Any] = {}
+            metrics: dict[str, CaseMetrics | None] = {"base": None, "candidate": None}
+            reasons: dict[str, str | None] = {"base": None, "candidate": None}
             for side in ("base", "candidate"):
                 run_id = pair[f"{side}_run_id"]
                 if run_id is None:
-                    sides[side] = (None, f"{side}_missing_run")
+                    runs[side] = None
+                    reasons[side] = f"{side}_missing_run"
                     continue
                 run = self.repo.get_run(run_id)
                 if run is None:
-                    sides[side] = (None, f"{side}_missing_run")
+                    runs[side] = None
+                    reasons[side] = f"{side}_missing_run"
                     continue
+                runs[side] = run
                 if not is_terminal(run.status):
                     try:
                         self.run_service.cancel_run(run_id)
                     except Exception:
                         pass
-                    sides[side] = (run, f"{side}_timeout")
+                    reasons[side] = f"{side}_timeout"
                     continue
-                sides[side] = (run, None)
                 if run.status == RunStatus.SUCCEEDED:
                     if side == "base":
                         base_succeeded += 1
                     else:
                         candidate_succeeded += 1
+                case_metrics = collect_case_metrics(self.repo, run)
+                metrics[side] = case_metrics
+                if case_metrics.outcome == "unknown":
+                    reasons[side] = "invalid_outcome"
 
-            base_run, base_reason = sides["base"]
-            candidate_run, candidate_reason = sides["candidate"]
+            base_run, candidate_run = runs["base"], runs["candidate"]
+            base_reason, candidate_reason = reasons["base"], reasons["candidate"]
             excluded_side: str | None = None
             exclusion_reason: str | None = None
             if base_reason is not None and candidate_reason is not None:
                 excluded_side = "both"
-                exclusion_reason = f"{base_reason}+{candidate_reason}"[:64]
+                if (
+                    base_reason == "invalid_outcome"
+                    and candidate_reason == "invalid_outcome"
+                ):
+                    exclusion_reason = "invalid_outcome"
+                else:
+                    exclusion_reason = f"{base_reason}+{candidate_reason}"[:64]
             elif base_reason is not None:
                 excluded_side = "base"
                 exclusion_reason = base_reason
             elif candidate_reason is not None:
                 excluded_side = "candidate"
                 exclusion_reason = candidate_reason
+
             if excluded_side is not None:
-                excluded_count += 1
+                comparison = compare_excluded(
+                    metrics["base"],
+                    metrics["candidate"],
+                    excluded_side=excluded_side,
+                    exclusion_reason=exclusion_reason or "excluded",
+                )
+            else:
+                comparison = compare_pair(
+                    metrics["base"],
+                    metrics["candidate"],
+                    uncontrolled=uncontrolled,
+                    base_concurrency=base_concurrency,
+                    candidate_concurrency=candidate_concurrency,
+                )
+            comparisons.append(comparison)
             items.append(
                 DiffItem(
                     id=str(uuid.uuid4()),
                     diff_id=job.id,
                     fixture_id=fixture.id,
-                    base_run_id=base_run.id if base_run is not None else pair["base_run_id"],
+                    base_run_id=(
+                        base_run.id if base_run is not None else pair["base_run_id"]
+                    ),
                     candidate_run_id=(
                         candidate_run.id
                         if candidate_run is not None
                         else pair["candidate_run_id"]
                     ),
-                    excluded_side=excluded_side,
-                    exclusion_reason=exclusion_reason,
+                    outcome_base=comparison.outcome_base,
+                    outcome_candidate=comparison.outcome_candidate,
+                    latency_base_ms=comparison.latency_base_ms,
+                    latency_candidate_ms=comparison.latency_candidate_ms,
+                    cost_base=comparison.cost_base,
+                    cost_candidate=comparison.cost_candidate,
+                    tokens_base=comparison.tokens_base,
+                    tokens_candidate=comparison.tokens_candidate,
+                    flags=list(comparison.flags),
+                    explanation_codes=list(comparison.explanation_codes),
+                    excluded_side=comparison.excluded_side,
+                    exclusion_reason=comparison.exclusion_reason,
                 )
             )
 
         self.repo.create_diff_items(items)
         finished_at = self.clock.now()
-        summary = {
-            "n_fixtures": len(pairs),
-            "excluded": excluded_count,
-            "base_succeeded": base_succeeded,
-            "candidate_succeeded": candidate_succeeded,
-            "deadline_reached": timed_out,
-        }
+        summary = build_summary(
+            comparisons,
+            n_fixtures=len(pairs),
+            base_succeeded=base_succeeded,
+            candidate_succeeded=candidate_succeeded,
+            deadline_reached=timed_out,
+        )
         provenance = {
             "config_hashes": {
                 "base": base.config_hash,
@@ -269,6 +326,13 @@ class DiffWorker:
             "fixture_hash": fixture_set.hash,
             "fixture_set_id": fixture_set.id,
             "concurrency": concurrency,
+            "concurrency_base": base_concurrency,
+            "concurrency_candidate": candidate_concurrency,
+            "uncontrolled": uncontrolled,
+            "latency_threshold": {
+                "min_ms": LATENCY_MIN_DELTA_MS,
+                "relative_percent": LATENCY_RELATIVE_PERCENT,
+            },
             "timeout_seconds": timeout_seconds,
             "max_attempts": max_attempts,
             "wait_timeout_seconds": wait_timeout_seconds,

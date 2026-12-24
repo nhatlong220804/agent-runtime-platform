@@ -125,6 +125,22 @@ def test_diff_worker_persists_status_run_links_and_items_on_postgres():
         assert done.started_at is not None and done.finished_at is not None
         assert done.summary["base_succeeded"] == 2
         assert done.summary["candidate_succeeded"] == 2
+        assert done.summary["n_fixtures"] == 2
+        assert done.summary["compared"] == 2 and done.summary["excluded"] == 0
+        assert done.summary["outcome_changed"] == 0
+        assert done.summary["new_failure"] == 0
+        assert done.summary["fixed_failure"] == 0
+        assert done.summary["latency_regression"] == 0
+        assert done.summary["unknown_cost_n"] == 2
+        assert done.summary["unknown_tokens_n"] == 2
+        assert done.summary["cost_delta_sum"] is None
+        assert done.summary["tokens_in_sum"] is None
+        assert done.summary["tokens_out_sum"] is None
+        assert done.summary["answered_base"] == 2
+        assert done.summary["answered_candidate"] == 2
+        assert done.provenance["concurrency_base"] == 2
+        assert done.provenance["concurrency_candidate"] == 2
+        assert done.provenance["uncontrolled"] is False
         assert repo.list_diff_jobs(status="succeeded")[0].id == job.id
         assert repo.list_diff_jobs(status="running") == []
 
@@ -144,6 +160,13 @@ def test_diff_worker_persists_status_run_links_and_items_on_postgres():
             assert base_run.trigger_type == "diff"
             assert base_run.timeout_seconds == 7
             assert base_run.max_attempts == 1
+            assert item.outcome_base == "answered"
+            assert item.outcome_candidate == "answered"
+            assert item.latency_base_ms == 0 and item.latency_candidate_ms == 0
+            assert item.cost_base is None and item.cost_candidate is None
+            assert item.tokens_base is None and item.tokens_candidate is None
+            assert item.flags == []
+            assert item.explanation_codes == ["cost_unknown", "tokens_unknown"]
 
         with engine.begin() as conn:
             linked = conn.execute(

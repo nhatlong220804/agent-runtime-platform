@@ -5,6 +5,39 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T05 paired diff comparison (2026-12-24)
+
+- `src/agent_platform/diff/compare.py` (+ package exports): `normalize_outcome` maps
+  status/output to the six ADR 008 outcome classes (`answered`, `refused`, `failed`,
+  `timed_out`, `cancelled`, `unknown`); `collect_case_metrics` reads nullable latency from
+  run start/finish and tokens/cost from `model_calls` (absent or `tokens_unknown` usage stays
+  `None`); `compare_pair` flags `outcome_changed` (any direction), `new_failure`
+  (base completed -> candidate failed/timed_out), `fixed_failure` (inverse),
+  `latency_regression` (`candidate - base >= max(50 ms, 20% of base)` on completed cases
+  only, exact inclusive boundary) and `cost_delta` (positive cost delta), with explanation
+  codes (`outcome_changed`, `new_failure`, `fixed_failure`, `latency_regression`,
+  `latency_uncontrolled`, `latency_unknown`, `cost_delta_above_threshold`, `cost_unknown`,
+  `tokens_unknown`). `concurrency_uncontrolled` suppresses latency regression flags when
+  concurrency differs (`latency_uncontrolled` recorded instead). Unknown cost/tokens stay
+  null and are never treated as zero; `build_summary` returns `n_fixtures`, `compared`,
+  `excluded`, `outcome_changed`, `new_failure`, `fixed_failure`, `latency_regression`,
+  `cost_delta_sum`, `tokens_in_sum`, `tokens_out_sum`, `unknown_cost_n`,
+  `unknown_tokens_n`, `answered_base`, `answered_candidate`, `base_succeeded`,
+  `candidate_succeeded`, `deadline_reached` (sums are `None` if any compared pair is
+  unknown; no delta is silently zero-filled).
+- Diff worker integration: after runs become terminal it computes per-item outcomes,
+  latency, cost/tokens, flags/explanation codes and explicit `invalid_outcome` exclusions;
+  provenance records `concurrency_base`/`concurrency_candidate`, `uncontrolled` and the
+  configured latency threshold (`min_ms: 50`, `relative_percent: 20`).
+- Tests: `tests/unit/test_diff_compare.py` (10: outcome truth table, invalid-outcome
+  exclusions, latency boundary table, completed-only rule, uncontrolled rule, cost/token
+  unknown propagation, cheaper-but-worse, summary unknown counts, model-call metrics);
+  `tests/unit/test_diff_worker.py` (+5 worker tests: paired flags/cost/tokens, latency
+  regression/provenance, unknown-not-zero, cheaper-but-worse, invalid-outcome exclusion;
+  T04 summary/item assertions updated); `tests/integration/test_diff_postgres.py` enriched
+  persistence assertions. Full local: 578 non-integration (573 passed, 5 Windows-only
+  skips), 85 integration, ruff clean.
+
 ### Added - M5-T04 async diff job API and dedicated `diffs` worker (2026-12-24)
 
 - `src/agent_platform/diff/`: `contracts.py` (`DiffJob`, `DiffItem`, `DIFF_STATUSES`,

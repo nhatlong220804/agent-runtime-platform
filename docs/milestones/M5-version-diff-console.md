@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M5-T01..T04 complete (4/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API and dedicated `diffs` worker (controlled base/candidate run sets, bounded concurrency/wait, queued->running->succeeded/failed, partial/wholesale failure rules, explicit timeout exclusions) |
+| Status | in progress - M5-T01..T05 complete (5/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules wired into `diff_items`/summary/provenance |
 | Milestone | M5 of 6 |
 | Objective | Compare two agent versions with explainable regressions and expose run diagnostics through a safe, small console |
 | Dependencies | M1-M4 gates passed |

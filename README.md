@@ -99,8 +99,12 @@ call path). Version diffing and a small web console remain on the M5 roadmap.
 > canonical `config_hash`, content-addressed `prompt_ref`, M4 tool-definition refs, 409
 > duplicate, 404 unknown), M5-T03 adds fixture sets from the RAG golden v2 snapshot
 > (150 questions, canonical content hash, deterministic subsets, paginated items, seed
-> script) and M5-T04 adds the async diff job API + dedicated `diffs` worker (controlled
-> base/candidate run sets, bounded concurrency/wait, queued->running->succeeded/failed);
+> script), M5-T04 adds the async diff job API + dedicated `diffs` worker (controlled
+> base/candidate run sets, bounded concurrency/wait, queued->running->succeeded/failed) and
+> M5-T05 adds paired comparison (six outcome classes, outcome/new-failure/fixed-failure/
+> latency/cost flags with explanation codes, inclusive latency threshold max(50 ms, 20% of
+> base) on completed pairs, uncontrolled suppression, unknown cost/tokens stay null and sums
+> become null, explicit `invalid_outcome` exclusions);
 > M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -207,8 +211,8 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   with an audit sample, full 18/18 adversarial matrix, per-`(run, tool)` rate limit, real
   `search_policy` prompt-injection scenario, deterministic fake cost report in
   `reports/model_cost.md`; paid real-provider cost was not measured). M5 version diff/console is in
-  progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets and M5-T04
-  async diff worker/API done; M5-T05..T13 pending); M6 production delivery is
+  progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets, M5-T04
+  async diff worker/API and M5-T05 paired comparison rules done; M5-T06..T13 pending); M6 production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -230,8 +234,8 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **563 collected** (558 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
-| Integration test suite (current) | **85 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **578 collected** (573 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Integration test suite (current) | **85 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -421,7 +425,9 @@ src/agent_platform/
   fixtures/     M5 fixture sets: explicit items or RAG golden-set loader (vendored v2 snapshot
                 + subsets), canonical content hash, paginated items; FixtureSetService + API router
   diff/         M5 diff jobs: DiffService, dedicated `diffs` worker (controlled base+candidate
-                run sets, bounded concurrency/wait, timeouts, failure rules); API router
+                run sets, bounded concurrency/wait, timeouts, failure rules), paired comparison
+                rules (outcome classes, latency threshold, flags/explanations, unknown-not-zero);
+                API router
 migrations/     Alembic env + 0001_initial .. 0010_m5_registry
 tests/          unit/, api/, adversarial/ (matrix rows + PG concurrency + prompt injection), integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
 scripts/        smoke.py, load_test.py, seed_events.py, seed_fixtures.py, bench_event_query.py,
@@ -554,7 +560,16 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   diff job API (`POST /diffs` -> 202) with a dedicated `diff-worker` on RQ queue `diffs`
   (controlled base/candidate run sets, `trigger_type=diff`, `runs.agent_version_id` links,
   bounded concurrency/wait, explicit timeout exclusions, `base_run_failures`/
-  `candidate_run_failures`/partial failure handling; `DIFF_WORKER_ENABLED`); M6 operations
+  `candidate_run_failures`/partial failure handling; `DIFF_WORKER_ENABLED`); M5-T05 adds
+  paired comparison (`diff/compare.py`, wired before `diff_items` persistence): normalized
+  outcomes `answered`/`refused`/`failed`/`timed_out`/`cancelled`/`unknown`, nullable
+  latency/cost/tokens from runs/model calls, flags `outcome_changed`/`new_failure`/
+  `fixed_failure`/`latency_regression`/`cost_delta` plus explanation codes, inclusive latency
+  threshold max(50 ms, 20% of base) on completed pairs, uncontrolled concurrency suppression,
+  `invalid_outcome` exclusions, unknown cost/tokens never zero (affected summary sums null),
+  and summary keys `compared`/`excluded`/`cost_delta_sum`/`tokens_in_sum`/`tokens_out_sum`/
+  `unknown_cost_n`/answered counts; provenance records concurrency sides, `uncontrolled` and
+  the threshold; M6 operations
   hardening and API authentication are not built yet - the control plane assumes a single
   trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

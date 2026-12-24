@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T04 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API; 4/13 tasks) |
+| Status | in progress (M5-T01..T05 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules; 5/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -258,6 +258,28 @@ failures on a side still allow `succeeded` and keep failed run links for T05/T06
 Duplicate delivery after a terminal state is a `skipped` no-op; T05 enriches outcome/flags
 and T06 enriches the API view. `runs` now also exposes nullable `agent_version_id` in
 `RunOut`.
+
+M5-T05 adds paired comparison (`src/agent_platform/diff/compare.py`, wired into `DiffWorker`
+before `diff_items` are persisted): outcomes normalize to the six ADR 008 classes from run
+status/output (`succeeded` without an explicit outcome is `answered`; an invalid/unknown
+outcome produces an explicit `invalid_outcome` exclusion), latency comes from run
+start/finish, and cost/tokens are summed from `model_calls` (any missing/`tokens_unknown`
+usage stays `null`; no rows means unknown). `compare_pair` emits flags `outcome_changed`
+(always when classes differ), `new_failure` / `fixed_failure`, `latency_regression`
+(`delta_ms >= max(50, 20% of base)` on completed `answered`/`refused` pairs, inclusive
+boundary) and `cost_delta` (positive candidate-minus-base cost), with explanation codes
+`outcome_changed`, `new_failure`, `fixed_failure`, `latency_regression`,
+`latency_uncontrolled`, `latency_unknown`, `cost_delta_above_threshold`, `cost_unknown`
+and `tokens_unknown`. If base/candidate concurrency differs the pair is uncontrolled:
+`latency_regression` is suppressed and `latency_uncontrolled` explains the suppressed
+threshold crossing. `build_summary` reports `n_fixtures`, `compared`, `excluded`,
+`outcome_changed`, `new_failure`, `fixed_failure`, `latency_regression`, `cost_delta_sum`
+(6dp money string), `tokens_in_sum`, `tokens_out_sum` (paired candidate-minus-base deltas),
+`unknown_cost_n`, `unknown_tokens_n`, `answered_base`, `answered_candidate`,
+`base_succeeded`, `candidate_succeeded` and `deadline_reached`; any unknown compared pair
+makes the affected sum `null` instead of undercounting/zero-filling. Provenance records
+`concurrency_base`, `concurrency_candidate`, `uncontrolled` and
+`latency_threshold: {min_ms: 50, relative_percent: 20}`.
 
 ### 5.4 Failure modes
 

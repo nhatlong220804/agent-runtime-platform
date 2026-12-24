@@ -168,7 +168,17 @@ order, waits until terminal or bound, cancels stragglers with `base_timeout`/
 fails `base_run_failures`/`candidate_run_failures`/missing reference/`queue_unavailable`,
 keeps partial failures for T05/T06 and skips duplicate delivery; `RunOut` exposes
 `agent_version_id`; 8 unit + 2 API + 2 PG tests (total local 563 non-integration / 85
-integration; M5 4/13 tasks). Next: M5-T05 paired comparison.
+integration; M5 4/13 tasks). M5-T05 adds `diff/compare.py` paired comparison wired into
+`DiffWorker`: six outcome classes (`unknown` -> explicit `invalid_outcome` exclusion),
+latency from run start/finish, cost/tokens from `model_calls` with unknown staying null
+(never zero; affected summary sums null), flags `outcome_changed`/`new_failure`/
+`fixed_failure`/`latency_regression`/`cost_delta` plus explanation codes, inclusive latency
+threshold max(50 ms, 20% of base) on completed pairs, uncontrolled concurrency suppression,
+summary design keys (`compared`/`excluded`/`cost_delta_sum`/`tokens_in_sum`/`tokens_out_sum`/
+`unknown_cost_n`/answered counts) and provenance concurrency sides/uncontrolled/threshold;
+10 compare unit + 5 worker tests + enriched PG item assertions (total local 578
+non-integration / 85 integration; M5 5/13 tasks). Next: M5-T06 provenance/exclusions API +
+items pagination/flag filter.
 
 ## Non-goals
 

@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker; compare/console next]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker + M5-T05 paired comparison; console/exclusions API next]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T04)
+## Version diff and console (M5, in progress - M5-T01..T05)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -286,9 +286,18 @@ transitions raise `InvalidTransition`; they never return success.
   plus job summary/provenance, and marks failed `base_run_failures`/`candidate_run_failures`/
   missing reference/`queue_unavailable` (partial failures remain comparable; duplicate
   delivery skipped).
-- Planned M5-T05..T13: paired outcome/latency/cost comparison and explanation flags,
-  provenance/exclusions API, read-only React/TypeScript console + Playwright e2e, real
-  two-version comparison and reports.
+- M5-T05 adds paired comparison (`diff/compare.py`) wired into `DiffWorker` before
+  `diff_items` persistence: outcomes normalize to six classes (`unknown` becomes an explicit
+  `invalid_outcome` exclusion), latency comes from run start/finish, tokens/cost from
+  `model_calls` (unknown stays null), flags/explanation codes cover `outcome_changed`,
+  `new_failure`, `fixed_failure`, `latency_regression` (inclusive
+  `delta >= max(50 ms, 20% of base)` on completed pairs), `cost_delta` and unknown/
+  uncontrolled latency cases; uncontrolled concurrency suppresses latency regression flags;
+  summary reports paired counts, deltas, unknown counts and answered counts per side with
+  unknown-affected sums null; provenance records both concurrency sides, `uncontrolled` and
+  the latency threshold.
+- Planned M5-T06..T13: provenance/exclusions API + items pagination/flag filter, read-only
+  React/TypeScript console + Playwright e2e, real two-version comparison and reports.
 
 ## Trust zones and boundaries
 
