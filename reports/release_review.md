@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Milestone | M6 |
-| Status | in progress - rollback drill (M6-T09) and threat/design review (M6-T10) complete; known limitations, release notes, demo and tag M6-T11..T13 |
+| Status | in progress - rollback drill (M6-T09), threat/design review (M6-T10), README/demo script (M6-T11) and demo recording (M6-T12) complete; release notes and tag `v0.1.0` at M6-T13 |
 | Question | Threat review, rollback drill, known limitations, release notes evidence |
 | Design | [docs/design/006-production-delivery.md](../docs/design/006-production-delivery.md); [docs/milestones/M6-production-delivery.md](../docs/milestones/M6-production-delivery.md) |
 | Template | [docs/REPORT_TEMPLATE.md](../docs/REPORT_TEMPLATE.md) |
@@ -78,9 +78,32 @@ or `mitigated (design)` (TH-28) and 4 `accepted (reason)`:
 
 ## 4. Known limitations, release notes and demo (M6-T11..T13)
 
-_not started_ - README limitations/quickstart/release notes wording, demo recording and
-`v0.1.0` tag/release are M6-T11..T13. Accepted risks are already listed in README limitations
-as part of the M6-T10 review.
+### Demo (M6-T12, complete)
+
+- Artifact: [`docs/demo/demo.mp4`](../docs/demo/demo.mp4) (87.6 s, 1280x720, H.264/AAC, ~2.4 MB), poster
+  [`docs/demo/poster.png`](../docs/demo/poster.png), linked from README `## Demo`; script/transcript
+  [`DEMO_SCRIPT.md`](../docs/DEMO_SCRIPT.md).
+- Content captured live on 2026-12-24 on this host: compose up/build (51.5 s incl. rebuild,
+  all six long-running services healthy, migrate/workspace-init exit 0), ready 200, smoke run
+  `ae74a6d6-19dd-454f-a22b-d5b3c9489384` succeeded attempt 1 with four ordered events;
+  PostgreSQL outage readiness 503 `database=error` in 3.99 s, live 200, recovered in 0.26 s;
+  `scripts/audit_sample.py` four audit rows (schema-invalid `deny` before provider call,
+  `require_approval`, approved decision) and adversarial policy matrix 19 passed in 1.17 s;
+  committed real version-diff report (150/150 compared, 44 `outcome_changed`, 0 new/fixed
+  failures, 1 single-sample latency flag, 150 unknown cost/tokens NULL).
+- Narration: one design decision (PostgreSQL-authoritative state, guarded/fenced transitions) and
+  one honest failure (workspace benchmark speedup target missed; unreproduced 60 s queue delay
+  recorded).
+- Format: terminal-style walkthrough rendered from live captured output with synthesized
+  voice-over and captions, **not** a raw desktop screen recording; the version-diff scene uses
+  the committed report fallback.
+
+### Known limitations and release notes (README done M6-T11; release notes/tag M6-T13)
+
+README limitations and accepted risks are complete (M6-T11 rewrite + M6-T10 review). Release
+notes are assembled by `.github/workflows/release.yml` from this report,
+`reports/final_verification.md` and CHANGELOG, and state "Not production-ready". Final
+verification matrix and tag `v0.1.0` are M6-T13.
 
 ## 5. Measured
 
@@ -94,6 +117,8 @@ as part of the M6-T10 review.
   `.gitattributes`, BUG-025).
 - Threat review: TH-01..TH-28 all have final statuses/evidence (24 mitigated, 4 accepted);
   design/ADR review complete (ADR 010 accepted); 2 doc-validation tests added.
+- Demo recorded at M6-T12: 87.6 s narrated MP4 + poster linked from README; live captured
+  outputs (run, DB outage, policy denial) plus committed diff report fallback.
 
 ## 6. Worse than expected / anomalies
 
@@ -106,22 +131,23 @@ as part of the M6-T10 review.
   PostgreSQL/Redis with example Secret, no API token authentication / single trusted caller,
   single tenant, at-least-once effects, Python dependency ranges without hash lock/CVE scan/SBOM,
   no penetration test). These are explicitly accepted, not mitigated claims.
+- The demo video is rendered from live captured terminal output with synthesized voice-over
+  (not a raw desktop screen recording), and its version-diff scene uses the committed report
+  fallback rather than replaying the RAG worker live.
 
 ## 7. Decision
 
-- Accept the M6-T09 rollback drill and M6-T10 threat/design review (all TH rows statused with
-  evidence, accepted risks listed, ADRs/designs accepted with Spec vs reality). Keep M6-T11..T13
-  open for final docs/limitations, demo and the `v0.1.0` release.
+- Accept the M6-T09 rollback drill, M6-T10 threat/design review, M6-T11 README/demo script and
+  M6-T12 demo recording. Keep M6-T13 open for the final verification matrix, cleanup and the
+  `v0.1.0` tag/release notes.
 
 ## 8. Next
 
-1. M6-T11 - README limitations/quickstart/links, CHANGELOG, reports index, demo script.
-2. M6-T12 - record 60-90 s demo (real run, failure/recovery, policy denial, version diff).
-3. M6-T13 - final verification matrix, cleanup, tag `v0.1.0` + release notes.
+1. M6-T13 - final verification matrix, cleanup, tag `v0.1.0` + release notes with known gaps.
 
 ## 9. Gate checklist (from milestone doc)
 
 - [ ] clean-start instructions reproducible; all evidence linked
 - [x] runbook commands exercised (T08); rollback/drain actually exercised (T08/T09)
-- [ ] README lists limitations and does not imply unsupported scale/accuracy/deployment
-- [ ] demo shows one real run, failure/recovery, policy denial, version diff
+- [x] README lists limitations and does not imply unsupported scale/accuracy/deployment (M6-T11)
+- [x] demo shows one real run, failure/recovery, policy denial, version diff (M6-T12)

@@ -207,11 +207,24 @@ Redis 7.
 
 ## Demo
 
-A 60–90 s recording shows one real run, one failure/recovery path, one policy denial and one
-version diff, narrating one design decision and one failure. Exact commands, expected output and
-narration: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md).
+[![Demo poster: one live run through the real stack](docs/demo/poster.png)](docs/demo/demo.mp4)
 
-**Recording:** the video/GIF link is added here at M6-T12; no demo recording is committed yet.
+**[▶ Watch the 87.6 s narrated demo (MP4, ~2.4 MB)](docs/demo/demo.mp4)** · poster
+[`docs/demo/poster.png`](docs/demo/poster.png) · script/transcript
+[`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
+
+The demo covers one live run (`scripts/smoke.py`, `succeeded` attempt 1, four ordered events), a
+PostgreSQL outage and readiness recovery (`503 database=error` in 3.99 s, live 200, recovered in
+0.26 s), a real policy-denial audit sample (schema-invalid call denied before any provider call,
+approval required and recorded one-time) and the real two-version RAG diff (150/150 compared,
+44 `outcome_changed`, unknown cost/tokens stay NULL). It narrates one design decision
+(PostgreSQL-authoritative state with guarded/fenced transitions) and one honest failure (workspace
+benchmark speedup target missed; one unreproduced 60 s queue delay recorded).
+
+Recording note: the MP4 is a terminal-style walkthrough rendered from **live command output
+captured on 2026-12-24** with synthesized voice-over and on-screen captions — not a raw desktop
+screen recording. The version-diff scene uses the committed `reports/version_diff.md` fallback
+(the full RAG replay needs the sibling RAG checkout and `rag` extra).
 
 ## API
 

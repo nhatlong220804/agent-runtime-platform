@@ -29,7 +29,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | complete — gate passed 8/8 (17/17 tasks) |
 | M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | complete - gate passed 7/7 (17/17 tasks) |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | complete - gate passed 8/8 (13/13 tasks) |
-| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | in progress (11/13 tasks; runbook + rollback + threat/design review complete, README/demo script done, demo recording + release tag remain) |
+| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | in progress (12/13 tasks; runbook + rollback + threat/design review complete, README/demo script/demo MP4 done, release notes/tag remain) |
 
 Each file appends one entry per work session separated by a horizontal rule (`---`); entries are
 not renumbered or rewritten when later sessions change the picture.
@@ -59,7 +59,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [GLOSSARY.md](GLOSSARY.md) | Shared vocabulary (run, attempt, lease, fence, manifest, regression...) |
 | [SLO.md](SLO.md) | complete (M6-T07): S-01..S-10 measured values or explicit unmeasured gaps; S-03 POST p95 missed target kept visible |
 | [RUNBOOK.md](RUNBOOK.md) | verified sections 1-14 (M6-T08: 1-8, 11-14; M6-T09: 9-10 rollback; `reports/release_review.md` §1) |
-| [DEMO_SCRIPT.md](DEMO_SCRIPT.md) | 60-90 s demo script (M6-T11): real run, failure/recovery, policy denial, version diff; recording linked from README at M6-T12 |
+| [DEMO_SCRIPT.md](DEMO_SCRIPT.md) | 60-90 s demo script + recorded artifact (M6-T11/T12): `demo/demo.mp4` 87.6 s, linked from README; real run, failure/recovery, policy denial, version diff |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Local setup, change checklist, commit/PR rules |
 | [../SECURITY.md](../SECURITY.md) | Vulnerability reporting and current security model |
 
@@ -73,7 +73,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | implemented and verified (M3-T17; Spec vs reality filled) |
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | complete (M4-T17; Spec vs reality filled; gate 7/7) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | complete (M5-T13; Spec vs reality filled; gate 8/8) |
-| [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | in progress (M6-T01..T11 complete; 11/13; Spec vs reality filled) |
+| [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | in progress (M6-T01..T12 complete; 12/13; Spec vs reality filled) |
 | [diagrams/architecture-overview.html](diagrams/architecture-overview.html) | M4 docs | supplementary Diagram Design HTML/SVG overview (additive; Mermaid remains living source; see [diagrams/README.md](diagrams/README.md)) |
 
 ## ADRs (decisions)

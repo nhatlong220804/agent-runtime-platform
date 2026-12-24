@@ -1,14 +1,19 @@
 # Demo Script (M6-T11 / recorded at M6-T12)
 
 **Target:** 60–90 second screen recording (video/GIF), linked from the README `## Demo`
-section. **Status:** script complete; recording pending M6-T12.
+section. **Status:** recorded at M6-T12 (2026-12-24) — [`demo/demo.mp4`](demo/demo.mp4)
+(**87.6 s**, 1280×720, H.264/AAC, ~2.4 MB), poster [`demo/poster.png`](demo/poster.png).
+The MP4 is a terminal-style walkthrough rendered from **live command output captured on
+2026-12-24** with synthesized voice-over and on-screen captions (not a raw desktop screen
+recording); the version-diff scene uses the committed `reports/version_diff.md` fallback.
 
 | Field | Value |
 |---|---|
 | Audience | reviewer who wants to see one real run, one failure/recovery, one policy denial and one version diff in under 90 s |
-| Preconditions | Windows 11 + Docker Desktop (or Linux + Compose v2), repository checkout, Python 3.12, `.venv` set up (`.\task.ps1 setup`), optional sibling `02-rag-agent` checkout + `rag` extra for the full diff replay |
-| Recording notes | terminal font readable at 1080p, show command + observed output side by side, no secrets/tokens on screen; cut waits, keep full verification commands honest |
-| Evidence | `reports/clean_start.md`, `reports/runbook_exercise.md`, `reports/policy_adversarial.md`, `reports/m4-audit_sample.md`, `reports/version_diff.md`, `reports/release_review.md` |
+| Preconditions | captured on Windows 11 + Docker Desktop with Python 3.12; replaying needs `.venv` (`.\task.ps1 setup`) and a sibling `02-rag-agent` checkout + `rag` extra only for the full diff replay |
+| Recording notes | terminal/console outputs are verbatim from live commands; no secrets/tokens on screen; narration is synthesized (Microsoft Zira) and shown as captions |
+| Recorded timings | 0.0–5.5 s title/status; 5.5–21.0 s live run (`compose` start 51.5 s incl. rebuild, ready 200, smoke run `ae74a6d6-19dd-454f-a22b-d5b3c9489384`); 21.0–39.5 s PostgreSQL outage (degraded 3.99 s, live 200, recovered 0.26 s); 39.5–55.4 s policy denial (`audit_sample.py` 4 audit rows + policy matrix 19 passed in 1.17 s); 55.4–74.7 s version diff (report fallback); 74.7–87.6 s close |
+| Evidence | `docs/demo/demo.mp4`, `docs/demo/poster.png`, `reports/clean_start.md`, `reports/runbook_exercise.md`, `reports/policy_adversarial.md`, `reports/m4-audit_sample.md`, `reports/version_diff.md`, `reports/release_review.md` §4 |
 
 ## Narration beats
 

@@ -5,6 +5,25 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M6-T12 recorded demo; narrated MP4 + poster linked from README (2026-12-24)
+
+- Added `docs/demo/demo.mp4` (87.6 s, 1280x720, H.264/AAC, ~2.4 MB) and `docs/demo/poster.png`,
+  linked from README `## Demo`. Terminal-style walkthrough rendered from live captured output
+  (2026-12-24): compose start 51.5 s + health/smoke run `ae74a6d6-...` succeeded attempt 1 with
+  four ordered events; PostgreSQL outage readiness 503 `database=error` in 3.99 s, live 200,
+  recovered in 0.26 s; `scripts/audit_sample.py` 4 audit rows (schema-invalid deny before
+  provider call, require_approval, approve) + policy matrix 19 passed in 1.17 s; committed
+  two-version RAG diff report fallback (150/150 compared, 44 `outcome_changed`, 0 new/fixed,
+  1 single-sample latency flag, 150 unknown cost/tokens NULL).
+- Narration (synthesized voice-over + captions): one design decision (PostgreSQL-authoritative
+  state + guarded/fenced transitions) and one honest failure (benchmark speedup target missed;
+  unreproduced 60 s queue delay recorded). Honestly labelled as rendered from live captures, not
+  a raw desktop screen recording; version-diff scene uses committed report fallback.
+- Updated `docs/DEMO_SCRIPT.md` (recorded status/timings), README Demo, `reports/release_review.md`
+  §4/status, `reports/README.md`, TASK_BOARD (94/95), STATUS, ROADMAP, design 006, M6 milestone,
+  docs/README, sessions, design_notes. No code/test changes (654 non-integration, 649 passed,
+  5 skipped locally).
+
 ### Changed - M6-T11 final README, limitations and demo script (2026-12-24)
 
 - Rewrote `README.md` for a 30-second read: v0.1.0 release-candidate / **not production-ready**
