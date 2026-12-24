@@ -5,9 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +27,20 @@ jobs:
       - name: Lint
         run: ruff check src tests scripts
       - name: Unit and API tests
-        run: pytest -m "not integration"
+        run: pytest -m "not integration" --junitxml=junit.xml
+      - name: No skipped tests counted as pass
+        run: |
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          skipped = sum(
+              int(suite.get("skipped", 0))
+              for suite in ET.parse("junit.xml").iter("testsuite")
+          )
+          if skipped:
+              sys.exit(f"{skipped} skipped non-integration tests on Linux")
+          print("0 skipped non-integration tests")
+          PY
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -44,6 +65,7 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -90,6 +112,7 @@ jobs:
 
   compose-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build and start the stack
@@ -119,3 +142,26 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+
+  fast-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Fast deterministic regression checks (G5)
+        run: >
+          pytest -m "not integration"
+          tests/unit/test_blob_store.py
+          tests/unit/test_workspace_snapshot.py
+          tests/unit/test_policy_engine.py
+          tests/unit/test_policy_service.py
+          tests/unit/test_diff_compare.py
+          tests/unit/test_diff_worker.py
+          tests/unit/test_rag_tools.py
+          tests/adversarial/test_policy_matrix.py

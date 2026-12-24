@@ -12,8 +12,9 @@ or a report line.
 > complete (17/17, gate passed - `reports/load_test.md`, `event_query.md`, `chaos.md`,
 > `m3-observability.md`); M4 complete (17/17, gate passed - `reports/policy_adversarial.md`,
 > `model_cost.md`); M5 complete (13/13, gate passed - `reports/version_diff.md`,
-> `console_e2e.md`). M6 is in progress (M6-T01..T04 done; 4/13 tasks, 13/15 gate reports
-> complete - `reports/clean_start.md`; supporting `reports/image_audit.md`, `reports/k8s_apply.md`).
+> `console_e2e.md`). M6 is in progress (M6-T01..T05 done; 5/13 tasks, 13/15 gate reports
+> complete - `reports/clean_start.md`; supporting `reports/image_audit.md`, `reports/k8s_apply.md`,
+> `reports/ci_gates.md`).
 
 ## M1 — Durable run foundation (21 tasks)
 
@@ -130,7 +131,7 @@ or a report line.
 | M6-T02 | S1 Images | Multi-stage Dockerfile audit: non-root, pinned, no secrets | T01 | done |
 | M6-T03 | S2 K8s | deploy/k8s manifests incl. migration Job, probes, resources | T01 | done |
 | M6-T04 | S2 K8s | kind/k3s apply verified; commands + report of cluster used | T03 | done |
-| M6-T05 | S3 CI | Finalize G1-G5 PR gates | T01 | todo |
+| M6-T05 | S3 CI | Finalize G1-G5 PR gates | T01 | done |
 | M6-T06 | S3 CI | G6 nightly/dispatch heavy jobs + G7 release workflow | T05 | todo |
 | M6-T07 | S4 SLO | Fill docs/SLO.md from measured numbers; unmeasured labels | M1-M5 reports | todo |
 | M6-T08 | S4 Runbook | Write + exercise docs/RUNBOOK.md commands | T01 | todo |
@@ -149,5 +150,5 @@ or a report line.
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
 | M5 | 13 | 13 |
-| M6 | 13 | 4 |
-| **Total** | **95** | **86** |
+| M6 | 13 | 5 |
+| **Total** | **95** | **87** |

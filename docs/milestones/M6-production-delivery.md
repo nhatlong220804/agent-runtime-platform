@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M6-T01..T04 complete (4/13 tasks); final compose + clean start 45.3 s no-cache (base images warm), multi-stage non-root digest-pinned images, K8s manifests applied on kind v0.31.0 (K8s v1.35.0) with 0 restarts, migrate Job 1/1 and smoke exit 0 |
+| Status | in progress - M6-T01..T05 complete (5/13 tasks); final compose + clean start, multi-stage non-root images, K8s manifests applied on kind (0 restarts, migrate 1/1), G1-G5 PR gates finalized (skip guard, timeouts, concurrency, explicit G5 fast-regression job) |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |

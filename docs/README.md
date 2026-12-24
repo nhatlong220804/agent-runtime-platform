@@ -29,7 +29,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | complete — gate passed 8/8 (17/17 tasks) |
 | M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | complete - gate passed 7/7 (17/17 tasks) |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | complete - gate passed 8/8 (13/13 tasks) |
-| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | in progress (4/13 tasks; clean start, image audit, K8s manifests + kind apply complete) |
+| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | in progress (5/13 tasks; clean start, image audit, K8s apply, CI gates complete) |
 
 Each file appends one entry per work session separated by a horizontal rule (`---`); entries are
 not renumbered or rewritten when later sessions change the picture.
@@ -72,7 +72,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [design/003-scheduler-observability-recovery.md](design/003-scheduler-observability-recovery.md) | M3 | implemented and verified (M3-T17; Spec vs reality filled) |
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | complete (M4-T17; Spec vs reality filled; gate 7/7) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | complete (M5-T13; Spec vs reality filled; gate 8/8) |
-| [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | in progress (M6-T01..T04 complete; 4/13) |
+| [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | in progress (M6-T01..T05 complete; 5/13) |
 | [diagrams/architecture-overview.html](diagrams/architecture-overview.html) | M4 docs | supplementary Diagram Design HTML/SVG overview (additive; Mermaid remains living source; see [diagrams/README.md](diagrams/README.md)) |
 
 ## ADRs (decisions)

@@ -5,6 +5,20 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T05 finalize G1-G5 PR gates with explicit G5 job, skip guard, timeouts and concurrency (2026-12-24)
+
+- `.github/workflows/ci.yml`: workflow `permissions: {contents: read}`, concurrency group
+  `ci-<workflow>-<ref>` with `cancel-in-progress: true`, per-job `timeout-minutes`
+  (lint-test 20, integration 25, compose-smoke 20, fast-regression 10).
+- G1 `lint-test` writes JUnit XML and a follow-up step fails if any non-integration test was
+  skipped on Linux (no skipped tests counted as pass).
+- New explicit G5 job `fast-regression`: runs `pytest -m "not integration"` over 8
+  deterministic snapshot/policy/diff test files (local 103 passed + 1 Windows skip,
+  ~3.6 s; 10 min budget); heavy load/chaos/benchmark scripts stay out of PR gates.
+- New `tests/unit/test_ci_workflow.py` (5) => **639 non-integration collected (634 passed,
+  5 skipped on Windows)**, 86 integration unchanged, ruff clean; console unchanged.
+- Supporting `reports/ci_gates.md` records the gate matrix, local validation and limitations.
+
 ### Added - M6-T03/T04 K8s manifests (migration Job, probes, resources, StatefulSets) + kind apply verified (2026-12-24)
 
 - New `deploy/k8s/` Kustomize (`kubectl apply -k deploy/k8s`, `make k8s-apply`,
