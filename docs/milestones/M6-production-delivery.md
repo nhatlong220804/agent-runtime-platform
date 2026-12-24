@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M6-T01..T10 complete (10/13 tasks); compose/images/K8s/CI/SLO done, `docs/RUNBOOK.md` exercised, rollback drill + threat/design review complete (`reports/release_review.md` in progress; docs/demo/release remain) |
+| Status | in progress - M6-T01..T11 complete (11/13 tasks); compose/images/K8s/CI/SLO done, `docs/RUNBOOK.md` exercised, rollback drill + threat/design review complete, README + demo script done (`reports/release_review.md` in progress; demo recording + release remain) |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |

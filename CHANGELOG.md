@@ -5,6 +5,21 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T11 final README, limitations and demo script (2026-12-24)
+
+- Rewrote `README.md` for a 30-second read: v0.1.0 release-candidate / **not production-ready**
+  status, quick links, plain-language analogy, evidence-at-a-glance table where every measured
+  number links to its report, current architecture diagram, verified quickstart (local tests,
+  compose, kind, integration), updated API table (incl. M5 version/fixture/diff endpoints),
+  demo section, concise limitations/accepted risks and repository map.
+- Added `docs/DEMO_SCRIPT.md`: 60–90 s scene plan (real run, DB outage failure/recovery, policy
+  denial via deterministic audit sample, real version diff/report fallback) with expected
+  outputs and narration beats (one design decision + one honest failure); recording at M6-T12.
+- Updated CHANGELOG, `docs/README.md` docs map, `docs/design/006-production-delivery.md` (T11
+  row/status), M6 milestone, sessions, design notes, TASK_BOARD (93/95), STATUS and ROADMAP;
+  reports index unchanged (13/15 complete; `release_review.md` in progress, `final_verification.md`
+  at M6-T13). No code/test changes (654 non-integration, 649 passed, 5 skipped locally).
+
 ### Changed - M6-T10 threat/design review; TH-01..TH-28 final statuses, ADRs/designs accepted (2026-12-24)
 
 - `docs/THREAT_MODEL.md` reviewed against implementation/tests: 28/28 threats final — 24
