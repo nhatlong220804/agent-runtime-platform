@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API; diff/console next]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets; diff/console next]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T02)
+## Version diff and console (M5, in progress - M5-T01..T03)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -265,9 +265,18 @@ transitions raise `InvalidTransition`; they never return success.
   `prompt_ref` is content-addressed `sha256:<64 lowercase hex>` over prompt text (text is not
   stored); tool refs must match M4 `tool_definitions`; duplicate `(agent, version)` 409
   `version_exists`; unknown agent/version 404; no mutation routes.
-- Planned M5-T03..T13: fixture-set loader, diff worker and paired compare/provenance,
-  read-only React/TypeScript console + Playwright e2e, real two-version comparison and
-  reports.
+- M5-T03 adds fixture sets (`fixtures/`, `api/fixtures.py`): `POST /fixture-sets` accepts
+  explicit `{name, source?, items: [{name, payload}]}` or `{name, generator:
+  "rag_golden_set", subset}`; `GET /fixture-sets` lists metadata; `GET /fixture-sets/{id}`
+  returns metadata plus paginated items ordered by fixture name. The golden loader reads a
+  vendored snapshot of `projects/02-rag-agent/eval/golden.jsonl` (golden v2, 150 questions,
+  `src/agent_platform/fixtures/data/rag_banking_golden_v2.jsonl`), names rows `q-001`... by
+  source line and supports `all|smoke|dev|held-out|answerable|unanswerable` subsets;
+  `fixture_set_hash` is SHA-256 over canonical items sorted by name (set name/source/ids/
+  timestamps/input order excluded), so the hash changes iff items change. `scripts/seed_fixtures.py`
+  seeds the golden set idempotently by hash.
+- Planned M5-T04..T13: diff worker and paired compare/provenance, read-only React/TypeScript
+  console + Playwright e2e, real two-version comparison and reports.
 
 ## Trust zones and boundaries
 

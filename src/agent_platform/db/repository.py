@@ -25,6 +25,7 @@ from ..domain.errors import (
 )
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
+from ..fixtures.contracts import Fixture, FixtureSet
 from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
 from ..model.contracts import ModelCall, RunBudget
 from ..policy.approvals import Approval
@@ -35,6 +36,8 @@ from .models import (
     AgentVersionRow,
     ApprovalRow,
     AuditEventRow,
+    FixtureRow,
+    FixtureSetRow,
     McpServerRow,
     ModelCallRow,
     PolicyRuleRow,
@@ -106,6 +109,27 @@ def row_to_agent_version(row: AgentVersionRow, agent_name: str) -> AgentVersion:
         settings=dict(row.settings or {}),
         config_hash=row.config_hash,
         created_at=row.created_at,
+    )
+
+
+def row_to_fixture_set(row: FixtureSetRow) -> FixtureSet:
+    return FixtureSet(
+        id=row.id,
+        name=row.name,
+        source=row.source,
+        item_count=row.item_count,
+        hash=row.hash,
+        created_at=row.created_at,
+    )
+
+
+def row_to_fixture(row: FixtureRow) -> Fixture:
+    return Fixture(
+        id=row.id,
+        set_id=row.set_id,
+        name=row.name,
+        payload=dict(row.payload or {}),
+        payload_hash=row.payload_hash,
     )
 
 
@@ -700,6 +724,100 @@ class SqlRepository:
                 .all()
             )
             return [row_to_policy_rule(row) for row in rows]
+
+    # -- M5 fixture sets -------------------------------------------------
+
+    def create_fixture_set(
+        self, fixture_set: FixtureSet, fixtures: Sequence[Fixture]
+    ) -> FixtureSet:
+        with self._sf() as session:
+            row = FixtureSetRow(
+                id=fixture_set.id,
+                name=fixture_set.name,
+                source=fixture_set.source,
+                item_count=fixture_set.item_count,
+                hash=fixture_set.hash,
+                created_at=fixture_set.created_at,
+            )
+            session.add(row)
+            try:
+                session.flush()
+                for fixture in fixtures:
+                    session.add(
+                        FixtureRow(
+                            id=fixture.id,
+                            set_id=fixture.set_id,
+                            name=fixture.name,
+                            payload=fixture.payload,
+                            payload_hash=fixture.payload_hash,
+                        )
+                    )
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                raise
+            session.refresh(row)
+            return row_to_fixture_set(row)
+
+    def get_fixture_set(self, set_id: str) -> FixtureSet | None:
+        try:
+            uuid.UUID(str(set_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            row = session.get(FixtureSetRow, set_id)
+            return row_to_fixture_set(row) if row is not None else None
+
+    def find_fixture_set_by_hash(self, set_hash: str) -> FixtureSet | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(FixtureSetRow)
+                .where(FixtureSetRow.hash == set_hash)
+                .order_by(FixtureSetRow.created_at.asc(), FixtureSetRow.id.asc())
+                .limit(1)
+            ).scalar_one_or_none()
+            return row_to_fixture_set(row) if row is not None else None
+
+    def list_fixture_sets(self) -> list[FixtureSet]:
+        with self._sf() as session:
+            rows = (
+                session.execute(
+                    select(FixtureSetRow).order_by(
+                        FixtureSetRow.created_at.desc(),
+                        FixtureSetRow.name.asc(),
+                        FixtureSetRow.id.asc(),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_fixture_set(row) for row in rows]
+
+    def list_fixtures(
+        self, set_id: str, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[Fixture], int]:
+        try:
+            uuid.UUID(str(set_id))
+        except (ValueError, TypeError, AttributeError):
+            return [], 0
+        with self._sf() as session:
+            total = session.execute(
+                select(func.count())
+                .select_from(FixtureRow)
+                .where(FixtureRow.set_id == set_id)
+            ).scalar_one()
+            rows = (
+                session.execute(
+                    select(FixtureRow)
+                    .where(FixtureRow.set_id == set_id)
+                    .order_by(FixtureRow.name.asc(), FixtureRow.id.asc())
+                    .limit(limit)
+                    .offset(offset)
+                )
+                .scalars()
+                .all()
+            )
+            return [row_to_fixture(row) for row in rows], int(total)
 
     # -- M5 agent/version registry ---------------------------------------
 

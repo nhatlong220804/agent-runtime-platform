@@ -21,6 +21,7 @@ from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import Clock, SystemClock
 from ..domain.errors import DomainError, InvalidRequest, QueueUnavailable, RunNotFound
 from ..domain.models import chat_trigger_key
+from ..fixtures.service import FixtureSetService
 from ..mcp.gateway import (
     DEFAULT_TOOL_TIMEOUT_SECONDS,
     DEFAULT_TOOL_TIMEOUTS,
@@ -43,6 +44,7 @@ from .approvals import build_approvals_router
 from .audit import build_audit_router
 from .budgets import build_budgets_router
 from .events import build_events_router
+from .fixtures import build_fixtures_router
 from .mcp import build_mcp_router
 from .metrics import build_metrics_router
 from .policies import build_policies_router
@@ -98,6 +100,7 @@ def create_app(
     service = RunService(repository, clock, settings, metrics=metrics)
     schedule_service = ScheduleService(repository, clock, settings)
     version_service = VersionService(repository, clock)
+    fixture_service = FixtureSetService(repository, clock, settings)
     if mcp_adapter is None:
         from ..mcp.adapters.stdio import StdioMcpAdapter
 
@@ -147,6 +150,7 @@ def create_app(
     app.state.service = service
     app.state.schedule_service = schedule_service
     app.state.version_service = version_service
+    app.state.fixture_service = fixture_service
     app.state.mcp_registry = mcp_registry
     app.state.policy_service = policy_service
     app.state.approval_service = approval_service
@@ -298,6 +302,7 @@ def create_app(
 
     app.include_router(build_schedule_router(service=schedule_service))
     app.include_router(build_versions_router(service=version_service))
+    app.include_router(build_fixtures_router(service=fixture_service))
     app.include_router(build_mcp_router(registry=mcp_registry))
     app.include_router(build_policies_router(service=policy_service))
     app.include_router(build_approvals_router(service=approval_service))

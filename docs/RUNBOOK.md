@@ -127,7 +127,15 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   `version_exists`), inspect with `GET /agents/{name}/versions` or `GET /agent-versions/{id}`.
   `prompt_ref` is `sha256:<64 lowercase hex>` over the prompt text (the prompt text itself is
   not stored); each tool ref `{name, version}` must already exist in M4 `tool_definitions`, so
-  discover tools first if the call returns 422 `tool_reference_unknown`. Downgrade
+  discover tools first if the call returns 422 `tool_reference_unknown`.
+- Fixture sets (M5-T03): seed the vendored golden v2 snapshot with
+  `python scripts/seed_fixtures.py --subset all --name rag-golden-v2` (idempotent by content
+  hash; `--dry-run` prints count/hash/sample names; `--path` loads another JSONL). The
+  snapshot is a verbatim copy of `projects/02-rag-agent/eval/golden.jsonl` (150 questions,
+  golden v2; the old 130-question note was v1). Create explicit sets with `POST
+  /fixture-sets`; inspect with `GET /fixture-sets/{id}?limit=&offset=`. A set is immutable
+  evidence: changing items creates a new set with a new hash; same items under another
+  name/source keep the same hash. Downgrade
   `0010_m5_registry -> 0009_m4_budgets` drops only M5 tables and the nullable
   `runs.agent_version_id` column; M1-M4 run history is preserved.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per

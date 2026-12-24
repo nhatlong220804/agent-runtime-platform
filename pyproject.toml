@@ -43,6 +43,9 @@ Issues = "https://github.com/nhatlong220804/agent-runtime-platform/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"agent_platform.fixtures" = ["data/*.jsonl"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

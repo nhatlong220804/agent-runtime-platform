@@ -5,6 +5,42 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T03 fixture-set loader and API from RAG golden set (2026-12-24)
+
+- Vendored golden snapshot `src/agent_platform/fixtures/data/rag_banking_golden_v2.jsonl`:
+  verbatim LF-normalized copy of sibling `projects/02-rag-agent/eval/golden.jsonl`
+  (golden set v2, 150 questions, SHA-256
+  `e434d01cc65e482eeb8712b9927b8d03333c065974c293741e52abc4c88df0bb`), packaged via
+  `[tool.setuptools.package-data]` (`agent_platform.fixtures = ["data/*.jsonl"]`).
+- `src/agent_platform/fixtures/`:
+  - `contracts.py`: `FixtureInput`/`Fixture`/`FixtureSet`, `fixture_payload_hash`,
+    `fixture_set_hash = sha256(canonical_json(sorted [{name, payload}] by name))` (ignores
+    set name/source/ids/timestamps/input order; changes iff an item changes).
+  - `loader.py`: `load_golden_fixtures(subset, path=None)` names fixtures `q-001`... by
+    source line; subsets `all` (150), `smoke` (fixed 5 rows q-001,q-003,q-006,q-013,q-016),
+    `dev` (120), `held-out` (30), `answerable` (120), `unanswerable` (30); validates JSONL
+    objects and non-empty `question`; `golden_snapshot_sha256`.
+  - `service.py`: `FixtureSetService` creates from explicit `items` (JSON objects <=16 KiB,
+    max 5,000, unique names, source default `explicit`) or `generator="rag_golden_set"`
+    (source `rag-banking-assistant`); persists set + fixtures with payload hashes;
+    `get_fixture_set` 404 `fixture_set_not_found`; `list_fixtures` validates limit (default
+    20, max 100) and offset>=0, ordered by fixture name; `list_fixture_sets` newest first.
+  - `errors.py`: `FixtureSetNotFound` (`fixture_set_not_found`, 404).
+- SQL + in-memory repo methods: `create_fixture_set`, `get_fixture_set`,
+  `find_fixture_set_by_hash`, `list_fixture_sets`, `list_fixtures`.
+- `api/fixtures.py` + app wiring: `POST /fixture-sets` 201, `GET /fixture-sets` metadata
+  list, `GET /fixture-sets/{id}?limit=&offset=` metadata + paginated items (`items, limit,
+  offset, count`).
+- `scripts/seed_fixtures.py`: idempotent golden seeding by content hash; `--dry-run`,
+  `--subset`, `--path`, `--name`; prints JSON metadata.
+- Tests: `tests/unit/test_fixtures_loader.py` (4), `tests/unit/test_fixture_service.py` (4),
+  `tests/unit/test_seed_fixtures_script.py` (2), `tests/api/test_fixtures_api.py` (3),
+  `tests/integration/test_fixtures_postgres.py` (1 PG). Full local: 552 non-integration
+  (547 passed, 5 Windows-only skips), 83 integration, ruff clean.
+- Docs: design 005 registry/fixture contract, milestone M5, TASK_BOARD (M5 3/13, total
+  72/95), STATUS, README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map,
+  design_notes Vietnamese log + M5 pattern row, sessions/M5.
+
 ### Added - M5-T02 immutable agent version API: config hash, prompt refs, tool references (2026-12-24)
 
 - `src/agent_platform/versions/` (`contracts.py`, `errors.py`, `service.py`):

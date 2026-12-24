@@ -29,6 +29,7 @@ from ..domain.errors import (
 )
 from ..domain.models import Run, RunEvent, Schedule
 from ..domain.status import RunStatus
+from ..fixtures.contracts import Fixture, FixtureSet
 from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
 from ..model.contracts import ModelCall, RunBudget
 from ..policy.approvals import Approval
@@ -56,6 +57,8 @@ class InMemoryRepository:
         self._audit_events: dict[str, AuditEvent] = {}
         self._agents: dict[str, Agent] = {}
         self._agent_versions: dict[str, AgentVersion] = {}
+        self._fixture_sets: dict[str, FixtureSet] = {}
+        self._fixtures: dict[str, Fixture] = {}
         self.healthy = True
 
     def ping(self) -> bool:
@@ -223,6 +226,67 @@ class InMemoryRepository:
                 tools = [tool for tool in tools if tool.name == name]
             tools.sort(key=lambda tool: (tool.server_id, tool.name, tool.version, tool.id))
             return [copy.deepcopy(tool) for tool in tools]
+
+    # -- M5 fixture sets -------------------------------------------------
+
+    def create_fixture_set(
+        self, fixture_set: FixtureSet, fixtures: Sequence[Fixture]
+    ) -> FixtureSet:
+        with self._lock:
+            stored_set = copy.deepcopy(fixture_set)
+            stored_fixtures = []
+            existing_names = {
+                fixture.name
+                for fixture in self._fixtures.values()
+                if fixture.set_id == stored_set.id
+            }
+            for fixture in fixtures:
+                if fixture.set_id != stored_set.id:
+                    raise ValueError("fixture set_id must match fixture_set.id")
+                if fixture.name in existing_names:
+                    raise ValueError(f"duplicate fixture name {fixture.name!r}")
+                existing_names.add(fixture.name)
+                stored_fixtures.append(copy.deepcopy(fixture))
+            self._fixture_sets[stored_set.id] = stored_set
+            for fixture in stored_fixtures:
+                self._fixtures[fixture.id] = fixture
+            return copy.deepcopy(stored_set)
+
+    def get_fixture_set(self, set_id: str) -> FixtureSet | None:
+        with self._lock:
+            fixture_set = self._fixture_sets.get(set_id)
+            return copy.deepcopy(fixture_set) if fixture_set is not None else None
+
+    def find_fixture_set_by_hash(self, set_hash: str) -> FixtureSet | None:
+        with self._lock:
+            matches = [
+                fixture_set
+                for fixture_set in self._fixture_sets.values()
+                if fixture_set.hash == set_hash
+            ]
+            if not matches:
+                return None
+            return copy.deepcopy(min(matches, key=lambda item: item.created_at))
+
+    def list_fixture_sets(self) -> list[FixtureSet]:
+        with self._lock:
+            sets = [copy.deepcopy(item) for item in self._fixture_sets.values()]
+            sets.sort(key=lambda item: (item.name, item.id))
+            sets.sort(key=lambda item: item.created_at, reverse=True)
+            return sets
+
+    def list_fixtures(
+        self, set_id: str, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[Fixture], int]:
+        with self._lock:
+            fixtures = [
+                copy.deepcopy(fixture)
+                for fixture in self._fixtures.values()
+                if fixture.set_id == set_id
+            ]
+            fixtures.sort(key=lambda item: (item.name, item.id))
+            total = len(fixtures)
+            return fixtures[offset : offset + limit], total
 
     # -- M5 agent/version registry ---------------------------------------
 

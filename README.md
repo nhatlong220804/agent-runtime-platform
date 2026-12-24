@@ -10,7 +10,7 @@ crash recovery, observability, and M4 tool governance (registry, adapters and th
 call path). Version diffing and a small web console remain on the M5 roadmap.
 
 > Status: **M1 complete; M2 complete - gate passed (2026-12-20); M3 complete - gate passed 8/8
-> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 in progress (M5-T01..T02 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 in progress (M5-T01..T03 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -94,10 +94,12 @@ call path). Version diffing and a small web console remain on the M5 roadmap.
 > no paid API call), accepts ADR 006, fills design 004 Spec vs reality and closes the M4 gate
 > 7/7; reports 10/15. M5 builds version diff + read-only console: M5-T01 adds migration
 > `0010_m5_registry` (`agents`, immutable `agent_versions` via PG trigger, `fixture_sets`,
-> `fixtures`, `diff_jobs`, `diff_items`, nullable `runs.agent_version_id` FK) and M5-T02 adds
+> `fixtures`, `diff_jobs`, `diff_items`, nullable `runs.agent_version_id` FK), M5-T02 adds
 > the version registry API (`POST/GET /agents/{name}/versions`, `GET /agent-versions/{id}`,
 > canonical `config_hash`, content-addressed `prompt_ref`, M4 tool-definition refs, 409
-> duplicate, 404 unknown); M5 is in progress and M6 is not done yet.
+> duplicate, 404 unknown) and M5-T03 adds fixture sets from the RAG golden v2 snapshot
+> (150 questions, canonical content hash, deterministic subsets, paginated items, seed
+> script); M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -203,8 +205,8 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   with an audit sample, full 18/18 adversarial matrix, per-`(run, tool)` rate limit, real
   `search_policy` prompt-injection scenario, deterministic fake cost report in
   `reports/model_cost.md`; paid real-provider cost was not measured). M5 version diff/console is in
-  progress (M5-T01 registry migration and M5-T02 version API done; M5-T03..T13 pending); M6
-  production delivery is
+  progress (M5-T01 registry migration, M5-T02 version API and M5-T03 fixture sets done;
+  M5-T04..T13 pending); M6 production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -226,8 +228,8 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **539 collected** (534 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
-| Integration test suite (current) | **82 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **552 collected** (547 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Integration test suite (current) | **83 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -285,7 +287,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 539 non-integration tests (534 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 552 non-integration tests (547 passed, 5 skipped on Windows locally)
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
@@ -357,8 +359,8 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 539
-non-integration tests), `integration` (`alembic upgrade head` + 82 tests against PostgreSQL 16 and
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 552
+non-integration tests), `integration` (`alembic upgrade head` + 83 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
 `compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
 fixed structure — Measured / Worse than expected / Decision / Next — and
@@ -414,10 +416,13 @@ src/agent_platform/
                 validation/redaction/caps + timeout/rate-limit enforcement, API routers + audit/history views
   versions/     M5 immutable agent version registry, canonical config hash, content-addressed prompt refs
                 + M4 tool-definition references; VersionService + API router
+  fixtures/     M5 fixture sets: explicit items or RAG golden-set loader (vendored v2 snapshot
+                + subsets), canonical content hash, paginated items; FixtureSetService + API router
 migrations/     Alembic env + 0001_initial .. 0010_m5_registry
 tests/          unit/, api/, adversarial/ (matrix rows + PG concurrency + prompt injection), integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
-scripts/        smoke.py, load_test.py, seed_events.py, bench_event_query.py, chaos_worker.py,
-                chaos_resilience.py, audit_sample.py, model_cost_sample.py, workspace benchmark/profile scripts
+scripts/        smoke.py, load_test.py, seed_events.py, seed_fixtures.py, bench_event_query.py,
+                chaos_worker.py, chaos_resilience.py, audit_sample.py, model_cost_sample.py,
+                workspace benchmark/profile scripts
 docs/           designs, ADRs, milestones, working docs, threat model, runbook
 reports/        measured reports + evidence index (10/15 gate reports complete; M4 audit sample supporting evidence complete; remaining 5 reports M5/M6)
 ```
@@ -534,10 +539,14 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   reality is filled and M4 closes with gate 7/7 (reports 10/15). Version diff and console
   (M5) are in progress: M5-T01 adds migration `0010_m5_registry` (agents, immutable
   `agent_versions` via PG trigger, fixture_sets, fixtures, diff_jobs, diff_items, nullable
-  runs.agent_version_id FK) and M5-T02 adds the version registry API (`POST/GET
+  runs.agent_version_id FK), M5-T02 adds the version registry API (`POST/GET
   /agents/{name}/versions`, `GET /agent-versions/{id}`, canonical `config_hash`,
   content-addressed `prompt_ref` over UTF-8 prompt text which is not stored, M4
-  tool-definition references, 409 `version_exists`, 404 unknown); M6 operations hardening
+  tool-definition references, 409 `version_exists`, 404 unknown) and M5-T03 adds fixture
+  sets from the RAG golden v2 snapshot (`projects/02-rag-agent/eval/golden.jsonl`, 150
+  questions, vendored at `src/agent_platform/fixtures/data/rag_banking_golden_v2.jsonl`,
+  canonical hash over sorted `{name,payload}` items, deterministic `smoke` 5-row subset,
+  paginated items, `scripts/seed_fixtures.py` idempotent by hash); M6 operations hardening
   and API authentication are not built yet - the control plane assumes a single trusted
   caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

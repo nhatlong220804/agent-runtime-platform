@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T02 implemented - migration `0010_m5_registry`, version registry API; 2/13 tasks) |
+| Status | in progress (M5-T01..T03 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API; 3/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -206,6 +206,28 @@ unknown/malformed version id -> 404 `agent_version_not_found`, unknown tool refe
 (`prompt_ref_for_text`); prompt text itself is not persisted. Each tool reference is exactly
 `{name, version}` and must match an M4 `tool_definitions` row. Versions expose no mutation
 routes (the PostgreSQL trigger also rejects UPDATE/DELETE on stored rows).
+
+M5-T03 adds fixture sets (`src/agent_platform/fixtures/`, `api/fixtures.py`): `POST
+/fixture-sets` (201 metadata), `GET /fixture-sets` (metadata list) and `GET /fixture-sets/{id}`
+(metadata + paginated `items`, `limit`, `offset`, `count`). A set is created either from
+explicit `{name, source?, items: [{name, payload}]}` (`source` defaults `"explicit"`) or with
+`{name, generator: "rag_golden_set", subset}` where `subset` is
+`all | smoke | dev | held-out | answerable | unanswerable` and `source` is
+`rag-banking-assistant`. The golden source is the sibling project's
+`projects/02-rag-agent/eval/golden.jsonl` (golden v2, 150 questions per its ADR 007; the
+older "130-question" note in this design referred to golden v1). A verbatim LF-normalized
+snapshot ships at `src/agent_platform/fixtures/data/rag_banking_golden_v2.jsonl` (SHA-256
+`e434d01cc65e482eeb8712b9927b8d03333c065974c293741e52abc4c88df0bb`), packaged in the wheel and
+overridable with `path=` in the loader or `RAG_GOLDEN_PATH` in deployment config. Fixtures are
+named `q-001`, `q-002`, ... by source line; `smoke` is the fixed five-row subset at positions
+0, 2, 5, 12, 15 (`q-001`, `q-003`, `q-006`, `q-013`, `q-016`) for deterministic tests.
+`fixture_set_hash = sha256(canonical_json(sorted [{name, payload}] by name))`; it ignores the
+set name, source, row ids, timestamps and input item order, and changes iff an item name or
+payload changes. Item payloads must be JSON objects of at most 16 KiB canonical JSON, max
+5,000 items, unique names. `GET` pagination validates `limit` (default 20, max 100) and
+`offset >= 0`; unknown/malformed set id -> 404 `fixture_set_not_found`; invalid modes or
+fields -> 422 `invalid_request` (or FastAPI 422). `scripts/seed_fixtures.py` seeds the golden
+snapshot idempotently by content hash and supports `--dry-run`, `--subset`, `--path`, `--name`.
 
 ### 5.4 Failure modes
 
