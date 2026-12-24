@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M5-T01..T11 complete (11/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules + diff detail exclusions/regressions and paginated items API + console scaffold + runs list view + run detail view + diff view + accessibility pass (axe WCAG A/AA clean, keyboard e2e, manual checklist) |
+| Status | in progress - M5-T01..T12 complete (12/13 tasks): registry migration `0010_m5_registry` + version registry API + fixture-set loader/API + async diff job API/worker + paired comparison rules + diff detail exclusions/regressions and paginated items API + console scaffold + runs list view + run detail view + diff view + accessibility pass (axe WCAG A/AA clean, keyboard e2e, manual checklist) + real two-version RAG diff (`RUNNER=rag`, preregistered baseline vs stricter-overlap candidate, 150/150 compared, 44 outcome regressions) |
 | Milestone | M5 of 6 |
 | Objective | Compare two agent versions with explainable regressions and expose run diagnostics through a safe, small console |
 | Dependencies | M1-M4 gates passed |
 | Design | [005-version-diff-console.md](../design/005-version-diff-console.md) |
 | ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
-| Reports | `reports/version_diff.md`, `reports/console_e2e.md` (not started) |
+| Reports | `reports/version_diff.md`, `reports/console_e2e.md` (in progress; real diff evidence saved locally, reports written in M5-T13) |
 | Effort | 6-9 focused sessions; run the two real versions on the golden set early |
 
 ## 1. Why this slice

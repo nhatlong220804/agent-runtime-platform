@@ -81,6 +81,10 @@ class Worker:
             )
         elif self.settings.runner == "echo":
             self.runner = EchoRunner()
+        elif self.settings.runner == "rag":
+            from ..workloads.rag import RagWorkloadRunner
+
+            self.runner = RagWorkloadRunner(self.repo, settings=self.settings)
         else:
             raise ValueError(f"unsupported RUNNER: {self.settings.runner!r}")
         self.worker_id = worker_id or self.settings.worker_id

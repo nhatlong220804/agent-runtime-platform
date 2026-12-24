@@ -180,6 +180,21 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   runs axe WCAG A/AA scans and keyboard checks (manual checklist in
   `console/A11Y_CHECKLIST.md`; known limitations: no screen-reader manual session, no
   200%/320 px zoom pass yet, filter remount focus). Static nginx service comes later.
+- Real two-version RAG compare (M5-T12): install the optional extra once with
+  `pip install -e ".[dev,rag]"` and have a sibling `02-rag-agent` checkout (or set
+  `RAG_PROJECT_PATH`). For a local real compare on Windows or to keep the RAG index cached
+  across run jobs, start `worker` and `diff-worker` with `RUNNER=rag`,
+  `RQ_SIMPLE_WORKER=true`, `DIFF_WORKER_ENABLED=true` (and `RAG_PROJECT_PATH` if not a
+  sibling). Then run
+  `python scripts/run_real_version_diff.py --base-url http://127.0.0.1:8000 --preregister reports/local/version_diff_preregistration.json --output reports/local/version_diff.json`.
+  It reuses/creates the `rag-golden-v2-all` fixture set (150 questions), registers baseline
+  `1.0.0` (`min_overlap=0.3`) and candidate `1.1.0` (`min_overlap=0.95`), pre-registers the
+  expected direction before `POST /diffs`, waits for terminal status and pages all items
+  plus sample explanations. Approximation caveat: run latency includes worker/RQ/DB overhead
+  (about 20-100 ms per run; first run includes the ~7 s index build), so a single flagged
+  `latency_regression` is not a performance conclusion; cost/tokens stay `unknown` because
+  the extractive answerer makes no LLM calls. If a `running`/`queued` diff is left behind
+  after restart it is not auto-retried in M5; run a new diff.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

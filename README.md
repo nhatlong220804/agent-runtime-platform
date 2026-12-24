@@ -10,7 +10,7 @@ crash recovery, observability, and M4 tool governance (registry, adapters and th
 call path). Version diffing and a read-only web console are delivered in M5 (in progress).
 
 > Status: **M1 complete; M2 complete - gate passed (2026-12-20); M3 complete - gate passed 8/8
-> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 in progress (M5-T01..T04 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 in progress (M5-T01..T12 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -128,7 +128,15 @@ call path). Version diffing and a read-only web console are delivered in M5 (in 
 > M5-T11 completes the accessibility pass (`@axe-core/playwright` WCAG 2 A/AA + 2.1 A/AA
 > scans: 0 violations on all views/states and dark scheme; keyboard focus-order and
 > operability e2e; status badges label+glyph not colour-only; manual checklist
-> `console/A11Y_CHECKLIST.md`; 10 accessibility tests, 22 Playwright total);
+> `console/A11Y_CHECKLIST.md`; 10 accessibility tests, 22 Playwright total); M5-T12
+> adds the thin `rag-banking-assistant` workload runner (`RUNNER=rag`, real sibling RAG
+> answerer, strict version settings, cached index, `answered`/`refused` outcomes) and the
+> preregistered real two-version diff on the full 150-question golden set (baseline
+> `min_overlap=0.3` vs candidate `0.95`): 150/150 compared, 0 excluded, 44
+> `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0
+> new/fixed failures, 1 `latency_regression` (single pair), cost/tokens null with 150
+> unknown; 33 more Python tests = 616 non-integration (611 passed, 5 Windows skips) and
+> 86 integration;
 > M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -238,8 +246,9 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets, M5-T04
   async diff worker/API, M5-T05 paired comparison rules, M5-T06 diff detail/paginated
   items API, M5-T07 console scaffold, M5-T08 runs list view + Playwright e2e list, M5-T09
-  run detail view + e2e timeline order, M5-T10 diff views + e2e diff flow and M5-T11
-  accessibility pass done; M5-T12..T13 pending); M6 production delivery is
+  run detail view + e2e timeline order, M5-T10 diff views + e2e diff flow, M5-T11
+  accessibility pass and M5-T12 real two-version RAG diff done; M5-T13 pending); M6
+  production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -261,8 +270,9 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **583 collected** (578 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **616 collected** (611 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Real two-version RAG diff (M5-T12) | **diff `3628da47...`**: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single sample, no significance claim), cost/tokens null with 150 unknown; ~48.6 s (script 49.4 s); preregistered baseline vs `min_overlap=0.95` | `scripts/run_real_version_diff.py`; raw `reports/local/version_diff.json`; [`reports/version_diff.md`](reports/version_diff.md) (M5-T13) |
 | Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test` |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
@@ -321,7 +331,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 583 non-integration tests (578 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 616 non-integration tests (611 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
@@ -658,7 +668,19 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   axe WCAG 2 A/AA + 2.1 A/AA 0 violations across all routes, error/partial/failed states
   and dark scheme; status badges label+glyph; keyboard filters/reset/pagination, diffs
   focus order, case explanation open/close and timeline retry; manual checklist
-  `console/A11Y_CHECKLIST.md` records limitations); M6 operations
+  `console/A11Y_CHECKLIST.md` records limitations); M5-T12 adds the real two-version RAG
+  compare: thin `workloads/rag.py` `RagWorkloadRunner` (`RUNNER=rag`, strict version
+  settings, real sibling `ExtractiveAnswerer`, bounded `answered`/`refused` output, cached
+  index/evaluator, `rag_*` error codes, optional `rag` extra) + `rq_worker_class`
+  SimpleWorker on Windows/`RQ_SIMPLE_WORKER` + diff job RQ timeout 7300 s +
+  preregistered `scripts/run_real_version_diff.py`; diff
+  `3628da47-d6bb-4ca6-92b9-d94a505e2916` on full 150-question golden set (baseline
+  `min_overlap=0.3` vs candidate `0.95`): 150/150 compared, 0 excluded, 44
+  `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed
+  failures, 1 `latency_regression` (q-057 31 -> 97 ms; single sample), 45 regressions,
+  cost/token sums null with 150 unknown, ~48.6 s; raw
+  `reports/local/version_diff.json`; 33 new Python tests = 616 non-integration (611
+  passed, 5 Windows skips) + 86 integration; M6 operations
   hardening and API authentication are not built yet - the control plane assumes a single
   trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

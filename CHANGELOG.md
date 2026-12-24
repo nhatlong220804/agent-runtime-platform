@@ -5,7 +5,41 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
-### Added - M5-T11 accessibility pass: axe checks, keyboard e2e, manual checklist (2026-12-24)
+### Added - M5-T12 real two-version RAG compare: thin workload adapter, preregistered diff, persisted evidence (2026-12-24)
+
+- Added thin `rag-banking-assistant` workload adapter (`src/agent_platform/workloads/rag.py`):
+  `RagWorkloadRunner` (`RUNNER=rag`) reads the immutable agent version (`agent_version_id`),
+  strictly validates settings (`workload`, `chunking.strategy/size/overlap`,
+  `retrieval_k` 1..20, `min_overlap` 0..1; unknown keys fail closed), calls the sibling
+  RAG project's real `ExtractiveAnswerer` over its corpus and returns a bounded output with
+  an explicit `answered`/`refused` outcome (`rag_version_missing`, `rag_config_invalid`,
+  `rag_input_invalid`, `rag_evaluator_unavailable`, `rag_workload_error`,
+  `rag_invalid_result`). `RagProjectEvaluator` imports the RAG modules lazily and caches
+  built indexes per `(chunking, model)`; the evaluator is reused within a worker process.
+  New optional extra `rag` (`numpy`, `rank-bm25`, `fastembed`, `pymupdf`) and settings
+  `RAG_PROJECT_PATH` / `RQ_SIMPLE_WORKER`.
+- Added `rq_worker_class()` (`SimpleWorker` on Windows or when `RQ_SIMPLE_WORKER=true`;
+  forking `Worker` on POSIX default) for both worker entrypoints, and set the dedicated diff
+  job timeout to 7300 s (covers `wait_timeout_seconds` max 7200 + margin).
+- Added `scripts/run_real_version_diff.py`: pre-registers `rag-banking-assistant` versions
+  `1.0.0` (baseline `min_overlap=0.3`) and `1.1.0` (deliberate change `min_overlap=0.95`,
+  expected direction stated before running), creates/reuses the full 150-question
+  `rag-golden-v2-all` fixture set, posts `POST /diffs`, polls to terminal, pages all items
+  and saves raw evidence plus sample per-case explanations.
+- Measured real run (`reports/local/version_diff.json`, diff
+  `3628da47-d6bb-4ca6-92b9-d94a505e2916`): both sides 150/150 succeeded, compared 150,
+  excluded 0, `outcome_changed` 44 (all answered -> refused), `answered_base` 120 ->
+  `answered_candidate` 76, unanswerable 30 refused on both sides, `new_failure` 0,
+  `fixed_failure` 0, `latency_regression` 1 (single pair; no significance claim),
+  `cost_delta_sum`/`tokens_in_sum`/`tokens_out_sum` null with `unknown_cost_n` 150 /
+  `unknown_tokens_n` 150 (extractive answerer makes no LLM calls); diff job ~48.6 s
+  (script elapsed 49.4 s). Fixture hash `004ae4a6...`, config hashes
+  `c1c78f0f...` (base) / `69cec17c...` (candidate), provenance runner `rag`, concurrency 4,
+  timeout 60 s, max attempts 1, wait timeout 1200 s, `uncontrolled=false`.
+- Tests: new `tests/unit/test_rag_workload_runner.py` (26), `tests/unit/test_run_real_version_diff_script.py` (5),
+  `tests/unit/test_queue_schedule.py` (+2) => **616 non-integration collected (611 passed,
+  5 skipped on Windows)**, **86 integration passed**, ruff clean. No console change
+  (45 Vitest / 22 Playwright unchanged).
 
 - Added `@axe-core/playwright` devDependency and `console/e2e/accessibility.spec.ts`
   (10 Playwright tests): axe WCAG A/AA/2.1 A/AA scans (0 violations) of `/runs`,

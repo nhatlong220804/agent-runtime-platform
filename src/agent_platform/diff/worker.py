@@ -378,9 +378,8 @@ def process_diff_job(diff_id: str) -> str:
 
 def main() -> None:
     """Process the `diffs` RQ queue until stopped (feature-flagged)."""
-    from rq import Worker as RQWorker
-
     from ..observability.logs import configure_json_logging
+    from ..service.queue import rq_worker_class
 
     configure_json_logging(component="diff-worker")
     settings = Settings.from_env()
@@ -391,7 +390,8 @@ def main() -> None:
         )
         return
     queue = RQQueue(settings.redis_url, diff_queue_name=DIFF_QUEUE_NAME)
-    worker = RQWorker([queue.diff_queue], connection=queue.connection)
+    worker_class = rq_worker_class(simple_worker=settings.rq_simple_worker)
+    worker = worker_class([queue.diff_queue], connection=queue.connection)
     worker.work(with_scheduler=False)
 
 

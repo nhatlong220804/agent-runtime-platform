@@ -6,6 +6,7 @@ the source of truth. A test fake lives in tests/conftest.py.
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -16,6 +17,25 @@ DEFAULT_JOB_PATH = "agent_platform.worker.jobs.process_run_job"
 DEFAULT_RESUME_JOB_PATH = "agent_platform.worker.jobs.process_resume_job"
 DEFAULT_DIFF_JOB_PATH = "agent_platform.diff.worker.process_diff_job"
 DIFF_QUEUE_NAME = "diffs"
+DIFF_JOB_TIMEOUT_SECONDS = 7300
+
+
+def rq_worker_class(
+    os_name: str | None = None, *, simple_worker: bool = False
+) -> Any:
+    """Forking RQ Worker on POSIX; SimpleWorker on Windows or when configured.
+
+    `SimpleWorker` executes jobs in-process (no `os.fork`), which also lets a worker keep
+    expensive in-process caches (e.g. the RAG retrieval index) across run jobs.
+    """
+    effective = os.name if os_name is None else os_name
+    if effective == "nt" or simple_worker:
+        from rq import SimpleWorker
+
+        return SimpleWorker
+    from rq import Worker
+
+    return Worker
 
 
 def ceil_schedule_time(now: datetime, delay_seconds: float) -> datetime:
@@ -156,7 +176,9 @@ class RQQueue:
             queue = self._connect_diff()
             traceparent = current_traceparent()
             meta = {"traceparent": traceparent} if traceparent else None
-            kwargs = {"meta": meta} if meta is not None else {}
+            kwargs: dict[str, Any] = {"job_timeout": DIFF_JOB_TIMEOUT_SECONDS}
+            if meta is not None:
+                kwargs["meta"] = meta
             queue.enqueue(self._diff_job_path, diff_id, **kwargs)
         except Exception as exc:  # redis/RQ connection or serialization error
             raise QueueUnavailable(f"queue unavailable: {exc}") from exc

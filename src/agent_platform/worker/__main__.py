@@ -8,13 +8,11 @@ from __future__ import annotations
 
 import logging
 
-from rq import Worker as RQWorker
-
 from ..config import Settings
 from ..db.repository import SqlRepository, make_engine, make_session_factory
 from ..domain.clock import SystemClock
 from ..observability.logs import configure_json_logging
-from ..service.queue import RQQueue
+from ..service.queue import RQQueue, rq_worker_class
 from ..service.retry_scheduler import RetryScheduler, start_retry_scheduler_thread
 from .jobs import QUEUE_NAME
 
@@ -75,7 +73,8 @@ def main() -> None:
 
     # Delayed retry jobs are scheduled by RetryScheduler above, not RQ's startup-only
     # scheduler process, so failover does not depend on which worker restarted.
-    worker = RQWorker([queue.queue], connection=queue.connection)
+    worker_class = rq_worker_class(simple_worker=settings.rq_simple_worker)
+    worker = worker_class([queue.queue], connection=queue.connection)
     worker.work(with_scheduler=False)
 
 

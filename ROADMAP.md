@@ -201,7 +201,7 @@ loading/empty/error states with API code/message + Retry; stale rows never shown
 `src/fixtures/runs.ts`; 16 new Vitest tests (25 total), ESLint/typecheck/build green
 (JS 277.59 kB / 87.93 kB gzip); Playwright 1.66 e2e list (5 tests) against deterministic
 `console/e2e/server.mjs` mock API/static harness; CI installs Chromium and runs `npm run
-e2e`; Python 583 non-integration (578 passed, 5 skipped local) / 86 integration. M5-T09
+e2e`; Python 616 non-integration (611 passed, 5 skipped local) / 86 integration. M5-T09
 adds `/runs/:runId` detail: summary + failure class/trace/UTC timestamps; full event history
 via `after_seq` cursor loop, deduped and sorted strictly by `seq`; compact tool-call table
 (step/tool/status/policy/latency/output bytes/error) with raw `result_summary`/
@@ -227,7 +227,19 @@ focus order, keyboard case explanation open/close and timeline retry; all seven 
 badges have label + glyph (not colour-only); 10 accessibility Playwright tests = 22 total
 (5.6 s); manual checklist `console/A11Y_CHECKLIST.md` recorded (limitations: no
 screen-reader manual session, no 200%/320 px zoom pass yet, filter remount returns focus
-to first control). Next: M5-T12 real two-version comparison (documented before running).
+to first control). M5-T12 adds the real two-version RAG compare: thin
+`src/agent_platform/workloads/rag.py` (`RagWorkloadRunner`, `RUNNER=rag`, strict version
+settings, bounded `answered`/`refused` outcomes, cached index/evaluator, `rag_*` errors,
+optional `rag` extra), `rq_worker_class` SimpleWorker on Windows/`RQ_SIMPLE_WORKER`, 7300 s
+diff job RQ timeout and preregistered `scripts/run_real_version_diff.py`. Real diff
+`3628da47-d6bb-4ca6-92b9-d94a505e2916` on the full 150-question golden set (baseline
+`min_overlap=0.3` vs candidate `0.95`): 150/150 compared, 0 excluded, 44 `outcome_changed`
+(answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1
+`latency_regression` (single sample), 45 regressions, cost/token sums null with 150
+unknown (no LLM calls), ~48.6 s; raw `reports/local/version_diff.json`; 33 new tests = 616
+non-integration (611 passed, 5 Windows skips) + 86 integration. Next: M5-T13 reports
+`version_diff.md` + `console_e2e.md`, ADR 008/009 accepted, Spec vs reality, console in
+compose smoke.
 
 ## Non-goals
 

@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T11 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views + e2e diff flow, accessibility pass with axe WCAG A/AA + keyboard e2e + manual checklist; 11/13 tasks) |
+| Status | in progress (M5-T01..T12 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e, diff create/detail views + e2e diff flow, accessibility pass with axe WCAG A/AA + keyboard e2e + manual checklist, thin `rag-banking-assistant` workload runner + preregistered real two-version diff; 12/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
-| Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
+| Measured results | real two-version diff DONE (M5-T12): diff `3628da47-d6bb-4ca6-92b9-d94a505e2916`, 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 0 new/fixed failure, 1 `latency_regression`, cost/tokens null with 150 unknown; `reports/version_diff.md` + `reports/console_e2e.md` in progress for M5-T13 |
 
 ## 1. Problem and why now
 
@@ -389,6 +389,29 @@ context, tables, untrusted text, known limitations: no screen-reader manual
 session, no 200%/320 px zoom pass yet, filter-form remount returns focus to the
 first control, no keyboard trap; no critical issues found).
 
+M5-T12 adds the real two-version comparison path. `src/agent_platform/workloads/rag.py`
+(`RagWorkloadRunner`, `RagProjectEvaluator`, `RUNNER=rag`, `RAG_PROJECT_PATH`) is a thin
+adapter over the sibling RAG project: it reads the immutable version via
+`runs.agent_version_id`, strictly validates `workload=rag-banking-assistant`, chunking,
+`retrieval_k` and `min_overlap` settings, calls the real `ExtractiveAnswerer` over the RAG
+corpus and returns bounded `answered`/`refused` outcomes. The optional `rag` extra supplies
+`numpy`/`rank-bm25`/`fastembed`/`pymupdf`; `RagProjectEvaluator` caches indexes per
+`(chunking, model)` and is reused within a worker process. `RQ_SIMPLE_WORKER` (and Windows)
+selects RQ `SimpleWorker` so the cache survives per-run jobs; diff jobs get a 7300 s RQ
+timeout so long wait bounds are not killed by RQ's 180 s default.
+`scripts/run_real_version_diff.py` pre-registers baseline `1.0.0` (`min_overlap=0.3`) vs
+candidate `1.1.0` (`min_overlap=0.95`; expected answered -> refused regressions), runs both
+on the full 150-question golden set through the public API, and saves raw evidence. Measured
+diff `3628da47-d6bb-4ca6-92b9-d94a505e2916`: both sides 150/150 succeeded, 150 compared,
+0 excluded, 44 `outcome_changed` (all answered -> refused; answered 120 -> 76), 30
+unanswerable refused on both sides, `new_failure` 0, `fixed_failure` 0,
+`latency_regression` 1 (q-057 31 -> 97 ms; single sample, no significance claim), 45
+regressions total; cost/tokens unknown (null sums, `unknown_cost_n`/`unknown_tokens_n` 150)
+because the extractive answerer makes no LLM calls. Run took ~48.6 s (script 49.4 s). Tests:
+new `tests/unit/test_rag_workload_runner.py` (26),
+`tests/unit/test_run_real_version_diff_script.py` (5), `tests/unit/test_queue_schedule.py`
+(+2); reports `version_diff.md`/`console_e2e.md` remain for M5-T13.
+
 ### 5.4 Failure modes
 
 | Failure | Detected by | System behavior | User sees | Test |
@@ -443,11 +466,11 @@ first control, no keyboard trap; no critical issues found).
 
 ## 9. Open questions
 
-- [ ] Which two versions of `rag-banking-assistant` do we compare? Candidate: baseline config vs
-  a deliberate change (e.g., prompt variant or retrieval `k` change) with expected direction
-  documented before running.
-- [ ] Full 130 questions or a documented subset for the report? Default: full if runtime < 10 min,
-  otherwise a fixed subset documented in provenance.
+- [x] Which two versions of `rag-banking-assistant` do we compare? Baseline `min_overlap=0.3`
+  vs deliberate change `min_overlap=0.95` (stricter refusal expected to turn answered
+  questions into refusals); documented before running in M5-T12 preregistration.
+- [x] Full 130 questions or a documented subset for the report? Full golden v2 (150
+  questions, 120 answerable + 30 unanswerable) measured in 48.6 s, under the 10 min bound.
 - [ ] Should the console show tool calls (M4) in the run detail timeline? Default: yes, as a
   compact list, no raw tool outputs.
 - [ ] Is a diff "idempotency key" needed? Default: no for v1; duplicate clicks create two jobs,

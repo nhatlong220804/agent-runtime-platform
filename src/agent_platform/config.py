@@ -91,6 +91,8 @@ class Settings:
     worker_id: str = "worker-local"
     runner: str = "echo"
     store_dir: str = "store"
+    rag_project_path: str = ""
+    rq_simple_worker: bool = False
 
     scheduler_enabled: bool = False
     scheduler_tick_seconds: float = 1.0
@@ -136,6 +138,8 @@ class Settings:
             worker_id=os.environ.get("WORKER_ID") or "worker-local",
             runner=os.environ.get("RUNNER") or "echo",
             store_dir=os.environ.get("STORE_DIR") or "store",
+            rag_project_path=os.environ.get("RAG_PROJECT_PATH") or "",
+            rq_simple_worker=_bool("RQ_SIMPLE_WORKER", False),
             scheduler_enabled=_bool("SCHEDULER_ENABLED", False),
             scheduler_tick_seconds=_float("SCHEDULER_TICK_SECONDS", 1.0),
             webhook_secrets=_webhook_secrets(),

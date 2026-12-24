@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T11)
+## Version diff and console (M5, in progress - M5-T01..T12)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -334,8 +334,23 @@ transitions raise `InvalidTransition`; they never return success.
   over all views, error/partial/failed states and dark scheme; keyboard focus-order and
   operability tests; status badges label+glyph; manual checklist
   `console/A11Y_CHECKLIST.md`; 10 accessibility tests, 22 Playwright total.
-- Planned M5-T12..T13: real two-version comparison and reports (static console service
-  follows with compose work).
+- M5-T12 adds the real two-version comparison pipeline. `workloads/rag.py`
+  (`RagWorkloadRunner`, `RUNNER=rag`) is a thin adapter over the sibling
+  `rag-banking-assistant` project: it resolves the immutable version via
+  `runs.agent_version_id`, validates strict workload settings (`workload`, `chunking`,
+  `retrieval_k`, `min_overlap`), calls the real `ExtractiveAnswerer` and emits bounded
+  `answered`/`refused` outcomes (`rag_*` error codes on bad version/config/input/evaluator).
+  `RagProjectEvaluator` lazily imports the RAG project (`RAG_PROJECT_PATH`, optional `rag`
+  extra) and caches built indexes per `(chunking, model)`, reused across per-run jobs in a
+  `SimpleWorker` (`RQ_SIMPLE_WORKER=true` on POSIX; automatic on Windows). Diff jobs use a
+  7300 s RQ timeout so wait bounds up to 7200 s are honoured. `scripts/run_real_version_diff.py`
+  pre-registers baseline `min_overlap=0.3` vs candidate `0.95` and runs the full 150-question
+  golden set: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30
+  unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single
+  sample), cost/tokens null with 150 unknown; 33 new tests = 616 non-integration + 86
+  integration.
+- Planned M5-T13: reports (`version_diff.md`, `console_e2e.md`), ADR 008/009 acceptance,
+  Spec vs reality and static console service in compose smoke.
 
 ## Trust zones and boundaries
 
