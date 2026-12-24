@@ -113,7 +113,13 @@ call path). Version diffing and a read-only web console are delivered in M5 (in 
 > `trigger_type` filter on `GET /runs`, URL-synced status/agent/trigger filters,
 > pagination, text+glyph status badges, distinct loading/empty/error states with retry,
 > story-like fixtures, 25 Vitest tests and a 5-test Playwright e2e list run against a
-> deterministic mock-API/static harness in CI);
+> deterministic mock-API/static harness in CI), and M5-T09 adds `/runs/:runId` detail (run
+> summary with status badge, failure class, trace id and UTC timestamps; full event
+> history fetched with `after_seq` cursor pagination, deduped and sorted strictly by `seq`;
+> compact tool-call table with policy/latency/output bytes/error and no raw results/args/
+> run output; independent loading/empty/error+Retry sections so partial failures keep the
+> summary and tool calls; `Back to runs` and keyboard operability; 8 more Vitest = 33 and
+> 4 more Playwright = 9);
 > M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -222,8 +228,8 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   `reports/model_cost.md`; paid real-provider cost was not measured). M5 version diff/console is in
   progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets, M5-T04
   async diff worker/API, M5-T05 paired comparison rules, M5-T06 diff detail/paginated
-  items API, M5-T07 console scaffold and M5-T08 runs list view + Playwright e2e list done;
-  M5-T09..T13 pending); M6 production delivery is
+  items API, M5-T07 console scaffold, M5-T08 runs list view + Playwright e2e list and
+  M5-T09 run detail view + e2e timeline order done; M5-T10..T13 pending); M6 production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -247,7 +253,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | Non-integration test suite (current) | **583 collected** (578 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
-| Console gates (current) | **25 Vitest tests passed** + **5 Playwright e2e passed**; ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 277.59 kB / 87.93 kB gzip; CSS 5.59 kB) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test` |
+| Console gates (current) | **33 Vitest tests passed** + **9 Playwright e2e passed**; ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 285.45 kB / 89.30 kB gzip; CSS 6.83 kB) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test` |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -384,8 +390,8 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 ```
 
 CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 583
-Python non-integration tests + console `npm ci`/ESLint/`tsc --noEmit`/25 Vitest/build/Chromium
-+ 5 Playwright e2e against the deterministic harness),
+Python non-integration tests + console `npm ci`/ESLint/`tsc --noEmit`/33 Vitest/build/Chromium
++ 9 Playwright e2e against the deterministic harness),
 `integration` (`alembic upgrade head` + 86 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
 `compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
@@ -450,8 +456,9 @@ src/agent_platform/
                 detail exclusions/regressions + paginated flagged items; API router
 console/        M5 read-only React + TypeScript + Vite console: runtime /config.js API
                 base/token, typed API client, layout shell routes /runs, /runs/:id, /diffs,
-                /diffs/:id, runs list (filters/pagination/states/badges), fixtures, Vitest
-                component tests, Playwright e2e + deterministic mock API/static harness
+                /diffs/:id, runs list (filters/pagination/states/badges), run detail
+                (summary/timeline/tool calls/partial states), fixtures, Vitest component
+                tests, Playwright e2e + deterministic mock API/static harness
 migrations/     Alembic env + 0001_initial .. 0010_m5_registry
 tests/          unit/, api/, adversarial/ (matrix rows + PG concurrency + prompt injection), integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
 scripts/        smoke.py, load_test.py, seed_events.py, seed_fixtures.py, bench_event_query.py,
@@ -614,7 +621,15 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   Vitest tests = 25 total; Playwright 1.66 Chromium e2e list with deterministic
   `e2e/server.mjs` mock API/static harness covering list/pagination, filters/reset,
   empty, error+retry and XSS text = 5 tests; CI installs Chromium and runs `npm run e2e`);
-  M6 operations
+  M5-T09 adds `/runs/:runId` detail (`RunDetailPage.tsx`: independent fetches for run,
+  cursor-paginated events and sanitised tool calls; summary/failure class/trace/timestamps;
+  `sortEventsBySeq` dedupe+ascending order; ordered timeline with transitions/attempt/
+  code/message; compact tool-call table step/tool/status/policy/latency/output bytes/error
+  with raw `result_summary`/`args_summary`/run `output` never rendered; partial failure
+  keeps summary+tool calls; loading/empty/error+Retry per section; `Back to runs` and
+  keyboard Tab focus; 2 events helper + 6 RunDetailPage Vitest = 33 total; 4 Playwright
+  run-detail tests covering shuffled timeline order, partial retry, unknown-run error,
+  keyboard navigation = 9 total; build JS 285.45 kB / 89.30 kB gzip); M6 operations
   hardening and API authentication are not built yet - the control plane assumes a single
   trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

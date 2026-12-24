@@ -19,11 +19,12 @@ npm run e2e
 emits static files to `console/dist/` and copies `public/config.js` to
 `dist/config.js` unchanged.
 
-`npm test` runs Vitest component/client tests in jsdom. `npm run e2e` runs
+`npm test` runs Vitest component/client tests in jsdom (33 tests). `npm run e2e` runs
 Playwright (Chromium) against `e2e/server.mjs`, a deterministic harness that
 serves `dist/`, a runtime `/config.js` pointing at `/api`, and a seeded mock
-REST API — no database, Redis or Python server is required. Install the browser
-once with `npx playwright install chromium` (CI uses `--with-deps`).
+REST API (runs list, run detail, events, tool calls; 9 tests) — no database,
+Redis or Python server is required. Install the browser once with
+`npx playwright install chromium` (CI uses `--with-deps`).
 
 ## Runtime configuration
 
@@ -54,11 +55,12 @@ src/
   components/ layout shell, StatusBadge (text + glyph + tone, never colour-only)
   config/     runtime config parser (window.__CONSOLE_CONFIG__)
   fixtures/   story-like run fixtures used by component tests
-  lib/        status metadata and formatting helpers
-  pages/      /runs (filters, pagination, loading/empty/error), placeholders
-              for /runs/:id, /diffs, /diffs/:id
+  lib/        status metadata, UTC formatting, ApiError description, event ordering
+  pages/      /runs (filters, pagination, loading/empty/error), /runs/:runId (summary,
+              seq-ordered timeline, compact tool calls, partial/empty/error states),
+              placeholders for /diffs, /diffs/:id
   test/       Vitest jsdom setup
-e2e/          Playwright specs + deterministic mock API/static server
+e2e/          Playwright specs + deterministic mock API/static server (runs list + detail)
 ```
 
 Routes are `/runs`, `/runs/:id`, `/diffs` and `/diffs/:id`; `/` redirects to
@@ -75,5 +77,20 @@ code/message and a Retry button, and stale rows are never shown as current
 (previous requests are aborted on filter change). Status badges show a label,
 a glyph and a tone; hostile agent names render as text only.
 
-Later M5 tasks fill the run detail and diff views, add axe/a11y checks and the
-static nginx compose service.
+Later M5 tasks fill the diff views, add axe/a11y checks and the static nginx
+compose service.
+
+## Run detail (M5-T09)
+
+`/runs/:runId` fetches the run, all event pages (`limit=100` with an `after_seq`
+cursor loop until `count` is covered) and the sanitised tool-call history
+independently. Events are deduplicated and sorted strictly ascending by `seq`
+before rendering, so out-of-order responses never reorder the timeline. The
+summary shows status, agent/version, trigger, attempt/max, error class (`None`
+when absent), error message, trace id and UTC timestamps. The tool-call table
+shows step, tool+version, status, policy effect/reason, latency, output bytes
+and error code only — raw `result_summary`, `args_summary` and run `output` are
+never rendered. Each section has loading, empty and error+Retry states, so a
+timeline failure keeps the summary and tool calls visible. `Back to runs` is the
+first tab stop; Playwright covers shuffled-timeline ordering, partial retry,
+unknown-run error and keyboard navigation.

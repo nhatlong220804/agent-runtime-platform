@@ -111,7 +111,7 @@ or a report line.
 | M5-T06 | S2 Diff | Provenance + exclusions in GET /diffs/{id}; items pagination | T05 | done |
 | M5-T07 | S3 Console | Vite + React + TS scaffold, typed API client, routes, runtime config | T06 | done |
 | M5-T08 | S3 Console | Runs list: filters, pagination, badges, loading/empty/error | T07 | done |
-| M5-T09 | S3 Console | Run detail: status, error class, ordered timeline, tool calls | T07 | todo |
+| M5-T09 | S3 Console | Run detail: status, error class, ordered timeline, tool calls | T07 | done |
 | M5-T10 | S3 Console | Diff view: pick versions, provenance, summary, regressions, per-case | T08 | todo |
 | M5-T11 | S3 Console | Accessibility pass + axe checks | T09,T10 | todo |
 | M5-T12 | S4 Compare | Two real rag-banking-assistant versions; >=1 regression or honest negative | T05 | todo |
@@ -143,6 +143,6 @@ or a report line.
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
-| M5 | 13 | 8 |
+| M5 | 13 | 9 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **77** |
+| **Total** | **95** | **78** |

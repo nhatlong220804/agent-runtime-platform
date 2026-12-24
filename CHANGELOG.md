@@ -5,6 +5,40 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T09 run detail view with ordered timeline and compact tool calls (2026-12-24)
+
+- Console `/runs/:runId` (`console/src/pages/RunDetailPage.tsx`): loads the run
+  (`GET /runs/{id}`), the full event history via cursor pagination
+  (`GET /runs/{id}/events?limit=100&after_seq=`, looped until `count` is covered, deduped
+  and sorted strictly ascending by `seq`) and the sanitised tool-call history
+  (`GET /runs/{id}/tool-calls`) independently, so a timeline failure keeps the run
+  summary and tool calls visible (partial state).
+  - Summary section "Status and failure class": status badge, agent + version, trigger,
+    attempt/max, error class (`None` when absent), error message when present, trace id,
+    created/started/finished timestamps in UTC.
+  - Event timeline: ordered list `aria-label="Event timeline"` with `data-seq`, event
+    type, `from → to` status transition, attempt, code/message and timestamp; loading,
+    empty (`No events recorded for this run.`) and error alert with `Retry timeline`.
+  - Tool calls: compact table (step, tool + version, status, policy effect/reason,
+    latency ms, output bytes, error code) with loading, empty (`No tool calls recorded
+    for this run.`) and error alert with `Retry tool calls`; raw `result_summary`,
+    `args_summary` and run `output` are never rendered.
+  - Keyboard operable: native links/buttons, `Back to runs` breadcrumb link (`aria-label`),
+    focus-visible styles; first Tab lands on the breadcrumb.
+- Helpers: `console/src/lib/events.ts` (`sortEventsBySeq` dedupe + ascending sort),
+  `console/src/lib/errors.ts` (`describeApiError`, shared with `RunsPage`).
+- Tests: `console/src/lib/events.test.ts` (2), `console/src/pages/RunDetailPage.test.tsx`
+  (6: loading + summary + shuffled timeline order + compact tool calls + no raw output +
+  Tab focus; run 404 error state; partial timeline failure + retry; empty states;
+  `after_seq` pagination; failed-run failure class). Playwright:
+  `console/e2e/run-detail.spec.ts` (4: detail + shuffled timeline order + compact tool
+  calls + raw output hidden; partial failure + retry; unknown run error + back to runs;
+  keyboard Tab navigation to runs list); `e2e/server.mjs` handles `/api/runs/{id}`,
+  `/events` and `/tool-calls` with run detail fixtures.
+- Gates: 33 Vitest passed, 9 Playwright e2e passed (2.5 s), ESLint clean, `tsc --noEmit`
+  clean, build green (`dist` JS 285.45 kB / 89.30 kB gzip, CSS 6.83 kB / 1.93 kB gzip).
+  No Python changes.
+
 ### Added - M5-T08 runs list view, trigger filter, Playwright e2e list (2026-12-24)
 
 - Backend: `GET /runs` accepts validated `trigger_type` (`api|chat|cron|webhook|diff`;

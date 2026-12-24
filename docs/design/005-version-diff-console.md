@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T08 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list; 8/13 tasks) |
+| Status | in progress (M5-T01..T09 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config, runs list view + Playwright e2e list, run detail view with ordered timeline/compact tool calls + e2e; 9/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -328,6 +328,27 @@ Playwright e2e (`console/e2e/runs-list.spec.ts`) runs against a deterministic
 Node harness (`console/e2e/server.mjs`) serving `dist/`, runtime `/config.js` and
 a seeded mock API (filters, pagination, empty/error/retry, XSS text rendering);
 CI `lint-test` installs Chromium and runs `npm run e2e`.
+
+M5-T09 adds the `/runs/:runId` detail view. It loads the run, the full event
+history via cursor pagination (`limit=100`, `after_seq` until `count` is
+covered; rows deduped and sorted strictly ascending by `seq`, so unordered pages
+never reorder the timeline) and the sanitised tool-call history independently, so
+a timeline failure keeps the run summary and tool calls visible (partial state).
+The summary shows status, agent/version, trigger, attempt/max, error class
+(`None` when absent), error message when present, trace id and UTC timestamps.
+The timeline is an ordered list (`aria-label="Event timeline"`, `data-seq`, type,
+`from → to`, attempt, code/message, time) with loading, empty and error+Retry
+states. Tool calls render as a compact table (step, tool+version, status, policy
+effect/reason, latency ms, output bytes, error code) with loading, empty and
+error+Retry states; raw `result_summary`/`args_summary` and run `output` are
+never rendered. Native links/buttons and focus-visible styles keep it keyboard
+operable; the breadcrumb `Back to runs` link is the first tab stop. Helpers
+`src/lib/events.ts` (`sortEventsBySeq`) and `src/lib/errors.ts` (`describeApiError`).
+Vitest tests: `src/lib/events.test.ts` (2) + `src/pages/RunDetailPage.test.tsx` (6).
+Playwright `e2e/run-detail.spec.ts` (4 tests) covers shuffled-timeline ordering,
+compact tool calls + hidden raw output, partial failure + retry, unknown run
+error + back to runs, and keyboard Tab navigation; `e2e/server.mjs` serves
+`/api/runs/{id}`, `/events`, `/tool-calls` fixtures.
 
 ### 5.4 Failure modes
 

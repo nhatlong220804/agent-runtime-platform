@@ -201,9 +201,17 @@ loading/empty/error states with API code/message + Retry; stale rows never shown
 `src/fixtures/runs.ts`; 16 new Vitest tests (25 total), ESLint/typecheck/build green
 (JS 277.59 kB / 87.93 kB gzip); Playwright 1.66 e2e list (5 tests) against deterministic
 `console/e2e/server.mjs` mock API/static harness; CI installs Chromium and runs `npm run
-e2e`; Python 583 non-integration (578 passed, 5 skipped local) / 86 integration. Next:
-M5-T09 run detail view (status, error class, ordered event timeline, linked tool calls,
-keyboard operable; component tests + e2e timeline order).
+e2e`; Python 583 non-integration (578 passed, 5 skipped local) / 86 integration. M5-T09
+adds `/runs/:runId` detail: summary + failure class/trace/UTC timestamps; full event history
+via `after_seq` cursor loop, deduped and sorted strictly by `seq`; compact tool-call table
+(step/tool/status/policy/latency/output bytes/error) with raw `result_summary`/
+`args_summary`/run `output` never rendered; independent loading/empty/error+Retry sections
+so partial failure keeps summary + tool calls; `Back to runs` and keyboard operable;
+`lib/events.ts` + `lib/errors.ts`; 8 new Vitest tests (33 total), 4 new Playwright
+run-detail tests (9 total; shuffled-timeline order, partial retry, unknown run, keyboard
+Tab/Enter); build JS 285.45 kB / 89.30 kB gzip. Next: M5-T10 diff view (pick base/candidate
+versions + fixture set, submit, status/provenance/summary/regressions/exclusions, per-case
+explanation; pending/failed states; component + e2e diff flow).
 
 ## Non-goals
 

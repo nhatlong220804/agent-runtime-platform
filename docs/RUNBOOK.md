@@ -170,10 +170,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   copied from `public/config.js`; replace it per deployment and never commit a token or
   bake one into the build. Missing/malformed config shows a configuration error screen.
   `/` redirects to `/runs`; `/runs` supports URL filters `status`, `agent`, `trigger`
-  and `offset` with filter form, Previous/Next pagination and retry on error; routes
-  `/runs/:runId`, `/diffs`, `/diffs/:diffId` are placeholders for M5-T09/T10. `npm run
-  e2e` starts `e2e/server.mjs` on `127.0.0.1:4173` serving `dist/` and a seeded mock API
-  (no backend required); static nginx service comes later in M5.
+  and `offset` with filter form, Previous/Next pagination and retry on error; `/runs/:runId`
+  shows the run summary/failure class, a seq-ordered event timeline and compact tool calls
+  with independent retryable error states; routes `/diffs`, `/diffs/:diffId` are
+  placeholders for M5-T10. `npm run e2e` starts `e2e/server.mjs` on `127.0.0.1:4173`
+  serving `dist/` and a seeded mock API (no backend required); static nginx service comes
+  later in M5.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

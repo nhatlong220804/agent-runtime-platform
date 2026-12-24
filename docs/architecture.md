@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T08)
+## Version diff and console (M5, in progress - M5-T01..T09)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -319,8 +319,14 @@ transitions raise `InvalidTransition`; they never return success.
   (25 total), Playwright 1.66 Chromium e2e (5 tests) against deterministic
   `e2e/server.mjs` serving `dist/`, runtime `/config.js` and a seeded mock `/api/runs`;
   CI `lint-test` installs Chromium and runs `npm run e2e`.
-- Planned M5-T09..T13: run detail and diff views with component/e2e tests and
-  accessibility pass, static console service, real two-version comparison and reports.
+- M5-T09 adds `/runs/:runId` detail: independent fetches for run, cursor-paginated event
+  history (`limit=100`, `after_seq` until `count`, deduped/sorted strictly by `seq`) and
+  sanitised tool calls; summary/failure class/trace/UTC timestamps; ordered event timeline;
+  compact tool-call table without raw `result_summary`/`args_summary`/run `output`;
+  loading/empty/error+Retry per section so partial failures keep summary + tool calls;
+  `Back to runs` and keyboard operability; 33 Vitest + 9 Playwright tests.
+- Planned M5-T10..T13: diff view with component/e2e tests and accessibility pass,
+  static console service, real two-version comparison and reports.
 
 ## Trust zones and boundaries
 

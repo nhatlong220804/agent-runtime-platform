@@ -2,9 +2,9 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { useApiClient } from "../api/ApiContext";
-import { ApiError } from "../api/client";
 import type { RunListOut } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
+import { describeApiError } from "../lib/errors";
 import { PAGE_SIZE, formatTimestamp, parseOffset } from "../lib/format";
 import { RUN_STATUSES, TRIGGER_TYPES, statusMeta } from "../lib/runStatus";
 
@@ -16,13 +16,6 @@ interface FilterValues {
   status: string;
   agent: string;
   trigger: string;
-}
-
-function describeError(error: unknown): { code: string; message: string; status: number } {
-  if (error instanceof ApiError) {
-    return { code: error.code, message: error.message, status: error.status };
-  }
-  return { code: "unknown_error", message: "Unexpected error loading runs.", status: 0 };
 }
 
 export function RunsPage() {
@@ -61,7 +54,11 @@ export function RunsPage() {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
         }
-        setOutcome({ key: requestKey, kind: "error", ...describeError(error) });
+        setOutcome({
+          key: requestKey,
+          kind: "error",
+          ...describeApiError(error, "Unexpected error loading runs."),
+        });
       });
     return () => controller.abort();
   }, [client, status, agent, trigger, offset, requestKey]);

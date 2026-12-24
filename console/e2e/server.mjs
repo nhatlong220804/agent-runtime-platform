@@ -53,6 +53,135 @@ function makeRun(index) {
 
 const RUNS = Array.from({ length: 25 }, (_, index) => makeRun(index));
 
+const DETAIL_RUN_IDS = new Set(["e2e-run-detail", "e2e-run-partial"]);
+
+function detailRun(runId) {
+  return {
+    ...makeRun(0),
+    id: runId,
+    agent_name: "rag-banking-assistant",
+    agent_version: "1.2.0",
+    trigger_type: "api",
+    status: "succeeded",
+    attempt: 1,
+    started_at: "2026-12-24T07:00:02Z",
+    finished_at: "2026-12-24T07:00:04Z",
+    trace_id: "trace-e2e-1",
+    output: { answer: "RAW_RUN_OUTPUT_NOT_SHOWN" },
+    error_code: null,
+    error_message: null,
+    created_at: "2026-12-24T07:00:00Z",
+    updated_at: "2026-12-24T07:00:04Z",
+  };
+}
+
+const DETAIL_EVENTS = [
+  {
+    id: "evt-1",
+    run_id: "e2e-run-detail",
+    seq: 1,
+    type: "run.created",
+    from_status: null,
+    to_status: "queued",
+    attempt: null,
+    code: null,
+    message: null,
+    details: {},
+    created_at: "2026-12-24T07:00:00Z",
+  },
+  {
+    id: "evt-2",
+    run_id: "e2e-run-detail",
+    seq: 2,
+    type: "run.queued",
+    from_status: null,
+    to_status: "queued",
+    attempt: null,
+    code: null,
+    message: null,
+    details: {},
+    created_at: "2026-12-24T07:00:01Z",
+  },
+  {
+    id: "evt-3",
+    run_id: "e2e-run-detail",
+    seq: 3,
+    type: "run.started",
+    from_status: "queued",
+    to_status: "running",
+    attempt: 1,
+    code: null,
+    message: null,
+    details: {},
+    created_at: "2026-12-24T07:00:02Z",
+  },
+  {
+    id: "evt-4",
+    run_id: "e2e-run-detail",
+    seq: 4,
+    type: "run.succeeded",
+    from_status: "running",
+    to_status: "succeeded",
+    attempt: 1,
+    code: null,
+    message: null,
+    details: {},
+    created_at: "2026-12-24T07:00:04Z",
+  },
+];
+
+const DETAIL_TOOL_CALLS = [
+  {
+    id: "tc-1",
+    run_id: "e2e-run-detail",
+    attempt_token: "attempt-token-1",
+    step: 1,
+    tool_name: "search_policy",
+    tool_version: "1.0.0",
+    args_hash: "hash-1",
+    args_summary: { query: "savings rate" },
+    status: "succeeded",
+    policy_rule_id: "rule-1",
+    policy_rule_version: 2,
+    policy_effect: "allow",
+    reason_code: null,
+    started_at: "2026-12-24T07:00:02Z",
+    finished_at: "2026-12-24T07:00:02.120Z",
+    latency_ms: 120,
+    output_bytes: 640,
+    result_summary: {
+      status: "succeeded",
+      raw_output: "RAW_TOOL_OUTPUT_SHOULD_NOT_RENDER",
+    },
+    error_code: null,
+    audit_id: "audit-1",
+    approval_id: null,
+  },
+  {
+    id: "tc-2",
+    run_id: "e2e-run-detail",
+    attempt_token: "attempt-token-1",
+    step: 2,
+    tool_name: "query_sql",
+    tool_version: "1.0.0",
+    args_hash: "hash-2",
+    args_summary: { sql: "select 1" },
+    status: "awaiting_approval",
+    policy_rule_id: "rule-2",
+    policy_rule_version: 1,
+    policy_effect: "require_approval",
+    reason_code: "approval_required",
+    started_at: null,
+    finished_at: null,
+    latency_ms: null,
+    output_bytes: null,
+    result_summary: null,
+    error_code: "approval_required",
+    audit_id: "audit-2",
+    approval_id: "approval-1",
+  },
+];
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -97,36 +226,92 @@ function filterRuns(url) {
 }
 
 async function handleApi(req, res, url) {
-  if (url.pathname !== "/api/runs" || req.method !== "GET") {
+  if (req.method !== "GET") {
     sendJson(res, 404, { error: { code: "not_found", message: "Unknown mock endpoint." } });
     return;
   }
-  const agentName = url.searchParams.get("agent_name");
-  if (agentName === "api-down") {
-    sendJson(res, 503, {
-      error: { code: "api_unavailable", message: "API is temporarily unavailable." },
+  if (url.pathname === "/api/runs") {
+    const agentName = url.searchParams.get("agent_name");
+    if (agentName === "api-down") {
+      sendJson(res, 503, {
+        error: { code: "api_unavailable", message: "API is temporarily unavailable." },
+      });
+      return;
+    }
+    if (agentName === "empty-agent") {
+      sendJson(res, 200, { items: [], limit: 20, offset: 0, count: 0 });
+      return;
+    }
+    if (agentName === "api-flaky") {
+      const cookie = req.headers.cookie ?? "";
+      if (!cookie.includes("e2e_flaky=seen")) {
+        sendJson(
+          res,
+          503,
+          { error: { code: "api_unavailable", message: "API is temporarily unavailable." } },
+          { "Set-Cookie": "e2e_flaky=seen; Path=/; SameSite=Lax" }
+        );
+        return;
+      }
+      sendJson(res, 200, filterRuns(new URL("http://127.0.0.1/api/runs")));
+      return;
+    }
+    sendJson(res, 200, filterRuns(url));
+    return;
+  }
+
+  const detailMatch = url.pathname.match(/^\/api\/runs\/([^/]+)(\/events|\/tool-calls)?$/);
+  if (detailMatch) {
+    const runId = decodeURIComponent(detailMatch[1]);
+    const suffix = detailMatch[2] ?? "";
+    if (!DETAIL_RUN_IDS.has(runId)) {
+      sendJson(res, 404, {
+        error: { code: "run_not_found", message: `run ${runId} not found` },
+      });
+      return;
+    }
+    if (suffix === "") {
+      sendJson(res, 200, detailRun(runId));
+      return;
+    }
+    if (suffix === "/tool-calls") {
+      sendJson(res, 200, {
+        run_id: runId,
+        items: DETAIL_TOOL_CALLS.map((call) => ({ ...call, run_id: runId })),
+        count: DETAIL_TOOL_CALLS.length,
+      });
+      return;
+    }
+    if (runId === "e2e-run-partial") {
+      const cookie = req.headers.cookie ?? "";
+      if (!cookie.includes("e2e_detail_flaky=seen")) {
+        sendJson(
+          res,
+          503,
+          { error: { code: "internal_error", message: "events temporarily unavailable" } },
+          { "Set-Cookie": "e2e_detail_flaky=seen; Path=/; SameSite=Lax" }
+        );
+        return;
+      }
+      sendJson(res, 200, {
+        items: DETAIL_EVENTS.slice(0, 2),
+        limit: 100,
+        offset: 0,
+        count: 2,
+      });
+      return;
+    }
+    // Deliberately shuffled: the console must render strictly by seq.
+    sendJson(res, 200, {
+      items: [DETAIL_EVENTS[3], DETAIL_EVENTS[0], DETAIL_EVENTS[2], DETAIL_EVENTS[1]],
+      limit: 100,
+      offset: 0,
+      count: DETAIL_EVENTS.length,
     });
     return;
   }
-  if (agentName === "empty-agent") {
-    sendJson(res, 200, { items: [], limit: 20, offset: 0, count: 0 });
-    return;
-  }
-  if (agentName === "api-flaky") {
-    const cookie = req.headers.cookie ?? "";
-    if (!cookie.includes("e2e_flaky=seen")) {
-      sendJson(
-        res,
-        503,
-        { error: { code: "api_unavailable", message: "API is temporarily unavailable." } },
-        { "Set-Cookie": "e2e_flaky=seen; Path=/; SameSite=Lax" }
-      );
-      return;
-    }
-    sendJson(res, 200, filterRuns(new URL("http://127.0.0.1/api/runs")));
-    return;
-  }
-  sendJson(res, 200, filterRuns(url));
+
+  sendJson(res, 404, { error: { code: "not_found", message: "Unknown mock endpoint." } });
 }
 
 async function serveStatic(res, pathname) {
