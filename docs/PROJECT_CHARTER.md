@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Owner | Nguyen Hong Nhat Long |
-| Repository status | M1 complete and verified; M2 in progress (6/14 tasks) |
+| Repository status | M1-M6 complete (95/95 tasks, 6/6 milestone gates); `v0.1.0` released 2026-12-24 as **not production-ready** (accepted risks and gaps in `reports/final_verification.md`) |
 | Roadmap | [ROADMAP.md](../ROADMAP.md) |
 | Evidence index | [reports/README.md](../reports/README.md) |
 

@@ -33,16 +33,44 @@ A milestone gate requires **every dimension >= 2**, and core dimensions (D1, D3,
 | D9 | Docs & claims honesty | README claims link to reports; Spec-vs-reality filled; limitations prominent, no `production-ready` | a number with no report; omitted known failure; docs drift from behavior |
 | D10 | Ownership & communication | small commits, PR descriptions with measured/what-broke/next; clean code | one giant commit; ignoring failing tests; unexplained shortcuts |
 
-## Current self-score (2026-12-17, M1 complete; M2-T01..T06 done)
+## Final self-score (2026-12-24, M1-M6 complete; `v0.1.0` released)
 
 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 | D10 |
 |---|---|---|---|---|---|---|---|---|---|
-| 3 | 3 | 3 | 3 | 3 | 1 | 1 | 1 | 3 | 3 |
+| 3 | 3 | 4 | 3 | 3 | 3 | 3 | 3 | 4 | 3 |
 
-M1 gives evidence for guarded concurrency, idempotency, real PostgreSQL/Redis integration and
-compose smoke; M2-T03/T04/T06 give evidence for sandbox isolation, bounded output and manifest
-safety. D6 (observability) waits for M3; D7 (performance measurement) waits for the M2 benchmark
-report; D8 (operations) waits for M6. Scores move only with evidence in `reports/`.
+Evidence by dimension (from committed artifacts only):
+
+- **D1 (3):** product goals, non-goals and milestone sequence in `PROJECT_CHARTER.md`;
+  scope held to the six milestones (no M7 or unscoped feature added).
+- **D2 (3):** designs 001-006, ADRs 001-010, exact API/data contracts, failure tables and
+  `Spec vs reality` sections (`reports/release_review.md` §3).
+- **D3 (4):** PostgreSQL-authoritative state, guarded `UPDATE ... WHERE status/row_version/
+  attempt_token`, idempotency key + canonical fingerprint, fencing and stale-writer tests on
+  real PG16 (`tests/integration/test_postgres_repository.py`, `test_zombie_postgres.py`).
+- **D4 (3):** 654 non-integration (649 passed, 5 Windows skips; CI Linux passes all), 86
+  integration, 45 Vitest + 22 Playwright; CI gates G1-G5 green, nightly/release green;
+  known limits: compose smoke uses inert `EchoRunner`, no paid-provider integration.
+- **D5 (3):** threat model 28/28 final (24 mitigated, 4 accepted with reasons), fail-closed
+  policy, one-time approvals, sandbox non-root/no-network/read-only rootfs, secret-free
+  images; accepted risks stay explicit (no API auth, dev-grade K8s DB Secret).
+- **D6 (3):** structured run_events + SSE, OTel span tree with traceparent through queue,
+  low-cardinality Prometheus metrics, JSON logs with redaction and sanitised audit
+  (`reports/m3-observability.md`).
+- **D7 (3):** reproducible profiling (cProfile/py-spy) and full 20k-50k benchmark matrix with
+  named baselines; target speedup **not met** and reported honestly
+  (`reports/snapshot_benchmark.md`); load/chaos measured with misses visible.
+- **D8 (3):** clean start 45.3 s, runbook sections exercised, rollback drill ready 7.91 s /
+  redeploy 15.27 s with history unchanged, K8s kind apply 30.6/51.9 s, release workflow
+  run `51583902850` published `v0.1.0` with verified checksums (`reports/final_verification.md`).
+- **D9 (4):** README links every number to a report; 15/15 gate reports complete; known gaps
+  and accepted risks prominent; no production-ready or speedup claim; stale working-doc
+  statuses corrected on 2026-12-24.
+- **D10 (3):** small committed slices, bug log, threat/design review, demo and release notes;
+  solo repository, so no external reviewer evidence yet.
+
+All core dimensions (D3, D4, D9, and the M6 gate core D8/D9/D5) are >= 3. Scores move only with
+evidence in `reports/`; post-release risks remain listed in `reports/final_verification.md`.
 
 ## Gate expectations by milestone
 

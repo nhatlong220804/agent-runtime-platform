@@ -10,6 +10,14 @@ semantic-version release, `v0.1.0` (2026-12-24).
 > [`reports/release_review.md`](reports/release_review.md); release notes are generated from
 > those reports by `.github/workflows/release.yml`.
 
+### Docs cleanup - stale working-doc statuses aligned with M6 completion (2026-12-24)
+
+- Updated `docs/PROJECT_CHARTER.md` repository status (M1-M6 complete; `v0.1.0` released as
+  not production-ready), `docs/REVIEW_RUBRIC.md` final self-score with per-dimension evidence,
+  `docs/CLAIMS_REGISTER.md` C-01/C-02/C-03/C-05 graduated to measured (POST p95 miss kept
+  visible), `docs/architecture.md` M6 heading + completion summary, and `ROADMAP.md` delivery
+  log heading. No code or test changes (654 non-integration: 649 passed, 5 Windows skips).
+
 ### Final verification, cleanup and release - M6-T13 (2026-12-24)
 
 - `reports/final_verification.md` complete: verification matrix (654 non-integration with 649

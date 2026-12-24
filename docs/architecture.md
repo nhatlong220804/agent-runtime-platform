@@ -364,7 +364,7 @@ transitions raise `InvalidTransition`; they never return success.
   ADR 008/009 accepted, design 005 Spec vs reality filled; 3 new smoke unit tests = 619
   non-integration + 86 integration, 45 Vitest + 22 Playwright unchanged. M5 gate 8/8 passed.
 
-## Production delivery (M6 in progress - M6-T01 complete)
+## Production delivery (M6 complete - `v0.1.0` released, not production-ready)
 
 - M6-T01 finalizes compose: `migrate` one-shot job (`alembic upgrade head`) gates
   `api`/`worker`/`diff-worker`; healthchecks cover postgres (`pg_isready`), redis
@@ -379,7 +379,10 @@ transitions raise `InvalidTransition`; they never return success.
   no-cache rebuild 25.7 s + start 18.7 s to all six services healthy + smoke 0.8 s =
   45.3 s (<=10 min, base images warm; cached 23.1 s + 0.8 s); recorded in
   `reports/clean_start.md`. Compose smoke still uses the inert `EchoRunner` (sandbox
-  runner in compose not claimed). Next is M6-T02 (image audit).
+  runner in compose not claimed). M6-T02..T13 then completed image audit, K8s kind apply,
+  CI gates G1-G7, SLO fill, runbook exercise, rollback drill, threat/design review, README +
+  narrated demo, final verification/cleanup and the `v0.1.0` release (15/15 gate reports
+  complete; release workflow run `51583902850` success with verified tar.gz checksums).
 
 ## Trust zones and boundaries
 

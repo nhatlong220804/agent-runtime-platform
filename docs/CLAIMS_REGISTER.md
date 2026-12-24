@@ -7,15 +7,15 @@ from memory.
 
 > Rule of thumb: if you cannot link the report line, you cannot say the number.
 
-## Planned claims (all currently unmeasured)
+## Claim status (all graduated by 2026-12-24, `v0.1.0`)
 
 | ID | Claim (planned wording) | Milestone | Metric definition | Evidence required | Threshold / target | Status |
 |---|---|---|---|---|---|---|
-| C-01 | Runs survive worker crash; recovery observed in measured time | M3 | kill epoch → reaper requeue epoch ms | `reports/chaos.md` raw timeline | < 60 s target; actual recorded | unmeasured |
-| C-02 | API p95 control-plane latency under 30-50 concurrent runs | M3 | HTTP p95 of `GET /runs`, `GET /runs/{id}`, `POST /runs` | `reports/load_test.md` + raw JSON | <= 150-200 ms target; measured value recorded | unmeasured |
-| C-03 | Event history query 100k events under 200 ms | M3 | p95 of `GET /runs/{id}/events?after_seq&limit` and filtered list | `reports/event_query.md` + EXPLAIN | < 200 ms | unmeasured |
+| C-01 | Runs survive worker crash; recovery observed in measured time | M3 | kill epoch → reaper requeue epoch ms | `reports/chaos.md` raw timeline | < 60 s target; actual recorded | measured - worker kill recovery 40.565 s, zombie rejected 40.350 s (< 60 s met); Redis restart reconciled 4 lost jobs once attempt 1 in 26.451 s; DB outage 503/live 200 recovered 0.444 s; duplicate scheduler one cron run; `reports/chaos.md`, `reports/heavy_ci.md` |
+| C-02 | API p95 control-plane latency under 30-50 concurrent runs | M3 | HTTP p95 of `GET /runs`, `GET /runs/{id}`, `POST /runs` | `reports/load_test.md` + raw JSON | <= 150-200 ms target; measured value recorded | measured, target partially missed - 0 errors, 30/30 + 50/50 succeeded; GET `/runs` p95 16.26/26.16 ms and GET `/runs/{id}` p95 13.61/23.27 ms met; POST `/runs` p95 469.31/695.40 ms **missed** 150-200 ms target (kept visible); `reports/load_test.md` |
+| C-03 | Event history query 100k events under 200 ms | M3 | p95 of `GET /runs/{id}/events?after_seq&limit` and filtered list | `reports/event_query.md` + EXPLAIN | < 200 ms | measured - 5,000 runs / 100,000 events, six scenarios p95 6.9-11.6 ms (< 200 ms met), index plans confirmed; `reports/event_query.md` |
 | C-04 | Snapshot/restore speedup vs naive copy on 20k-50k files | M2 | p50/p95 wall time vs copy/tar baselines, same dataset/cache/hardware | `reports/snapshot_benchmark.md` + raw JSON + profile | >= 40-60% target; actual + workloads where it loses | measured — target NOT met: incremental_warm snapshot ~31–35% faster than copy but slower than tar; cold dedup/parallel and all CAS restore paths slower than copy/tar; tar fastest baseline; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); full matrix in `reports/snapshot_benchmark.md`, raw `reports/local/bench-matrix/` |
-| C-05 | Content-addressed dedup ratio on dataset | M2 | `1 - unique_blobs / files` | benchmark report | dataset property, not perf claim | unmeasured |
+| C-05 | Content-addressed dedup ratio on dataset | M2 | `1 - unique_blobs / files` | benchmark report | dataset property, not perf claim | measured property - dedup stored bytes equal unique content; at 70% duplicate 50k dataset stored bytes are 70.5% less than copy; `reports/snapshot_benchmark.md` |
 | C-06 | Two-layer write guard on MCP server (statement validation + mode=ro) | existing `mcp-sql-agent` (prior) | tests asserting rejection | prior repo test output (not this repo) | — | measured elsewhere (link prior repo if used) |
 | C-07 | Adversarial matrix: every threat row expected outcome achieved | M4 | expected vs actual per row | `reports/policy_adversarial.md` | 100% rows | measured - 18/18 rows (100%) incl. real `search_policy` prompt injection (M4-T16); evidence `reports/policy_adversarial.md` |
 | C-08 | Policy evaluation latency (decision step, no provider call) | M4 | p50/p95 | `reports/policy_adversarial.md` | reported | measured - 500 in-process evaluations, 2 rules, Windows 11/Python 3.12.10: p50 0.0162 ms / p95 0.0200 ms (max 0.0730 ms), <10 ms budget |
