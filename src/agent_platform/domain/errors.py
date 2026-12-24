@@ -155,5 +155,9 @@ class TriggerKeyExists(Exception):
     """Internal: raised by a repository when a non-null trigger_key already exists."""
 
 
+class AgentVersionConflict(Exception):
+    """Internal: raised by a repository on duplicate (agent_id, version)."""
+
+
 class RepositoryUnavailable(Exception):
     """Internal: raised when the database cannot be reached."""

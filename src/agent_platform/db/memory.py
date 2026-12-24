@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import threading
+import uuid
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -16,6 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from ..domain.errors import (
+    AgentVersionConflict,
     ApprovalExists,
     BudgetExists,
     IdempotencyKeyExists,
@@ -31,6 +33,7 @@ from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
 from ..model.contracts import ModelCall, RunBudget
 from ..policy.approvals import Approval
 from ..policy.contracts import PolicyRule
+from ..versions.contracts import Agent, AgentVersion
 
 
 def _clone_run(run: Run) -> Run:
@@ -51,6 +54,8 @@ class InMemoryRepository:
         self._run_budgets: dict[str, RunBudget] = {}
         self._model_calls: dict[str, ModelCall] = {}
         self._audit_events: dict[str, AuditEvent] = {}
+        self._agents: dict[str, Agent] = {}
+        self._agent_versions: dict[str, AgentVersion] = {}
         self.healthy = True
 
     def ping(self) -> bool:
@@ -218,6 +223,60 @@ class InMemoryRepository:
                 tools = [tool for tool in tools if tool.name == name]
             tools.sort(key=lambda tool: (tool.server_id, tool.name, tool.version, tool.id))
             return [copy.deepcopy(tool) for tool in tools]
+
+    # -- M5 agent/version registry ---------------------------------------
+
+    def get_agent_by_name(self, name: str) -> Agent | None:
+        with self._lock:
+            for agent in self._agents.values():
+                if agent.name == name:
+                    return copy.deepcopy(agent)
+            return None
+
+    def ensure_agent(self, name: str, created_at: datetime) -> Agent:
+        with self._lock:
+            for agent in self._agents.values():
+                if agent.name == name:
+                    return copy.deepcopy(agent)
+            agent = Agent(id=str(uuid.uuid4()), name=name, created_at=created_at)
+            self._agents[agent.id] = agent
+            return copy.deepcopy(agent)
+
+    def create_agent_version(self, version: AgentVersion) -> AgentVersion:
+        with self._lock:
+            for existing in self._agent_versions.values():
+                if (
+                    existing.agent_id == version.agent_id
+                    and existing.version == version.version
+                ):
+                    raise AgentVersionConflict(
+                        f"agent version {version.version} already exists"
+                    )
+            stored = copy.deepcopy(version)
+            self._agent_versions[stored.id] = stored
+            return copy.deepcopy(stored)
+
+    def get_agent_version(self, version_id: str) -> AgentVersion | None:
+        with self._lock:
+            version = self._agent_versions.get(version_id)
+            return copy.deepcopy(version) if version is not None else None
+
+    def list_agent_versions(self, agent_id: str) -> list[AgentVersion]:
+        with self._lock:
+            versions = [
+                version
+                for version in self._agent_versions.values()
+                if version.agent_id == agent_id
+            ]
+            versions.sort(key=lambda item: (item.created_at, item.version, item.id))
+            return [copy.deepcopy(version) for version in versions]
+
+    def find_tool_definition(self, name: str, version: str) -> ToolDefinition | None:
+        with self._lock:
+            for tool in self._tool_definitions.values():
+                if tool.name == name and tool.version == version:
+                    return copy.deepcopy(tool)
+            return None
 
     # -- M4 policy rules, tool calls and audit ----------------------------
 

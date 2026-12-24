@@ -38,6 +38,7 @@ from ..policy.service import PolicyService
 from ..service.queue import Queue, RQQueue
 from ..service.runs import RunService
 from ..service.schedules import ScheduleService
+from ..versions.service import VersionService
 from .approvals import build_approvals_router
 from .audit import build_audit_router
 from .budgets import build_budgets_router
@@ -55,6 +56,7 @@ from .schemas import (
     to_run_out,
 )
 from .tool_calls import build_tool_calls_router
+from .versions import build_versions_router
 from .webhooks import build_webhook_router
 
 SQL_UNAVAILABLE = "database_unavailable"
@@ -95,6 +97,7 @@ def create_app(
 
     service = RunService(repository, clock, settings, metrics=metrics)
     schedule_service = ScheduleService(repository, clock, settings)
+    version_service = VersionService(repository, clock)
     if mcp_adapter is None:
         from ..mcp.adapters.stdio import StdioMcpAdapter
 
@@ -143,6 +146,7 @@ def create_app(
     app.state.clock = clock
     app.state.service = service
     app.state.schedule_service = schedule_service
+    app.state.version_service = version_service
     app.state.mcp_registry = mcp_registry
     app.state.policy_service = policy_service
     app.state.approval_service = approval_service
@@ -293,6 +297,7 @@ def create_app(
         return to_run_out(service.cancel_run(_require_uuid(run_id)))
 
     app.include_router(build_schedule_router(service=schedule_service))
+    app.include_router(build_versions_router(service=version_service))
     app.include_router(build_mcp_router(registry=mcp_registry))
     app.include_router(build_policies_router(service=policy_service))
     app.include_router(build_approvals_router(service=approval_service))

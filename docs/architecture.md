@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry migration; diff/console next]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API; diff/console next]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01)
+## Version diff and console (M5, in progress - M5-T01..T02)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -258,9 +258,16 @@ transitions raise `InvalidTransition`; they never return success.
 - PostgreSQL trigger `trg_agent_versions_immutable` (`prevent_agent_version_mutation`) rejects
   UPDATE/DELETE on `agent_versions` so version configs are immutable; downgrade drops only M5
   objects/column and preserves M1-M4 run history.
-- Planned M5-T02..T13: version API (`config_hash`), fixture-set loader, diff worker and
-  paired compare/provenance, read-only React/TypeScript console + Playwright e2e, real
-  two-version comparison and reports.
+- M5-T02 adds the immutable version registry API (`api/versions.py`, `versions/`):
+  `POST /agents/{name}/versions`, `GET /agents/{name}/versions`, `GET /agent-versions/{id}`.
+  `config_hash = sha256(canonical_json({version, model, prompt_ref, tools, settings}))`;
+  tools stored sorted by `(name, version)`, settings canonical JSON <=16 KiB, max 64 tools.
+  `prompt_ref` is content-addressed `sha256:<64 lowercase hex>` over prompt text (text is not
+  stored); tool refs must match M4 `tool_definitions`; duplicate `(agent, version)` 409
+  `version_exists`; unknown agent/version 404; no mutation routes.
+- Planned M5-T03..T13: fixture-set loader, diff worker and paired compare/provenance,
+  read-only React/TypeScript console + Playwright e2e, real two-version comparison and
+  reports.
 
 ## Trust zones and boundaries
 

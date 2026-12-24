@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M5-T01 complete (1/13 tasks): registry migration `0010_m5_registry` (`agents`, immutable `agent_versions` via PG trigger, `fixture_sets`, `fixtures`, `diff_jobs`, `diff_items`, nullable `runs.agent_version_id` FK) |
+| Status | in progress - M5-T01..T02 complete (2/13 tasks): registry migration `0010_m5_registry` (`agents`, immutable `agent_versions` via PG trigger, `fixture_sets`, `fixtures`, `diff_jobs`, `diff_items`, nullable `runs.agent_version_id` FK) + version registry API (`POST/GET /agents/{name}/versions`, `GET /agent-versions/{id}`, canonical `config_hash`, content-addressed `prompt_ref`, M4 tool-definition references, 409 duplicate, 404 unknown) |
 | Milestone | M5 of 6 |
 | Objective | Compare two agent versions with explainable regressions and expose run diagnostics through a safe, small console |
 | Dependencies | M1-M4 gates passed |

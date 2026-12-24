@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01 implemented - migration `0010_m5_registry`; 1/13 tasks) |
+| Status | in progress (M5-T01..T02 implemented - migration `0010_m5_registry`, version registry API; 2/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -192,6 +192,20 @@ M5-T01 implements the registry portion of this contract in migration `0010_m5_re
 exclusions remain explicit) and nullable `runs.agent_version_id` FK to `agent_versions`
 (`ON DELETE SET NULL`). ORM rows mirror the contract; 2 PostgreSQL migration/immutability
 tests verify upgrade/downgrade, constraints and trigger behaviour.
+
+M5-T02 adds the version registry API (`src/agent_platform/versions/`, `api/versions.py`):
+`POST /agents/{name}/versions` (201), `GET /agents/{name}/versions` (`{items, count}` ordered
+by `created_at`, `version`, `id`) and `GET /agent-versions/{id}` (full config + `config_hash`
++ `created_at`). `config_hash` is computed over the canonical config with tools normalized and
+sorted by `(name, version)`; settings are canonical JSON (object key order irrelevant), max
+64 tools and 16 KiB of settings. Error contract: duplicate `(agent_id, version)` -> 409
+`version_exists` (even with an identical body), unknown agent list -> 404 `agent_not_found`,
+unknown/malformed version id -> 404 `agent_version_not_found`, unknown tool reference -> 422
+`tool_reference_unknown`, invalid fields -> 422 `invalid_request`. Prompting convention:
+`prompt_ref` is content-addressed `sha256:<64 lowercase hex>` over the UTF-8 prompt text
+(`prompt_ref_for_text`); prompt text itself is not persisted. Each tool reference is exactly
+`{name, version}` and must match an M4 `tool_definitions` row. Versions expose no mutation
+routes (the PostgreSQL trigger also rejects UPDATE/DELETE on stored rows).
 
 ### 5.4 Failure modes
 

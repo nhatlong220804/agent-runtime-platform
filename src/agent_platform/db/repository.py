@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..domain.errors import (
+    AgentVersionConflict,
     ApprovalExists,
     BudgetExists,
     IdempotencyKeyExists,
@@ -28,7 +29,10 @@ from ..mcp.contracts import AuditEvent, McpServer, ToolCall, ToolDefinition
 from ..model.contracts import ModelCall, RunBudget
 from ..policy.approvals import Approval
 from ..policy.contracts import PolicyRule
+from ..versions.contracts import Agent, AgentVersion
 from .models import (
+    AgentRow,
+    AgentVersionRow,
     ApprovalRow,
     AuditEventRow,
     McpServerRow,
@@ -83,6 +87,25 @@ def row_to_run(row: RunRow) -> Run:
         lease_expires_at=row.lease_expires_at,
         trace_id=row.trace_id,
         state=row.state or {},
+    )
+
+
+def row_to_agent(row: AgentRow) -> Agent:
+    return Agent(id=row.id, name=row.name, created_at=row.created_at)
+
+
+def row_to_agent_version(row: AgentVersionRow, agent_name: str) -> AgentVersion:
+    return AgentVersion(
+        id=row.id,
+        agent_id=row.agent_id,
+        agent_name=agent_name,
+        version=row.version,
+        model=row.model,
+        prompt_ref=row.prompt_ref,
+        tools=list(row.tools or []),
+        settings=dict(row.settings or {}),
+        config_hash=row.config_hash,
+        created_at=row.created_at,
     )
 
 
@@ -677,6 +700,113 @@ class SqlRepository:
                 .all()
             )
             return [row_to_policy_rule(row) for row in rows]
+
+    # -- M5 agent/version registry ---------------------------------------
+
+    def get_agent_by_name(self, name: str) -> Agent | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(AgentRow).where(AgentRow.name == name)
+            ).scalar_one_or_none()
+            return row_to_agent(row) if row is not None else None
+
+    def ensure_agent(self, name: str, created_at: datetime) -> Agent:
+        with self._sf() as session:
+            row = session.execute(
+                select(AgentRow).where(AgentRow.name == name)
+            ).scalar_one_or_none()
+            if row is not None:
+                return row_to_agent(row)
+            row = AgentRow(id=str(uuid.uuid4()), name=name, created_at=created_at)
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                existing = session.execute(
+                    select(AgentRow).where(AgentRow.name == name)
+                ).scalar_one()
+                return row_to_agent(existing)
+            session.refresh(row)
+            return row_to_agent(row)
+
+    def create_agent_version(self, version: AgentVersion) -> AgentVersion:
+        with self._sf() as session:
+            row = AgentVersionRow(
+                id=version.id,
+                agent_id=version.agent_id,
+                version=version.version,
+                model=version.model,
+                prompt_ref=version.prompt_ref,
+                tools=version.tools,
+                settings=version.settings,
+                config_hash=version.config_hash,
+                created_at=version.created_at,
+            )
+            session.add(row)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                orig = exc.orig
+                diag = getattr(orig, "diag", None)
+                constraint = getattr(diag, "constraint_name", None) or ""
+                if "uq_agent_versions_agent_version" in f"{constraint} {orig}":
+                    raise AgentVersionConflict(
+                        f"agent version {version.version} already exists"
+                    ) from exc
+                raise
+            session.refresh(row)
+            return row_to_agent_version(row, version.agent_name)
+
+    def get_agent_version(self, version_id: str) -> AgentVersion | None:
+        try:
+            uuid.UUID(str(version_id))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self._sf() as session:
+            result = session.execute(
+                select(AgentVersionRow, AgentRow.name)
+                .join(AgentRow, AgentVersionRow.agent_id == AgentRow.id)
+                .where(AgentVersionRow.id == version_id)
+            ).first()
+            if result is None:
+                return None
+            return row_to_agent_version(result[0], result[1])
+
+    def list_agent_versions(self, agent_id: str) -> list[AgentVersion]:
+        try:
+            uuid.UUID(str(agent_id))
+        except (ValueError, TypeError, AttributeError):
+            return []
+        with self._sf() as session:
+            rows = session.execute(
+                select(AgentVersionRow, AgentRow.name)
+                .join(AgentRow, AgentVersionRow.agent_id == AgentRow.id)
+                .where(AgentVersionRow.agent_id == agent_id)
+                .order_by(
+                    AgentVersionRow.created_at.asc(),
+                    AgentVersionRow.version.asc(),
+                    AgentVersionRow.id.asc(),
+                )
+            ).all()
+            return [row_to_agent_version(row[0], row[1]) for row in rows]
+
+    def find_tool_definition(self, name: str, version: str) -> ToolDefinition | None:
+        with self._sf() as session:
+            row = session.execute(
+                select(ToolDefinitionRow)
+                .where(
+                    ToolDefinitionRow.name == name,
+                    ToolDefinitionRow.version == version,
+                )
+                .order_by(
+                    ToolDefinitionRow.server_id.asc(),
+                    ToolDefinitionRow.id.asc(),
+                )
+                .limit(1)
+            ).scalar_one_or_none()
+            return row_to_tool_definition(row) if row is not None else None
 
     # -- run budgets and model calls --------------------------------------
 

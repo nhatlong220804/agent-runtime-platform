@@ -105,9 +105,13 @@ affected milestone.
 
 | Setting / rule | Default | Notes |
 |---|---|---|
-| Agent version immutability | PostgreSQL trigger `trg_agent_versions_immutable` | UPDATE/DELETE on `agent_versions` rejected (`23514`); create a new version instead; unique `(agent_id, version)`; config hash formula (T02) `sha256(canonical_json({version, model, prompt_ref, tools, settings}))` |
+| Agent version immutability | PostgreSQL trigger `trg_agent_versions_immutable` | UPDATE/DELETE on `agent_versions` rejected (`23514`); create a new version instead; unique `(agent_id, version)`; versions expose no mutation routes (PUT/PATCH/DELETE -> 405) |
 | Registry tables | migration `0010_m5_registry` | `agents` (unique name), `agent_versions`, `fixture_sets` (`hash` content hash), `fixtures` (unique `(set_id, name)`), `diff_jobs` (status `queued|running|succeeded|failed`), `diff_items` (unique `(diff_id, fixture_id)`, JSONB flags/explanation codes, nullable cost/tokens/outcomes, exclusion fields), nullable `runs.agent_version_id` FK set null |
 | Diff item run ids | UUID nullable, no FK | Missing/invalid runs are explicit exclusions (`excluded_side`/`exclusion_reason`), never silent zero-success rows |
+| Agent version API (M5-T02) | `POST /agents/{name}/versions`, `GET /agents/{name}/versions`, `GET /agent-versions/{id}` | POST 201 returns `id, agent_id, agent_name, version, model, prompt_ref, tools, settings, config_hash, created_at`; duplicate `(agent_id, version)` -> 409 `version_exists` even with identical body; list `{items, count}` ordered `(created_at, version, id)`, unknown agent 404 `agent_not_found`; unknown/malformed version id 404 `agent_version_not_found`; no PUT/PATCH/DELETE (405) |
+| Version config hash | `sha256(canonical_json({version, model, prompt_ref, tools, settings}))` | Tools stored sorted by `(name, version)` and limited to 64 refs; settings must be a JSON object <= 16 KiB canonical JSON, no NaN/Infinity; object key order irrelevant; same semantic config -> same hash (agent name is not part of the hash) |
+| Prompt reference convention | `sha256:<64 lowercase hex>` | `prompt_ref_for_text` hashes UTF-8 prompt text; only the reference is stored, never prompt text; other forms (plain text, uppercase hex, wrong length) -> 422 |
+| Tool list references | exactly `{name, version}` | Each reference must match an M4 `tool_definitions` row (`find_tool_definition`); unknown tool/version -> 422 `tool_reference_unknown`; duplicate refs or extra fields -> 422; failed create leaves no agent row |
 
 ## Security
 

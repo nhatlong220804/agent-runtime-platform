@@ -123,7 +123,12 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   unpaginated in M4, so scope it with `run_id` before exporting large histories.
 - Version registry (M5): `agent_versions` rows are immutable (PostgreSQL trigger rejects
   UPDATE/DELETE); to change model/prompt/tools/settings create a new version instead of editing
-  in SQL. Downgrade `0010_m5_registry -> 0009_m4_budgets` drops only M5 tables and the nullable
+  in SQL. Register via `POST /agents/{name}/versions` (duplicate version returns 409
+  `version_exists`), inspect with `GET /agents/{name}/versions` or `GET /agent-versions/{id}`.
+  `prompt_ref` is `sha256:<64 lowercase hex>` over the prompt text (the prompt text itself is
+  not stored); each tool ref `{name, version}` must already exist in M4 `tool_definitions`, so
+  discover tools first if the call returns 422 `tool_reference_unknown`. Downgrade
+  `0010_m5_registry -> 0009_m4_budgets` drops only M5 tables and the nullable
   `runs.agent_version_id` column; M1-M4 run history is preserved.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status

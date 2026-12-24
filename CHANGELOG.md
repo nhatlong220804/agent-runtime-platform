@@ -5,6 +5,35 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T02 immutable agent version API: config hash, prompt refs, tool references (2026-12-24)
+
+- `src/agent_platform/versions/` (`contracts.py`, `errors.py`, `service.py`):
+  - `AgentVersion` + `version_config_hash` = SHA-256 over canonical
+    `{version, model, prompt_ref, tools, settings}`; tools normalized and sorted by
+    `(name, version)`; settings canonical JSON object (<= 16 KiB, no NaN/Infinity); max 64
+    tools.
+  - Prompting convention: `prompt_ref_for_text` returns content-addressed
+    `sha256:<64 lowercase hex>` over UTF-8 prompt text; other forms rejected 422; prompt
+    text is never stored on the version row.
+  - Tool entries are exactly `{name, version}` and must match an M4 `tool_definitions` row
+    (`find_tool_definition`); unknown reference 422 `tool_reference_unknown`, duplicates 422.
+  - `VersionService.create_version` reuses/creates the agent row (`ensure_agent`), rejects
+    duplicate `(agent_id, version)` 409 `version_exists`; `list_versions` 404
+    `agent_not_found`; `get_version` 404 `agent_version_not_found` for unknown/malformed ids.
+- SQL + in-memory repository methods: `get_agent_by_name`, `ensure_agent`,
+  `create_agent_version`, `get_agent_version`, `list_agent_versions` (ordered
+  `created_at, version, id`), `find_tool_definition`; internal `AgentVersionConflict`.
+- `api/versions.py` + app wiring: `POST /agents/{name}/versions` 201, `GET
+  /agents/{name}/versions` `{items, count}`, `GET /agent-versions/{id}`; no mutation routes.
+- Tests: `tests/unit/test_versions_service.py` (5: hash stability/sensitivity, prompt ref
+  convention, create/list/get/duplicate/404s, tool references, validation),
+  `tests/api/test_versions_api.py` (4 contracts), `tests/integration/test_versions_postgres.py`
+  (1 PG: persistence, duplicate 409, unknown tool 422, list/get, second service read). Full
+  local: 539 non-integration (534 passed, 5 Windows-only skips), 82 integration, ruff clean.
+- Docs: design 005 status/API contract, milestone M5, TASK_BOARD (M5 2/13, total 71/95),
+  STATUS, README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes
+  Vietnamese log + M5 pattern row, sessions/M5.
+
 ### Added - M5-T01 registry migration: agents, immutable versions, fixtures and diffs (2026-12-24)
 
 - `migrations/versions/0010_m5_registry.py` + ORM rows `AgentRow`, `AgentVersionRow`,
