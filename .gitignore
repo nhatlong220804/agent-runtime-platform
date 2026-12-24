@@ -25,6 +25,8 @@ logs/
 workspace-store/
 store/
 data/
+!src/agent_platform/fixtures/data/
+!src/agent_platform/fixtures/data/*.jsonl
 
 # Env / secrets
 .env
