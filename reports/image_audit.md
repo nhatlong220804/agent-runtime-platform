@@ -26,6 +26,10 @@
 Compose service images are also digest-pinned: `postgres:16-alpine@sha256:32d89e53...`,
 `redis:7-alpine@sha256:7f7d30b7...`, `prom/prometheus:v2.55.1@sha256:2659f4c2...` (application,
 worker, diff-worker, migrate and console are locally built from the Dockerfiles above).
+M6-T09 changed the locally built compose images to `agent-platform:${APP_TAG:-dev}` and
+`agent-platform-console:${APP_TAG:-dev}` so the same `APP_TAG` can pin a previous release for
+rollback; third-party base images remain digest-pinned (`tests/unit/test_image_audit.py` checks
+those plus Dockerfile bases).
 
 ### Build and image inspection results
 
@@ -62,8 +66,10 @@ worker, diff-worker, migrate and console are locally built from the Dockerfiles 
 registration checks); `scripts/smoke.py` exited 0 (`smoke: ok`, `console smoke: ok`).
 Unit tests `tests/unit/test_image_audit.py` (4) assert multi-stage structure, digest pinning,
 non-root final user, no build args/secret-like ENV/broad COPY, and dockerignore entries;
-`tests/unit/test_compose_config.py` (3) now also requires every compose `image:` to carry a
-`@sha256:` digest and all six services to become healthy.
+`tests/unit/test_compose_config.py` also requires compose health/capabilities and the
+`APP_TAG` image naming; `tests/unit/test_image_audit.py` requires compose third-party images
+(every `image:` except the two locally built `${APP_TAG}` names) to carry `@sha256:` digests
+(M6-T09 adjustment).
 
 ## 2. Worse than expected
 
@@ -118,5 +124,4 @@ non-root final user, no build args/secret-like ENV/broad COPY, and dockerignore 
 - [x] `docker history` has no secrets — 0 hits across 21 (app) and 34 (console) entries
 - [x] multi-stage, minimal runtime layers — builder virtualenv copied into clean runtime;
       console build stage produces `dist/` served by nginx-unprivileged
-- [x] pinned base digests — Dockerfiles and compose service images carry `@sha256:` digests,
-      asserted by unit tests
+- [x] pinned base digests - Dockerfiles and compose third-party service images carry `@sha256:` digests; locally built app/console use `APP_TAG` (M6-T09); asserted by unit tests

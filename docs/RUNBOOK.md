@@ -1,10 +1,10 @@
 # Runbook — Operating the Agent Runtime Platform
 
-**Status:** verified in M6-T08 — commands below were exercised on Windows 11 / Docker Desktop
-4.103.0 / Compose v5.8.1 on 2026-12-24 unless a section says otherwise; the per-section log is
-in `reports/runbook_exercise.md` and §15. Sections 9-10 (rollback drill) and the first real
-tag release are exercised separately in M6-T09/T13 (`reports/release_review.md`). Treat any
-command without a linked evidence line as unverified.
+**Status:** verified in M6-T08/T09 — commands below were exercised on Windows 11 / Docker Desktop
+4.103.0 / Compose v5.8.1 on 2026-12-24 unless a section says otherwise; per-section logs are in
+`reports/runbook_exercise.md` (sections 1-8, 11-14) and `reports/release_review.md` §1 (sections
+9-10 rollback drill), summarized in §15. The first real tag release is exercised separately at
+M6-T13. Treat any command without a linked evidence line as unverified.
 
 Compose service names assumed: `api`, `worker`, `diff-worker`, `postgres`, `redis`, `console`,
 `migrate`, one-shot `workspace-init`, optional `prometheus` under profile `prometheus`.
@@ -320,20 +320,51 @@ docker compose ps worker            # Up ... (healthy) after healthcheck
 ## 9. Rollback
 
 1. Identify previous tag (compose: `APP_TAG=<previous>`; git: `git tag` / release notes).
-2. Pin previous image tags for `api`, `worker`, `console`; `docker compose up -d`.
-3. Verify `/health/ready`, then confirm run history is unchanged: count and last id before and
-   after (record both).
+2. Pin previous image tags for `api`, `worker`, `diff-worker`, `console` (and `migrate`/
+   `workspace-init`) and recreate; both compose `build` and `image` use `APP_TAG`:
+
+```powershell
+# images must already exist locally (or be loaded from the release tarballs)
+docker images --format "{{.Repository}}:{{.Tag}}" | Select-String "<previous>"
+.\task.ps1 rollback -Tag <previous>     # APP_TAG=<previous> docker compose up -d --no-build
+# Linux/macOS equivalent: make rollback TAG=<previous>
+```
+
+3. Wait until `api`, `console`, `worker`, `diff-worker` are healthy; verify `/health/ready`, then
+   confirm run history is unchanged (counts and last run id before and after):
+
+```powershell
+curl.exe -sS http://localhost:8000/health/ready
+$q = "select (select count(*) from runs) || ',' || (select count(*) from run_events) || ',' || (select id from runs order by created_at desc limit 1) || ',' || (select count(*) from alembic_version);"
+docker compose exec -T postgres psql -U agent -d agent_platform -tAc $q
+```
+
 4. Apply the previous image without deleting run/audit history. If the current migration is
    forward-only, follow the release notes' forward recovery steps instead of downgrade.
 5. Record the drill in `reports/release_review.md` with timestamps and observed state.
 
+Verified (M6-T09; full timestamped log in `reports/release_review.md` §1): candidate
+`v0.1.0-rc.2` → previous `v0.1.0-rc.1` via `.\task.ps1 rollback -Tag v0.1.0-rc.1` ready in
+**7.91 s**; before/after counts `runs=1, run_events=4, alembic_version=1`, last run id
+unchanged; `workspace.verify` absent on rc.1 (proves rollback), smoke on rc.1 succeeded
+(`runs=2, run_events=8`); redeploy `.\task.ps1 rollback -Tag v0.1.0-rc.2` ready in **15.27 s**
+with history unchanged and `workspace.verify` present again. A first rollback attempt hit
+BUG-025: a fresh Windows worktree checkout gave the console shell script CRLF so console
+restarted (exit 127); `.gitattributes` now pins `*.sh text eol=lf` and console was rebuilt.
+The Makefile target mirrors the task target but was not run locally (`make` not installed here).
+
 ## 10. Rollback drill checklist (M6)
 
-- [ ] note current image tag + git tag; note run count and last run id + event count
-- [ ] deploy previous tag; wait for readiness; curl `/health/ready`
-- [ ] rerun the count query; confirm unchanged; take one smoke run
-- [ ] record timestamps (start, ready, verified), observed state, and anything surprising
-- [ ] deploy the new tag again (or leave previous per decision) and record which is live
+- [x] note current image tag + git tag; note run count and last run id + event count
+  (rc.2 vs rc.1; `runs=1, run_events=4`, last id `155ae839-...`, `alembic_version=1`)
+- [x] deploy previous tag; wait for readiness; curl `/health/ready` (7.91 s after console
+  image rebuilt; 200 `database=ok, queue=ok`)
+- [x] rerun the count query; confirm unchanged; take one smoke run (`runs=1, run_events=4`,
+  same last id; smoke run `9f91465f-...` succeeded -> `runs=2, run_events=8`)
+- [x] record timestamps (start, ready, verified), observed state, and anything surprising
+  (`reports/release_review.md` §1; BUG-025 Windows CRLF console checkout)
+- [x] deploy the new tag again (or leave previous per decision) and record which is live
+  (rc.2 redeployed in 15.27 s; history unchanged; rc.2 live at end)
 
 ## 11. Secret rotation
 
@@ -458,7 +489,7 @@ Detailed outputs: `reports/runbook_exercise.md`; raw log `reports/local/m6_t08_r
 | 6 PostgreSQL outage | yes | 503 `database=error` after 3.97 s, live 200, recovered 200 in 0.03 s, postgres healthy |
 | 7 Redis outage | yes | 503 `queue=error` after 3.99 s, live 200, recovered 200 in 0.02 s, all services healthy |
 | 8 Worker drain/kill | yes (drain/restart) | `ps -a` Exited after stop, start → healthy; kill recovery measured in `reports/chaos.md` (40.565 s) and `reports/heavy_ci.md` (40.074 s) |
-| 9-10 Rollback | deferred to M6-T09 | drill recorded in `reports/release_review.md`; this section is intentionally not claimed yet |
+| 9-10 Rollback | yes (M6-T09) | rc.2 → rc.1 ready 7.91 s, ready 200/console 200, history `1,4,last id,alembic=1` unchanged, rc.1 smoke succeeded (`2,8`), rc.2 redeploy 15.27 s, history unchanged; verify CLI absent on rc.1/present on rc.2; BUG-025 CRLF fixed; Makefile target not run (no local make) |
 | 11 Secret rotation | partial (documented) | code paths for `WEBHOOK_SECRETS`/model key verified by tests; API token rejection claim removed (auth not built); live secret rotation not exercised (gap recorded) |
 | 12 Backup/restore | yes | pg_dump 0.25 s/36,957 B, restore 0.51 s counts `3,12,1` match; workspace backup 0.20 s, restore 0.18 s, verify ok both sides |
 | 13 Kubernetes | yes | re-applied on kind after fsGroup fix: 51.9 s steady, 0 restarts, migrate 1/1, worker uid 10001 writes `/data/workspace`; k3s untested |
@@ -466,7 +497,7 @@ Detailed outputs: `reports/runbook_exercise.md`; raw log `reports/local/m6_t08_r
 
 ---
 
-**Verification status:** verified sections as listed in §15; sections 9-10 rollback drill and
-the real tag release remain for M6-T09/T13. Reports that executed sections:
-`reports/runbook_exercise.md`, `reports/clean_start.md`, `reports/chaos.md`,
+**Verification status:** verified sections as listed in §15; the real tag release remains for
+M6-T13. Reports that executed sections: `reports/runbook_exercise.md` (T08),
+`reports/release_review.md` §1 (T09), `reports/clean_start.md`, `reports/chaos.md`,
 `reports/heavy_ci.md`, `reports/k8s_apply.md`.

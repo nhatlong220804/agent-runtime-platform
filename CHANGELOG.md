@@ -5,6 +5,26 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T09 rollback drill; APP_TAG image tags, rollback task, LF fix, release review started (2026-12-24)
+
+- `docker-compose.yml`: app services use `agent-platform:${APP_TAG:-dev}` and console
+  `agent-platform-console:${APP_TAG:-dev}`, enabling pin/rollback by tag; third-party base
+  images remain digest-pinned (unit tests updated in `tests/unit/test_compose_config.py`,
+  `tests/unit/test_image_audit.py`).
+- Added `rollback` targets: `make rollback TAG=<tag>` and
+  `.\task.ps1 rollback -Tag <tag>` (`APP_TAG=<tag> docker compose up -d --no-build`).
+- Rollback drill recorded in `reports/release_review.md` §1: candidate `v0.1.0-rc.2` -> previous
+  `v0.1.0-rc.1` ready in **7.91 s**, `/health/ready` 200, `runs=1, run_events=4`, last run id and
+  `alembic_version=1` unchanged; smoke on rc.1 succeeded (`runs=2, run_events=8`); redeploy rc.2
+  ready in **15.27 s** with history unchanged; `workspace.verify` absent on rc.1 and present on
+  rc.2. First attempt hit BUG-025: fresh Windows worktree checkout gave the console shell script
+  CRLF so console restarted (exit 127).
+- Added `.gitattributes` pinning `*.sh text eol=lf` (BUG-025) + unit test => **652
+  non-integration collected (647 passed, 5 skipped on Windows)**.
+- `docs/RUNBOOK.md` §9-10 verified (rollback steps + checklist), §15 row updated; `reports/README.md`
+  and `reports/image_audit.md` annotated; `release_review.md` now in progress (rollback complete,
+  threat/design review, limitations, release notes and demo pending M6-T10..T13).
+
 ### Changed - M6-T08 exercise RUNBOOK; workspace verify CLI, workspace-init/fsGroup permission fixes, runbook corrections (2026-12-24)
 
 - `docs/RUNBOOK.md` status verified for sections 1-8 and 11-14 (§15 verification log);

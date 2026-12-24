@@ -1,5 +1,8 @@
 name: agent-platform
 
+x-app-image: &app-image "agent-platform:${APP_TAG:-dev}"
+x-console-image: &console-image "agent-platform-console:${APP_TAG:-dev}"
+
 x-app-env: &app-env
   DATABASE_URL: postgresql+psycopg://agent:agent@postgres:5432/agent_platform
   REDIS_URL: redis://redis:6379/0
@@ -55,6 +58,7 @@ services:
       retries: 20
 
   migrate:
+    image: *app-image
     build:
       context: .
       dockerfile: Dockerfile
@@ -66,6 +70,7 @@ services:
     restart: "no"
 
   api:
+    image: *app-image
     build:
       context: .
       dockerfile: Dockerfile
@@ -99,6 +104,7 @@ services:
       retries: 12
 
   console:
+    image: *console-image
     build:
       context: ./console
     environment:
@@ -117,6 +123,7 @@ services:
       retries: 12
 
   workspace-init:
+    image: *app-image
     build:
       context: .
       dockerfile: Dockerfile
@@ -130,6 +137,7 @@ services:
     restart: "no"
 
   worker:
+    image: *app-image
     build:
       context: .
       dockerfile: Dockerfile
@@ -157,6 +165,7 @@ services:
       start_period: 15s
 
   diff-worker:
+    image: *app-image
     build:
       context: .
       dockerfile: Dockerfile

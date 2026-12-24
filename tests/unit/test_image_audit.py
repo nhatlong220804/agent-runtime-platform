@@ -110,8 +110,13 @@ def test_console_dockerfile_is_multistage_nonroot_pinned_and_layered():
 
 def test_compose_service_images_are_digest_pinned():
     services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    local_builds = ("agent-platform:${APP_TAG:-dev}", "agent-platform-console:${APP_TAG:-dev}")
     for name, service in services.items():
-        if "image" in service:
+        if name in ("postgres", "redis", "prometheus"):
+            assert DIGEST_RE.search(service["image"]), (
+                f"{name}: base image {service['image']} lacks @sha256 digest"
+            )
+        if "image" in service and service["image"] not in local_builds:
             assert DIGEST_RE.search(service["image"]), (
                 f"{name}: image {service['image']} lacks @sha256 digest"
             )

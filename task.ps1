@@ -7,11 +7,13 @@
   .\task.ps1 test
   .\task.ps1 test-integration
   .\task.ps1 smoke
+  .\task.ps1 rollback -Tag v0.1.0-rc.1
 #>
 param(
   [Parameter(Position = 0)]
-  [ValidateSet("setup", "lint", "test", "test-integration", "migrate", "run-api", "run-worker", "smoke", "k8s-apply", "k8s-status", "k8s-delete", "clean")]
-  [string]$Task = "test"
+  [ValidateSet("setup", "lint", "test", "test-integration", "migrate", "run-api", "run-worker", "smoke", "k8s-apply", "k8s-status", "k8s-delete", "rollback", "clean")]
+  [string]$Task = "test",
+  [string]$Tag = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,6 +57,11 @@ function Invoke-Task {
     }
     "k8s-delete" {
       kubectl delete -k deploy\k8s
+    }
+    "rollback" {
+      if (-not $Tag) { throw "usage: .\task.ps1 rollback -Tag <image-tag>" }
+      $env:APP_TAG = $Tag
+      docker compose up -d --no-build
     }
     "clean" {
       Get-ChildItem -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force

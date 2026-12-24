@@ -4,7 +4,7 @@
 |---|---|
 | Report | `runbook_exercise` (M6 supporting evidence for T08, not one of the 15 gate reports) |
 | Milestone | M6 |
-| Status | `complete` (sections 1-8, 11-14 exercised; 9-10 rollback drill in M6-T09) |
+| Status | `complete` (M6-T08: sections 1-8, 11-14; sections 9-10 rolled into `release_review.md` §1 at M6-T09) |
 | Date | 2026-12-24 |
 | Commit | M6-T08 working tree on top of `c2fea81` |
 | Question | Do the operational commands in `docs/RUNBOOK.md` actually work against the delivered compose/kind/CI stacks, and what breaks? |
@@ -62,7 +62,8 @@
   2.75 s and could not be reproduced. Not fixed in T08; recorded as an open reliability
    observation for T09/T13 review (possible RQ worker/stop-start race, no evidence of
    duplicate execution; run history showed attempt 1 once).
-- Sections 9-10 rollback drill and the first real tag release are deferred to M6-T09/T13.
+- Sections 9-10 rollback drill were completed in M6-T09 (`reports/release_review.md` §1);
+  the first real tag release remains for M6-T13.
 - Live secret rotation (webhook secrets/provider key/DB password) not exercised; only
   documented and test-covered paths.
 - M6-T08 changed compose (added `workspace-init`) and K8s (fsGroup) after the T01/T03 clean
@@ -86,4 +87,4 @@
 - [x] every runbook section has a verification status row (§15)
 - [x] discovered broken commands/overclaims fixed in code/docs (verify CLI, workspace-init,
       fsGroup, §2/§3/§11 corrections)
-- [ ] rollback drill recorded — M6-T09 (`release_review.md`)
+- [x] rollback drill recorded — M6-T09 (`release_review.md` §1)

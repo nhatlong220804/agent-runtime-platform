@@ -1,11 +1,12 @@
 # Local task runner for Linux/macOS. Windows users: .\task.ps1 <task>
 PYTHON ?= python
+TAG ?=
 
 .PHONY: help setup lint test test-integration migrate run-api run-worker smoke \
-	k8s-apply k8s-status k8s-delete clean
+	k8s-apply k8s-status k8s-delete rollback clean
 
 help:
-	@echo "setup lint test test-integration migrate run-api run-worker smoke k8s-apply k8s-status k8s-delete clean"
+	@echo "setup lint test test-integration migrate run-api run-worker smoke k8s-apply k8s-status k8s-delete rollback clean"
 
 setup:
 	test -d .venv || $(PYTHON) -m venv .venv
@@ -41,6 +42,10 @@ k8s-status:
 
 k8s-delete:
 	kubectl delete -k deploy/k8s
+
+rollback:
+	@test -n "$(TAG)" || (echo "usage: make rollback TAG=<image-tag>"; exit 1)
+	APP_TAG=$(TAG) docker compose up -d --no-build
 
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

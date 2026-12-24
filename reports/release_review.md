@@ -3,44 +3,92 @@
 | Field | Value |
 |---|---|
 | Milestone | M6 |
-| Status | not started |
+| Status | in progress - rollback drill complete (M6-T09); threat/design review M6-T10; known limitations, release notes, demo and tag M6-T11..T13 |
 | Question | Threat review, rollback drill, known limitations, release notes evidence |
-| Design | see docs/milestones/M6-*.md |
+| Design | [docs/design/006-production-delivery.md](../docs/design/006-production-delivery.md); [docs/milestones/M6-production-delivery.md](../docs/milestones/M6-production-delivery.md) |
 | Template | [docs/REPORT_TEMPLATE.md](../docs/REPORT_TEMPLATE.md) |
+| Environment | Windows 11 Pro, Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1, Python 3.12.10; previous candidate tag `v0.1.0-rc.1` (`c2fea81`) and current candidate `v0.1.0-rc.2` (T09 working tree) |
+| Reproduce | Build previous images from tag `v0.1.0-rc.1`; build current with `APP_TAG=v0.1.0-rc.2 docker compose up -d --build`; follow [docs/RUNBOOK.md](../docs/RUNBOOK.md) §9-10 (raw transcript `reports/local/m6_t09_rollback.log`, git-ignored) |
+| Raw data | `reports/local/m6_t09_rollback.log` (git-ignored) |
 
-> Not started. No numbers exist yet — this file is a placeholder so the evidence index has a real
-> target for the M6 gate. Do not cite this report until its Status is `complete`.
+## 1. Rollback drill (M6-T09, complete)
 
-## What this report must contain
+Local pre-release tags used for the drill (not pushed; pushing a `v*` tag runs the release
+workflow and the first real release is `v0.1.0` at M6-T13):
 
-- Threat review: every TH-01..TH-28 row has status in mitigated(test)/mitigated(design)/accepted(reason)/out of scope with evidence link
-- Rollback drill: timestamped before/after state (image tags, readiness, run/event counts unchanged)
-- Every ADR accepted/superseded with consequences + revisit triggers; every design has measured Spec vs reality
-- Known limitations list (README), release notes wording not production-ready, demo link, tag v0.1.0
+- Previous: annotated git tag `v0.1.0-rc.1` at `c2fea81` (M6-T07 state; app image does not
+  contain the M6-T08 `agent_platform.workspace.verify` CLI).
+- Candidate: `v0.1.0-rc.2` images built from the M6-T09 tree, compose tag `APP_TAG=v0.1.0-rc.2`.
 
-## Gate checklist (from milestone doc)
+| Step | Timestamp (UTC) | Observed |
+|---|---|---|
+| Candidate build/start | ready before 11:32:48Z; duration **45.83 s** | `APP_TAG=v0.1.0-rc.2 docker compose up -d --build`; all six long-running services healthy in **45.83 s**; `migrate` Exited (0), `workspace-init` Exited (0); `/health/ready` 200 `{database: ok, queue: ok}`; app image ID `sha256:2e358526a56608711b9e1f7c4217eb085a1280fc3431aa7d2d3dad2e082e6723`, console `sha256:cd5232bbf011207b5da4d61546cd75942cefa23cf8727c9338faa0953c7a776c`; `workspace.verify` importable |
+| Baseline smoke + before state | 11:32:48Z - 11:32:49Z | `scripts/smoke.py`: run `155ae839-d0e4-460f-aa41-68e8038256ce` created/succeeded attempt 1 at 11:32:48.461-11:32:48.524Z, events `created, queued, started, succeeded`; DB counts `runs=1, run_events=4, alembic_version=1`, last run id `155ae839-d0e4-460f-aa41-68e8038256ce` recorded 11:32:49.238Z |
+| Rollback first attempt | ~11:32:50Z - 11:35:00Z (129.77 s wait) | `.\task.ps1 rollback -Tag v0.1.0-rc.1` switched `api`/`worker`/`diff-worker` to `agent-platform:v0.1.0-rc.1`; `console` entered restart loop exit 127: `/docker-entrypoint.d/40-console-config.sh: not found`. Root cause: fresh `git worktree` checkout on Windows (`core.autocrlf=true`) gave the shell script CRLF; not a product-code regression (BUG-025). History counts stayed `1,4` unchanged |
+| Rollback after fix | ~11:35:42Z - 11:35:50Z (7.91 s) | Rebuilt console `v0.1.0-rc.1` from LF-normalized checkout; retried `.\task.ps1 rollback -Tag v0.1.0-rc.1`: all four long-running app/console services healthy in **7.91 s** (recorded 11:35:50.153Z); `/health/ready` 200; console `/healthz` 200; images `agent-platform:v0.1.0-rc.1` (app ID `sha256:490b18ab22cd...`) and `agent-platform-console:v0.1.0-rc.1` (`sha256:7faba4b8eff8...`); DB counts still `runs=1, run_events=4, alembic_version=1` with the same last run id; `workspace.verify` **absent** on rc.1 (proves the previous image is live) |
+| Smoke on rolled-back version | 11:35:50Z | `scripts/smoke.py` on rc.1: run `9f91465f-082e-4482-b55a-94723c92d19d` created/succeeded attempt 1 at 11:35:50.293-11:35:50.358Z, events `created, queued, started, succeeded`; history now `runs=2, run_events=8, alembic_version=1`, last run id `9f91465f-082e-4482-b55a-94723c92d19d` |
+| Redeploy candidate | ~11:35:57Z - 11:36:12Z (15.27 s) | `.\task.ps1 rollback -Tag v0.1.0-rc.2`: all healthy in **15.27 s** (recorded 11:36:12.597Z); `/health/ready` 200; console proxy `/api/health/live` 200; images back at `agent-platform:v0.1.0-rc.2` and console `v0.1.0-rc.2`; history unchanged (`runs=2, run_events=8`, same last run id); `workspace.verify` present again. Live version at end of drill: **v0.1.0-rc.2** |
+| Schema safety | 11:32-11:36Z | No migration exists between `c2fea81` and the T09 tree; `alembic_version` row count `1` and history counts unchanged across both switches; no downgrade was run or needed. Forward-recovery note: current migrations are forward-only, downgrade only when release notes say safe |
+
+Additional evidence:
+
+- `.gitattributes` now pins `*.sh text eol=lf` (BUG-025) and
+  `tests/unit/test_compose_config.py` asserts both it and the `APP_TAG` image names; the compose
+  stack and task targets were exercised locally as above.
+- `make rollback TAG=<tag>` was added mirroring `.\task.ps1 rollback -Tag <tag>`; `make` is not
+  installed on this Windows host, so the Makefile target was not invoked locally (same
+  `APP_TAG=$(TAG) docker compose up -d --no-build` command line as the exercised task target).
+- Two compose/rollback unit tests added (5 tests in `test_compose_config.py`); full local suite
+  verified separately for M6-T09.
+
+## 2. Threat review (M6-T10)
+
+_not started_ - `docs/THREAT_MODEL.md` rows TH-01..TH-28 are reviewed and linked in M6-T10.
+
+## 3. Design review, ADRs and Spec vs reality (M6-T10)
+
+_not started_ - design/ADR acceptance pass and Spec-vs-reality updates are M6-T10.
+
+## 4. Known limitations, release notes and demo (M6-T11..T13)
+
+_not started_ - README limitations/quickstart/release notes wording, demo recording and
+`v0.1.0` tag/release are M6-T11..T13.
+
+## 5. Measured
+
+- Rollback from candidate `v0.1.0-rc.2` to previous `v0.1.0-rc.1` ready in **7.91 s** with
+  history unchanged (`runs=1, run_events=4`, same last run id); smoke on previous version
+  succeeded (2 runs / 8 events); redeploy to candidate ready in **15.27 s** with history still
+  unchanged.
+- Rollback does **not** delete run/audit history; previous image was observably distinct
+  (`workspace.verify` absent vs present).
+- First rollback attempt exposed Windows checkout CRLF bug in the console image (fixed with
+  `.gitattributes`, BUG-025).
+
+## 6. Worse than expected / anomalies
+
+- Fresh Windows worktree build of the previous tag produced a console image whose shell
+  entrypoint had CRLF line endings (`not found`, exit 127), requiring a rebuild after LF
+  normalization and adding `.gitattributes`; a clean Linux checkout would not hit this.
+- Initial `make rollback` / `APP_TAG` support was missing from compose and task runners; added
+  in M6-T09 and exercised via `task.ps1`.
+
+## 7. Decision
+
+- Accept the M6-T09 rollback drill: previous tag redeploy, readiness and unchanged history
+  verified with timestamps. Keep M6-T10..T13 open for threat/design review, docs, demo and the
+  `v0.1.0` release.
+
+## 8. Next
+
+1. M6-T10 - threat model review (TH-01..TH-28 with evidence links) + design/ADR acceptance and
+   Spec vs reality.
+2. M6-T11 - README limitations/quickstart/links, CHANGELOG, reports index, demo script.
+3. M6-T12 - demo recording; M6-T13 - final verification matrix, cleanup, tag `v0.1.0` release.
+
+## 9. Gate checklist (from milestone doc)
 
 - [ ] clean-start instructions reproducible; all evidence linked
-- [ ] runbook commands exercised; rollback/drain actually exercised
+- [x] runbook commands exercised (T08); rollback/drain actually exercised (T08/T09)
 - [ ] README lists limitations and does not imply unsupported scale/accuracy/deployment
 - [ ] demo shows one real run, failure/recovery, policy denial, version diff
-
-## Measured
-
-_not started_
-
-## Worse than expected
-
-_not started_
-
-## Decision
-
-_not started_
-
-## Next
-
-_not started_
-
-## Limitations
-
-This report does not establish anything until it is complete.

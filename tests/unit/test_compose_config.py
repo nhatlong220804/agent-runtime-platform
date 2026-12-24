@@ -103,6 +103,24 @@ def test_final_compose_prometheus_is_opt_in_profile_scraping_api_metrics():
     )
 
 
+def test_compose_app_and_console_images_share_app_tag_for_rollback():
+    data = _load_yaml("docker-compose.yml")
+    services = data["services"]
+    app_image = "agent-platform:${APP_TAG:-dev}"
+    for name in ("migrate", "workspace-init", "api", "worker", "diff-worker"):
+        assert services[name]["image"] == app_image, name
+    assert services["console"]["image"] == "agent-platform-console:${APP_TAG:-dev}"
+    assert services["postgres"]["image"].startswith("postgres:16-alpine@sha256:")
+    assert (ROOT / "Makefile").read_text(encoding="utf-8").count("rollback:") >= 1
+    task = (ROOT / "task.ps1").read_text(encoding="utf-8")
+    assert '"rollback"' in task and "APP_TAG" in task
+
+
+def test_gitattributes_pins_lf_for_shell_scripts():
+    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "*.sh text eol=lf" in attrs.splitlines()
+
+
 def test_final_compose_long_running_services_restart_unless_stopped():
     services = _load_yaml("docker-compose.yml")["services"]
     for name in ("postgres", "redis", "api", "worker", "diff-worker", "console"):

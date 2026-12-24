@@ -1,0 +1,2 @@
+# Shell entrypoints are copied into Linux images and must stay LF even on Windows checkouts.
+*.sh text eol=lf
