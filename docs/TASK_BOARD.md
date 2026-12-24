@@ -15,7 +15,7 @@ or a report line.
 > `console_e2e.md`). M6 complete (M6-T01..T13 done; 13/13 tasks; gate 10/10 passed; 15/15 gate
 > reports complete; supporting `reports/image_audit.md`, `reports/k8s_apply.md`, `reports/ci_gates.md`,
 > `reports/heavy_ci.md`, `reports/runbook_exercise.md`, `reports/m4-audit_sample.md`). Release
-> `v0.1.0` tagged (not production-ready; known gaps in reports).
+> `v0.1.0` tagged and published (workflow run `51583902850` success; assets + SHA256SUMS verified; not production-ready; known gaps in reports).
 
 ## M1 — Durable run foundation (21 tasks)
 

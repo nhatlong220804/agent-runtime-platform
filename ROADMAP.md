@@ -299,9 +299,11 @@ walkthrough note, and links it in README; `reports/release_review.md` §4 comple
 M6-T13 closes the milestone: `reports/final_verification.md` (15/15 gate reports, local 654
 non-integration / 86 integration / 45 Vitest / 22 Playwright green, cleanup/secrets audit,
 M6 gate 10/10) and `reports/release_review.md` complete; tag `v0.1.0` on the verified commit
-triggers the release workflow (tagged app/console images + `SHA256SUMS`, release notes with
-Not-production-ready wording and known gaps, GitHub release). All milestones complete (95/95
-tasks, 6/6 gates). Post-release: monitor nightly evidence and revisit accepted risks/SLO gaps.
+release workflow run `51583902850` **succeeded** and published [`v0.1.0`](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0)
+(2026-12-24T12:22:43Z; tagged app/console tarballs 80,224,377 / 21,115,760 B + `SHA256SUMS`,
+downloaded hashes verified; release notes with Not-production-ready wording, verification
+matrix and known gaps). All milestones complete (95/95 tasks, 6/6 gates). Post-release:
+monitor nightly evidence and revisit accepted risks/SLO gaps.
 
 ## Non-goals
 

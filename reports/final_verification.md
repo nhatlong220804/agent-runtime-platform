@@ -39,7 +39,7 @@ Every row maps a requirement to a command that was run or a committed report wit
 | README + docs | 30-second read, limitations, architecture, quickstart, every number links to report | README rewritten M6-T11 (not-production-ready status, evidence table, architecture, quickstart, API, accepted risks, repository map); docs relative links **0 missing** across 81 files; docs tab/encoding checks clean | [`README.md`](../README.md), [`DEMO_SCRIPT.md`](../docs/DEMO_SCRIPT.md) |
 | Demo | 60–90 s demo: real run, failure/recovery, policy denial, version diff; 1 decision + 1 failure | `docs/demo/demo.mp4` **87.6 s** 1280×720 H.264/AAC 2.4 MB + poster; live captured smoke run, PG outage/recovery, real policy-denial audit sample + 19 matrix tests, committed diff fallback; synthesized narration/captions; honestly labelled rendered walkthrough (not raw desktop capture) | [`demo.mp4`](../docs/demo/demo.mp4), [`release_review.md`](release_review.md) §4 |
 | Cleanup / secrets | No accidental files or secrets; clean working tree | `git ls-files` audit: no `.env`, `reports/local/`, `.venv/`, `node_modules/`, `__pycache__/`, `console/dist/`; only file >2 MB is intentional `docs/demo/demo.mp4` (2.4 MB); tracked secret-pattern scan 0 hits; `reports/local/` git-ignored; `.env.example` names only; kind dev example Secret documented; `git status` clean after commit | cleanup audit (commands in §2) |
-| Release | Tag `v0.1.0`, tagged images, checksums, release notes with known gaps | Release workflow on tag builds `agent-platform:v0.1.0` + `agent-platform-console:v0.1.0`, tarballs + `SHA256SUMS`, notes assembled from this report + `release_review.md` + CHANGELOG with **Not production-ready** wording; dry-run verified (run `51563984567`); real tag/release is the final M6-T13 action | [`.github/workflows/release.yml`](../.github/workflows/release.yml), [`heavy_ci.md`](heavy_ci.md), [`CHANGELOG.md`](../CHANGELOG.md) |
+| Release | Tag `v0.1.0`, tagged images, checksums, release notes with known gaps | Tag `v0.1.0` (`fd79f2df`, commit `999e6e9`) pushed; release workflow run **`51583902850` success** built `agent-platform:v0.1.0` + `agent-platform-console:v0.1.0` tarballs (80,224,377 / 21,115,760 B) + `SHA256SUMS`, and published [`v0.1.0`](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0) at 2026-12-24T12:22:43Z with 28,595-char notes assembled from this report + `release_review.md` + CHANGELOG (**Not production-ready**, matrix + known gaps). Re-downloaded tarballs hash-matched `SHA256SUMS` (`9c8a67e9…` app / `358b5548…` console). Dry-run was run `51563984567` | [`.github/workflows/release.yml`](../.github/workflows/release.yml), [`heavy_ci.md`](heavy_ci.md), [`CHANGELOG.md`](../CHANGELOG.md) |
 
 ## 2. Cleanup audit (commands and results)
 
@@ -98,6 +98,10 @@ or personal documents are tracked.
   zombie 40.350 s / Redis reconcile 26.451 s / DB outage 0.444 s; 18/18 adversarial rows;
   150/150 diff compared with 44 `outcome_changed`; 28/28 threats statused; 15/15 gate reports
   complete.
+- Release `v0.1.0`: workflow run `51583902850` success; GitHub release published
+  2026-12-24T12:22:43Z (`agent-platform-v0.1.0.tar.gz` 80,224,377 B,
+  `agent-platform-console-v0.1.0.tar.gz` 21,115,760 B, `SHA256SUMS` 208 B); downloaded tarballs
+  SHA-256 matched `SHA256SUMS` (`9c8a67e9…`, `358b5548…`).
 
 ## 5. Worse than expected / known gaps
 
@@ -113,10 +117,10 @@ or personal documents are tracked.
 
 ## 6. Decision
 
-- Accept the complete verification matrix **with the explicit accepted gaps above** and release
-  `v0.1.0` as a **not production-ready** reference release. All M6 tasks (13/13), total tasks
-  (95/95), gate reports (15/15) and the M6 acceptance gate (10/10) are complete. Tagged release
-  artifacts and notes are produced by `.github/workflows/release.yml` from tag `v0.1.0`.
+- Accept the complete verification matrix **with the explicit accepted gaps above**; release
+  `v0.1.0` is published (2026-12-24T12:22:43Z) as a **not production-ready** reference release
+  with tagged image tarballs, checksums and notes. All M6 tasks (13/13), total tasks (95/95),
+  gate reports (15/15) and the M6 acceptance gate (10/10) are complete.
 
 ## 7. Next
 

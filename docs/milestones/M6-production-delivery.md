@@ -56,7 +56,7 @@ about its limits.
 | Runbook | `docs/RUNBOOK.md` | every incident row has safe commands actually exercised |
 | Threat model | `docs/THREAT_MODEL.md` | each threat mitigated/tested/accepted with evidence link |
 | Demo | link in README | 60-90 s video: real run, failure/recovery, policy denial, version diff; 1 decision + 1 failure narrated |
-| Release notes + tag | `CHANGELOG.md`, `v0.1.0` | verification matrix table; known gaps; rollback instructions |
+| Release notes + tag | `CHANGELOG.md`, `v0.1.0` | verification matrix table; known gaps; rollback instructions; published 2026-12-24T12:22:43Z by release workflow run `51583902850` with tarballs + `SHA256SUMS` verified |
 | Reports | `reports/clean_start.md`, `final_verification.md`, `release_review.md` | complete; `reports/README.md` index updated |
 
 ## 4. Task breakdown

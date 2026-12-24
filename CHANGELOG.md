@@ -18,9 +18,12 @@ semantic-version release, `v0.1.0` (2026-12-24).
   150/150 diff, 28/28 threat rows), cleanup/secrets audit, M6 gate 10/10 and DoD 7/7.
 - `reports/release_review.md` complete; README status set to v0.1.0 released with release link;
   reports index shows 15/15 gate reports complete; TASK_BOARD 95/95, total gates 6/6.
-- Tag `v0.1.0` on the verified commit triggers `.github/workflows/release.yml` to build tagged
-  app/console images, tarballs + `SHA256SUMS`, release notes (Not production-ready + known gaps)
-  and a GitHub release.
+- Tag `v0.1.0` (`fd79f2df`, commit `999e6e9`) pushed; release workflow run `51583902850`
+  **succeeded** and published [`v0.1.0`](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0)
+  (2026-12-24T12:22:43Z) with `agent-platform-v0.1.0.tar.gz` (80,224,377 B),
+  `agent-platform-console-v0.1.0.tar.gz` (21,115,760 B), `SHA256SUMS` (208 B) and 28,595-char
+  release notes (Not production-ready + verification matrix + known gaps); re-downloaded tarball
+  SHA-256 hashes matched `SHA256SUMS`.
 
 ### Added - M6-T12 recorded demo; narrated MP4 + poster linked from README (2026-12-24)
 

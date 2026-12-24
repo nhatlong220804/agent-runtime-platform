@@ -105,7 +105,12 @@ README limitations and accepted risks are complete (M6-T11 rewrite + M6-T10 revi
 assembled by `.github/workflows/release.yml` from `reports/final_verification.md`, this report
 and CHANGELOG, state **"Not production-ready"**, and attach tagged image tarballs
 (`agent-platform-v0.1.0.tar.gz`, `agent-platform-console-v0.1.0.tar.gz`) + `SHA256SUMS`.
-Tag `v0.1.0` is applied to the M6-T13 verification commit; dry-run evidence is in
+Tag `v0.1.0` (`fd79f2df`, commit `999e6e9`) was pushed at M6-T13; release workflow run
+**`51583902850` succeeded** and published [`v0.1.0`](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0)
+(2026-12-24T12:22:43Z) with `agent-platform-v0.1.0.tar.gz` (80,224,377 B),
+`agent-platform-console-v0.1.0.tar.gz` (21,115,760 B), `SHA256SUMS` (208 B) and 28,595-char
+notes (Not production-ready + verification matrix + known gaps). Re-downloaded tarballs
+SHA-256 matched `SHA256SUMS` (`9c8a67e9…` app / `358b5548…` console). Dry-run evidence is in
 `reports/heavy_ci.md` (run `51563984567`).
 
 ## 5. Measured
@@ -122,6 +127,8 @@ Tag `v0.1.0` is applied to the M6-T13 verification commit; dry-run evidence is i
   design/ADR review complete (ADR 010 accepted); 2 doc-validation tests added.
 - Demo recorded at M6-T12: 87.6 s narrated MP4 + poster linked from README; live captured
   outputs (run, DB outage, policy denial) plus committed diff report fallback.
+- Release `v0.1.0` published at 2026-12-24T12:22:43Z (run `51583902850` success); release
+  assets and `SHA256SUMS` verified by downloading both tarballs and comparing SHA-256 values.
 
 ## 6. Worse than expected / anomalies
 

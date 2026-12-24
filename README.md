@@ -268,7 +268,9 @@ sections).
   dispatch: workspace benchmark matrix, load 30/50, chaos, Playwright, artifact summary) and
   `.github/workflows/release.yml` (tag `v*` + dispatch: tagged images, checksums,
   `gh release create`). Nightly is informational, not a merge gate; `v0.1.0` is the first tag
-  release (2026-12-24), built from this verified commit.
+  release (2026-12-24): workflow run `51583902850` succeeded, publishing
+  [`v0.1.0`](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0)
+  with tagged image tarballs + `SHA256SUMS` (downloaded hashes verified).
 - **Reports**: every measurement follows Measured / Worse than expected / Decision / Next and is
   indexed in [`reports/README.md`](reports/README.md). **15/15 gate reports complete**, including
   [`reports/final_verification.md`](reports/final_verification.md) (final matrix + cleanup audit)

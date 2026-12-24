@@ -29,7 +29,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | M3 Triggers, observability, recovery | [sessions/M3.md](sessions/M3.md) | complete — gate passed 8/8 (17/17 tasks) |
 | M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | complete - gate passed 7/7 (17/17 tasks) |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | complete - gate passed 8/8 (13/13 tasks) |
-| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | complete - gate passed 10/10 (13/13 tasks; tag `v0.1.0`; runbook, rollback, threat/design review, README, demo, final verification, release notes) |
+| M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | complete - gate passed 10/10 (13/13 tasks; release `v0.1.0` published; runbook, rollback, threat/design review, README, demo, final verification, release notes) |
 
 Each file appends one entry per work session separated by a horizontal rule (`---`); entries are
 not renumbered or rewritten when later sessions change the picture.
