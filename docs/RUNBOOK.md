@@ -1,12 +1,13 @@
 # Runbook — Operating the Agent Runtime Platform
 
-**Status:** draft. Commands in this file are the planned operational commands for M6; they must be
-exercised and their output recorded in `reports/clean_start.md`, `reports/chaos.md` or
-`reports/release_review.md` before this runbook is marked verified. Until then treat every
-command as **unverified**.
+**Status:** verified in M6-T08 — commands below were exercised on Windows 11 / Docker Desktop
+4.103.0 / Compose v5.8.1 on 2026-12-24 unless a section says otherwise; the per-section log is
+in `reports/runbook_exercise.md` and §15. Sections 9-10 (rollback drill) and the first real
+tag release are exercised separately in M6-T09/T13 (`reports/release_review.md`). Treat any
+command without a linked evidence line as unverified.
 
 Compose service names assumed: `api`, `worker`, `diff-worker`, `postgres`, `redis`, `console`,
-`migrate`; optional `prometheus` under profile `prometheus`.
+`migrate`, one-shot `workspace-init`, optional `prometheus` under profile `prometheus`.
 Environment variables and defaults are listed in `design/006-production-delivery.md` §5.2.
 
 ## 1. Start / stop / health
@@ -30,8 +31,11 @@ Compose healthchecks: `postgres` `pg_isready`; `redis` `redis-cli ping`; `api`
 `HEALTHCHECK_QUEUE=runs|diffs` (passes while an RQ registration for that queue exists in
 Redis); `migrate` is healthy by exit 0 and gates `api`/`worker`/`diff-worker` start.
 Named volumes: `pgdata`, `redisdata` (Redis AOF `--appendonly yes`), `workspace`
-(`worker` `/data/workspace`, `STORE_DIR`), optional `prometheusdata`. Restart policy for
-long-running services is `unless-stopped`; `migrate` is `restart: "no"`.
+(`worker` `/data/workspace`, `STORE_DIR`), optional `prometheusdata`. `workspace-init` is a
+one-shot root container that creates/chowns `/data/workspace` to `10001:10001` before
+`worker`/`diff-worker` start (the app image runs as uid 10001 and cannot create files in a
+fresh root-owned named volume). Restart policy for long-running services is `unless-stopped`;
+`migrate` and `workspace-init` are `restart: "no"`.
 
 Health interpretation:
 
@@ -50,21 +54,34 @@ low or zero; workers repeatedly restarting.
 ```text
 docker compose ps worker
 docker compose logs --tail=200 worker
-docker compose exec api python -m agent_platform.cli runs --status queued --limit 20
+curl -fsS "http://localhost:8000/runs?status=queued&limit=20"
+docker compose exec -T postgres psql -U agent -d agent_platform -c "select id, status, attempt, available_at from runs where status='queued' order by available_at limit 20;"
 # reconciliation is automatic: a queued run older than RECONCILE_AGE without a live job is re-enqueued by run id
 ```
 
+Verified (M6-T08): with `worker` stopped, created runs stayed `queued` in both the API and
+psql output. One first back-to-back stop/create/start left the run queued for 60 s (the job
+was dequeued and the reconciler re-enqueued it, but no completion was logged until the next
+restart; see `reports/runbook_exercise.md` limitations). A repeat stop/create/start consumed
+the queued run and reached `succeeded` attempt 1 in 2.75 s with events `run.created,
+run.queued, run.started, run.succeeded`.
+
 If workers are healthy and idle while runs stay queued → check Redis connectivity; a restarted
-Redis loses dispatch but not history — reconciliation re-enqueues durable `queued` runs.
+Redis keeps AOF-persisted jobs (compose default) and the reconciler re-enqueues durable
+`queued` runs whose job was lost (e.g. after a non-AOF flush or crash before persistence).
 
 ## 3. Stuck or stale runs
 
 ```text
 # list running runs whose lease has expired (the reaper's candidates)
-docker compose exec api python -m agent_platform.cli runs --status running --stale --limit 20
-# reaper events for a run
-curl -fsS "http://localhost:8000/runs/<run_id>/events?after_seq=0&limit=100" | jq '.items[] | select(.type|test("recovered|retry"))'
+docker compose exec -T postgres psql -U agent -d agent_platform -c "select id, status, attempt, lease_expires_at from runs where status='running' and lease_expires_at < now() order by lease_expires_at limit 20;"
+# events for a run (replace <run_id>; pipe to jq if installed)
+curl -fsS "http://localhost:8000/runs/<run_id>/events?after_seq=0&limit=100"
 ```
+
+Verified (M6-T08): the stale query returned `0` rows on a healthy stack; the events endpoint
+returned the four ordered events for the completed run (2.75 s restart test). There is no
+`agent_platform.cli` module; use the API/psql commands above.
 
 Expected automatic behaviour: reaper requeues with backoff while attempts remain, emits
 `run.recovered` then `run.retry_scheduled`; at `max_attempts` it emits `run.failed` with
@@ -78,9 +95,14 @@ Signal: restore fails closed with a hash mismatch (`corrupt_blob`, `missing_blob
 
 - Never delete a manifest or blob to make an error disappear; first identify affected run ids and
   the blob hash from the error.
-- Verify the store: `ws verify --manifest MANIFEST.json --store WORKSPACE_STORE`.
-- Restore from backup (copy of workspace directory + `pg_dump`) into a scratch volume, verify,
-  then re-run affected runs. Record what was lost and which runs were rerun.
+- Verify the store:
+  `docker compose exec -T worker python -m agent_platform.workspace.verify --manifest /data/workspace/manifests/<run_id>/<attempt>.json --store /data/workspace`
+  (prints `ok entries=N blobs=N logical_bytes=N unique_bytes=N`, exits 1 with
+  `corrupt: <reason>` on a missing/tampered blob or bad manifest; verified in M6-T08 with a
+  scratch snapshot `ok entries=3 blobs=2 logical_bytes=9 unique_bytes=9`).
+- Restore from backup (copy of workspace directory + `pg_dump`) into a scratch volume/dir,
+  verify with the same command, then re-run affected runs. Record what was lost and which
+  runs were rerun.
 - A failed restore is a correctness incident (S-10), not a retryable warning.
 
 ## 5. Policy / approval failures
@@ -239,30 +261,56 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
 
 ## 6. PostgreSQL outage
 
-Signal: `/health/ready` 503, API 503 `database_unavailable` for writes/reads.
+Signal: `/health/ready` 503 with `database=error`, API 503 `database_unavailable` for
+writes/reads.
+
+```text
+docker compose stop postgres
+curl -i http://localhost:8000/health/ready    # 503 {"status":"degraded","checks":{"database":"error","queue":"ok"}}
+curl -i http://localhost:8000/health/live     # 200 {"status":"ok"}
+docker compose start postgres
+curl -i http://localhost:8000/health/ready    # 200
+```
 
 1. Check `docker compose ps postgres` and logs.
 2. Restart the service; wait for ready 200.
 3. Verify no runs were marked succeeded by a fallback path (none exists — there is no local
    fallback).
 4. If the volume is corrupt: do not `down -v`; copy the volume for diagnosis first, restore from
-   backup, then verify run history.
+   backup (§12), then verify run history.
+
+Verified (M6-T08): degraded 503 observed 3.97 s after stop, live stayed 200; after
+`docker compose start postgres` readiness returned 200 in 0.03 s and postgres became healthy.
 
 ## 7. Redis outage
 
-Signal: `/health/ready` degraded, queue errors, `queue_unavailable` on enqueue.
+Signal: `/health/ready` 503 with `queue=error`, `queue_unavailable` on enqueue.
+
+```text
+docker compose stop redis
+curl -i http://localhost:8000/health/ready    # 503 {"status":"degraded","checks":{"database":"ok","queue":"error"}}
+curl -i http://localhost:8000/health/live     # 200 {"status":"ok"}
+docker compose start redis
+curl -i http://localhost:8000/health/ready    # 200
+```
 
 1. Durable state is in PostgreSQL; history is not lost.
-2. Restart Redis; workers can claim again.
-3. Reconciliation re-enqueues `queued` runs whose dispatch was lost (by run id, at least once).
-4. Confirm queue wait recovers; record the incident timeline.
+2. Restart Redis; workers can claim again. Compose runs Redis with `--appendonly yes`, so
+   queued jobs survive a normal stop/start; a crash/flush without persistence loses dispatch
+   and reconciliation re-enqueues queued runs (by run id, at least once).
+3. Confirm queue wait recovers; record the incident timeline.
+
+Verified (M6-T08): degraded 503 observed 3.99 s after stop, live stayed 200; after start
+readiness returned 200 in 0.02 s and all six long-running services were healthy again.
 
 ## 8. Worker drain, forced kill, recovery
 
 ```text
 docker compose stop worker          # graceful drain: gives workers their stop grace period
+docker compose ps -a worker         # Exited (0) after warm shutdown
 docker compose kill worker          # forced kill if needed
-docker compose up -d worker         # restart with recoverer role; reaper picks up stale leases
+docker compose start worker         # restart with recoverer role; reaper picks up stale leases
+docker compose ps worker            # Up ... (healthy) after healthcheck
 ```
 
 - After a forced kill, expect `run.recovered` + `run.retry_scheduled` events; measure detection
@@ -291,17 +339,49 @@ docker compose up -d worker         # restart with recoverer role; reaper picks 
 
 - Rotate values in the deployment environment/secret store (never in the repo, never in audit).
 - Restart the consuming service; verify logs do not contain the old value.
-- Webhook HMAC secrets: rotate source and app together; note the overlap window if any.
-- Api token (console): issue new, update console runtime config, restart console; the old token
-  rejected after restart.
+- Webhook HMAC secrets (`WEBHOOK_SECRETS` JSON map): rotate source and API env together,
+  restart `api`; signatures made with the old secret return 401 after restart. Note the
+  overlap window if any.
+- Model provider key (`MODEL_PROVIDER_API_KEY`): update env, restart `worker`/`api`; keys are
+  never stored in DB or logs.
+- Console `CONSOLE_API_TOKEN`: only generates runtime `/config.js` (value sent as bearer when
+  API authentication exists). API token authentication is **not implemented** in this release
+  (single trusted caller, see README limitations), so the old token is not rejected by the API;
+  rotating it only changes what the browser sends.
+- PostgreSQL credentials: update the compose env/Secret (never log `DATABASE_URL`), recreate
+  `postgres` with `POSTGRES_PASSWORD` changed and update `DATABASE_URL` for `api`/`worker`/
+  `diff-worker`/`migrate` together. M6 has no automated secret store; change is manual and
+  recorded. Not exercised live in M6 (documented gap).
 
 ## 12. Backup and restore (M6)
 
 - What to back up: PostgreSQL (`pg_dump`), workspace store directory (blobs + manifests), the
   `.env`/secret names (values in the secret store, not here).
-- Plan: schedule, retention, a tested restore into a scratch volume at least once in M6, recorded
-  time to restore.
+- Plan: schedule, retention, a tested restore into a scratch volume/database at least once in
+  M6, recorded time to restore.
 - A restore that succeeds but is not hash-verified is not a restore.
+
+```powershell
+# PostgreSQL backup + scratch restore (from host)
+docker compose exec -T postgres pg_dump -U agent -d agent_platform | Set-Content -Encoding utf8 reports\local\pg.sql
+docker compose exec -T postgres psql -U agent -d postgres -c "create database agent_platform_restore;"
+Get-Content -Raw reports\local\pg.sql | docker compose exec -T postgres psql -U agent -d agent_platform_restore -v ON_ERROR_STOP=1 -q
+docker compose exec -T postgres psql -U agent -d agent_platform_restore -tAc "select (select count(*) from runs), (select count(*) from run_events), (select count(*) from alembic_version);"
+docker compose exec -T postgres psql -U agent -d postgres -c "drop database agent_platform_restore;"
+
+# Workspace store backup + scratch restore + hash verification
+docker compose exec -T worker python -m agent_platform.workspace.verify --manifest /data/workspace/manifests/<run_id>/<attempt>.json --store /data/workspace
+cmd /c "docker compose exec -T worker tar czf - -C /data/workspace . > reports\local\workspace.tgz"
+docker compose exec -T worker sh -c "rm -rf /tmp/restore && mkdir -p /tmp/restore"
+cmd /c "docker compose exec -T worker tar xzf - -C /tmp/restore < reports\local\workspace.tgz"
+docker compose exec -T worker python -m agent_platform.workspace.verify --manifest /tmp/restore/manifests/<run_id>/<attempt>.json --store /tmp/restore
+```
+
+Verified (M6-T08): pg_dump 0.25 s / 36,957 bytes, restore 0.51 s, counts before/after both
+`3,12,1` (runs, events, alembic_version) and matched; workspace backup 0.20 s / 636 bytes
+(scratch snapshot of 2 files + 1 dir), restore 0.18 s, verify original and restored both
+`ok entries=3 blobs=2 logical_bytes=9 unique_bytes=9`. Backup files are local test artifacts
+(`reports/local/` is git-ignored); no production data existed.
 
 ## 13. Kubernetes (kind single node, dev-grade)
 
@@ -325,6 +405,10 @@ kubectl delete -k deploy/k8s                    # make k8s-delete
   worker/diff-worker exec `python -m agent_platform.worker.healthcheck` with
   `HEALTHCHECK_QUEUE=runs|diffs`), `console` (NodePort 30088 -> 8080), shared PVC `workspace`
   at `/data/workspace`.
+- Re-verified after M6-T08 (`fsGroup: 10001` on worker/diff-worker): fresh kind apply reached
+  steady state in 51.9 s with 0 restarts, migrate 1/1; `kubectl exec` into worker showed
+  `id -u` 10001 and successful write/read of `/data/workspace/runbook_test.txt`
+  (`ls -ld /data/workspace` mode `drwxrwxrwx root root` from local-path).
 - Security: app/migrate/console pods run non-root (`10001:10001` / `101:101`), seccomp
   RuntimeDefault, drop ALL capabilities, read-only rootfs for app pods (console is not
   read-only: entrypoint writes `config.js`, nginx writes caches). Requests/limits: api/worker/
@@ -359,8 +443,30 @@ gh release list                                        # tag v* push creates the
 - First real release creation is the `v0.1.0` tag at release close (M6-T13); nightly evidence
   is in `reports/heavy_ci.md`.
 
+## 15. Verification log (M6-T08)
+
+Detailed outputs: `reports/runbook_exercise.md`; raw log `reports/local/m6_t08_runbook.log`
+(git-ignored). Status per section:
+
+| Section | Verified? | Evidence summary |
+|---|---|---|
+| 1 Start/health | yes | live 200, ready 200 DB/queue ok, console `/healthz` 200 + proxy `/api/health/live` 200, smoke exit 0 (`smoke: ok`, `console smoke: ok`), Prometheus target `agent-platform-api` up at `http://api:8000/metrics`; workspace-init/migrate exit 0 |
+| 2 Queue backlog | yes | worker stopped → run `queued` (API + psql), start worker → `succeeded` attempt 1 in 2.75 s, 4 ordered events; one earlier stop/start wait 60 s not reproduced (limitation) |
+| 3 Stale runs | yes | stale query `0` rows on healthy stack; events curl returns ordered items (no `agent_platform.cli` exists; commands corrected) |
+| 4 Workspace corruption | yes | `python -m agent_platform.workspace.verify` (new module + 2 unit tests) prints `ok entries=3 blobs=2 logical_bytes=9 unique_bytes=9`, exits 1 `corrupt:` on tampered/missing blob |
+| 5 Policy/approval/audit/diff/console prose | yes (by tests/reports) | commands embedded in prose are M4/M5 features verified by `reports/policy_adversarial.md`, `reports/model_cost.md`, `reports/version_diff.md`, `reports/console_e2e.md`, `scripts/seed_fixtures.py --dry-run`; no new code in T08 except workspace verify |
+| 6 PostgreSQL outage | yes | 503 `database=error` after 3.97 s, live 200, recovered 200 in 0.03 s, postgres healthy |
+| 7 Redis outage | yes | 503 `queue=error` after 3.99 s, live 200, recovered 200 in 0.02 s, all services healthy |
+| 8 Worker drain/kill | yes (drain/restart) | `ps -a` Exited after stop, start → healthy; kill recovery measured in `reports/chaos.md` (40.565 s) and `reports/heavy_ci.md` (40.074 s) |
+| 9-10 Rollback | deferred to M6-T09 | drill recorded in `reports/release_review.md`; this section is intentionally not claimed yet |
+| 11 Secret rotation | partial (documented) | code paths for `WEBHOOK_SECRETS`/model key verified by tests; API token rejection claim removed (auth not built); live secret rotation not exercised (gap recorded) |
+| 12 Backup/restore | yes | pg_dump 0.25 s/36,957 B, restore 0.51 s counts `3,12,1` match; workspace backup 0.20 s, restore 0.18 s, verify ok both sides |
+| 13 Kubernetes | yes | re-applied on kind after fsGroup fix: 51.9 s steady, 0 restarts, migrate 1/1, worker uid 10001 writes `/data/workspace`; k3s untested |
+| 14 CI/release | yes | nightly `51566753118` all 5 jobs success + artifacts; release dry-run `51563984567` success no release (tag release at T13) |
+
 ---
 
-**Unverified items until M6**: all commands unless the referenced report section says otherwise.
-When the runbook is verified, replace this line with the list of reports that executed each
-section.
+**Verification status:** verified sections as listed in §15; sections 9-10 rollback drill and
+the real tag release remain for M6-T09/T13. Reports that executed sections:
+`reports/runbook_exercise.md`, `reports/clean_start.md`, `reports/chaos.md`,
+`reports/heavy_ci.md`, `reports/k8s_apply.md`.

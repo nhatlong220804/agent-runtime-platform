@@ -116,6 +116,19 @@ services:
       timeout: 3s
       retries: 12
 
+  workspace-init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - mkdir -p /data/workspace && chown -R 10001:10001 /data/workspace
+    volumes:
+      - workspace:/data/workspace
+    restart: "no"
+
   worker:
     build:
       context: .
@@ -133,6 +146,8 @@ services:
       redis:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      workspace-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-m", "agent_platform.worker.healthcheck"]
@@ -158,6 +173,8 @@ services:
       redis:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      workspace-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-m", "agent_platform.worker.healthcheck"]

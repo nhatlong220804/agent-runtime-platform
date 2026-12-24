@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M6-T01..T07 complete (7/13 tasks); final compose + clean start, images, K8s apply, G1-G5 gates, G6/G7 workflows, `docs/SLO.md` filled from measured reports with explicit unmeasured gaps |
+| Status | in progress - M6-T01..T08 complete (8/13 tasks); compose/images/K8s/CI/SLO done, `docs/RUNBOOK.md` exercised with workspace-init + fsGroup fixes and workspace verify CLI |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |

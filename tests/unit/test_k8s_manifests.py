@@ -105,6 +105,7 @@ def test_api_console_and_worker_probe_paths_match_application_contract():
         assert probe == ["python", "-m", "agent_platform.worker.healthcheck"]
         env = {item["name"]: item["value"] for item in container["env"]}
         assert env["HEALTHCHECK_QUEUE"] == queue
+        assert pod["securityContext"]["fsGroup"] == 10001
         assert container["securityContext"]["readOnlyRootFilesystem"] is True
         assert any(
             mount["mountPath"] == "/data/workspace" for mount in container["volumeMounts"]

@@ -142,7 +142,12 @@ runtime config, built asset, `/api/health/live` proxy and forbidden-pattern scan
 - Optional Prometheus profile was smoke-checked for a healthy API scrape target, not for
   dashboards, long retention or alerting.
 - `reports/local/` logs are git-ignored; this report records the extracted numbers.
-- Base image digests are not pinned in compose yet (M6-T02).
+- Base image digests were pinned after this T01 measurement in M6-T02 (see `image_audit.md`).
+- **Post-T01 compose change (M6-T08):** one-shot `workspace-init` service was added to chown
+  the `workspace` volume to uid 10001 after a runbook exercise found the non-root worker could
+  not write it; the 45.3 s number was measured before that service existed and was not
+  re-timed (it is sub-second; observed Exited 0 in the M6-T08 runbook exercise, see
+  `runbook_exercise.md`).
 
 ## 6. Gate checklist
 

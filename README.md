@@ -183,8 +183,14 @@ call path). Version diffing and a read-only web console are delivered in M5 (com
 > non-integration (641 passed, 5 Windows skips). M6-T07 fills `docs/SLO.md` S-01..S-10 from
 > reports: S-03 `POST /runs` p95 469.31/695.40 ms **missed** target kept visible; S-08
 > real-provider spend, production availability/telemetry/queue age explicitly `unmeasured`;
-> 2 more tests = 648 non-integration (643 passed, 5 Windows skips). M6 is in progress (7/13
-> tasks) and is not done yet.
+> 2 more tests = 648 non-integration (643 passed, 5 Windows skips). M6-T08 exercises
+> `docs/RUNBOOK.md` (health/smoke, backlog restart 2.75 s, DB/Redis outage recovery, pg_dump
+> + workspace backup/restore verified, kind re-apply 51.9 s 0 restarts uid 10001 write),
+> adds `agent_platform.workspace.verify` CLI + 2 tests, compose `workspace-init` and K8s
+> `fsGroup: 10001` workspace permission fixes, and corrects runbook commands/API-token
+> overclaim (BUG-023/024; supporting `reports/runbook_exercise.md`; 2 more tests = 650
+> non-integration, 645 passed, 5 Windows skips). M6 is in progress (8/13 tasks) and is not
+> done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -308,8 +314,11 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   gates finalized (skip guard, timeouts, concurrency, G5 fast-regression), see
   `reports/ci_gates.md`; M6-T06 G6 nightly/dispatch run green with artifacts/summary and G7
   release workflow dry-run green (tag release creation at M6-T13), see `reports/heavy_ci.md`;
-  M6-T07 `docs/SLO.md` measured/unmeasured labels with missed POST p95 kept; runbook
-  verification, rollback drill and release review remain). See
+  M6-T07 `docs/SLO.md` measured/unmeasured labels with missed POST p95 kept; M6-T08
+  `docs/RUNBOOK.md` §1-8/11-14 exercised (backlog restart, DB/Redis outage, pg_dump and
+  workspace backup/restore, kind re-apply; workspace `workspace-init`/fsGroup fixes and
+  `agent_platform.workspace.verify` CLI), see `reports/runbook_exercise.md`; rollback drill
+  (§9-10) and release review remain). See
   [`docs/STATUS.md`](docs/STATUS.md) and
   report limitations; nothing here is production-ready.
 
@@ -331,14 +340,14 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **648 collected** (643 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **650 collected** (645 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Real two-version RAG diff (M5-T12) | **diff `3628da47...`**: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single sample, no significance claim), cost/tokens null with 150 unknown; ~48.6 s (script 49.4 s); preregistered baseline vs `min_overlap=0.95` | `scripts/run_real_version_diff.py`; raw `reports/local/version_diff.json`; [`reports/version_diff.md`](reports/version_diff.md) complete |
 | Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB); bundle scan 0 secret/HTML findings; static console service in compose smoke (`8088:8080`, unprivileged nginx, runtime `/config.js`, same-origin `/api/` proxy) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test`; compose `console` + `scripts/smoke.py`; [`reports/console_e2e.md`](reports/console_e2e.md) |
 | Clean start (M6-T01) | **45.3 s** fresh no-cache rebuild (25.7 s) + start to all 6 services healthy (18.7 s) + smoke (0.8 s); <= 10 min target met (base images cached); cached start 23.1 s + smoke 0.8 s; migrate exit 0; Prometheus profile target up | [`reports/clean_start.md`](reports/clean_start.md) |
 | Image audit (M6-T02) | App image multi-stage `USER 10001:10001` (`id -u` 10001, 11 layers, ~353 MB); console `USER 101:101` (`id -u` 101, 13 layers, ~74.6 MB); all bases pinned `@sha256:`; `docker history` **0** secret hits (21/34 entries) | [`reports/image_audit.md`](reports/image_audit.md) |
 | Kubernetes (M6-T03/T04) | `deploy/k8s/` Kustomize (`kubectl apply -k`): kind v0.31.0 single-node K8s v1.35.0 apply -> steady state **30.6 s**, **0 restarts**, migrate Job **1/1**, 3 PVCs Bound, smoke exit 0, console proxy 200; probes + requests/limits + non-root/read-only rootfs (console not read-only); k3s untested | [`reports/k8s_apply.md`](reports/k8s_apply.md) |
-| SLO labels (M6-T07) | `docs/SLO.md` S-01..S-10 all measured or explicit `unmeasured`; S-03 POST p95 469.31/695.40 ms missed target kept; S-02/S-05/S-06/S-07/S-09/S-10 measured from reports | [`docs/SLO.md`](docs/SLO.md) |
+| RUNBOOK exercise (M6-T08) | `docs/RUNBOOK.md` §1-8/11-14 verified: health/smoke/Prometheus target up; backlog restart 2.75 s; DB outage 503 3.97 s/recover 0.03 s; Redis 3.99 s/0.02 s; pg_dump 0.25 s/restore 0.51 s counts match; workspace backup 0.20 s/restore 0.18 s verify ok; kind re-apply 51.9 s 0 restarts uid 10001 write; fixed workspace volume permissions + verify CLI | [`reports/runbook_exercise.md`](reports/runbook_exercise.md) |\n| SLO labels (M6-T07) | `docs/SLO.md` S-01..S-10 all measured or explicit `unmeasured`; S-03 POST p95 469.31/695.40 ms missed target kept; S-02/S-05/S-06/S-07/S-09/S-10 measured from reports | [`docs/SLO.md`](docs/SLO.md) |
 | Heavy CI G6/G7 (M6-T06) | `.github/workflows/nightly.yml` (5 jobs, run `51566753118` **success**, ~25.5 min, 9 artifact files + summary): benchmark 6/6 combos all restores verified; load 30/50 0 errors, POST p95 320.4/543.1 ms, GET p95 9.9-14.8 ms; chaos all pass (worker kill 40.074 s, zombie 40.43 s, AOF Redis preserved 4 jobs attempt 1 once, duplicate scheduler, DB outage, poison); Playwright 22 pass. `.github/workflows/release.yml`: dispatch dry-run `51563984567` **success** (tagged image tarballs ~80.2/21.1 MB + `SHA256SUMS` + notes, no release created; tag `v*` release creation at M6-T13) | [`reports/heavy_ci.md`](reports/heavy_ci.md) |
 | CI gates G1-G5 (M6-T05) | Explicit `lint-test` (G1/G3 + Linux skip guard), `integration` (G2 PG16/Redis7 + sandbox subset), `compose-smoke` (G4 + always teardown), `fast-regression` (G5 8-file snapshot/policy/diff subset, local **103 passed + 1 Windows skip in ~3.6 s**, 10 min timeout); read-only permissions, concurrency cancel-in-progress; G6/G7 remain M6-T06 | [`reports/ci_gates.md`](reports/ci_gates.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
@@ -404,7 +413,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 648 non-integration tests (643 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 650 non-integration tests (645 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
@@ -796,7 +805,11 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   = 646 non-integration, 641 passed, 5 Windows skips; `reports/heavy_ci.md`). M6-T07 fills
   `docs/SLO.md` from measured reports with explicit `unmeasured` gaps and keeps the missed
   POST `/runs` p95 visible (2 new tests = 648 non-integration, 643 passed, 5 Windows skips).
-  Compose smoke
+  M6-T08 exercises the runbook (sections 1-8/11-14 verified; DB/Redis outages, backlog,
+  pg_dump/workspace restore, kind re-apply), adds `agent_platform.workspace.verify` CLI,
+  compose `workspace-init` + K8s `fsGroup` fixes for workspace volume ownership, corrects
+  broken runbook commands/API-token claim (2 new tests = 650 non-integration, 645 passed, 5
+  Windows skips; `reports/runbook_exercise.md`). Compose smoke
   still uses `EchoRunner` and API authentication is not built yet -
   the control plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

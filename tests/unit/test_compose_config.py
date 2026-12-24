@@ -21,6 +21,7 @@ def test_final_compose_has_services_migrate_job_healthchecks_and_volumes():
         "postgres",
         "redis",
         "migrate",
+        "workspace-init",
         "api",
         "worker",
         "diff-worker",
@@ -51,8 +52,16 @@ def test_final_compose_has_services_migrate_job_healthchecks_and_volumes():
             "agent_platform.worker.healthcheck",
         ]
         assert service["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+        assert (
+            service["depends_on"]["workspace-init"]["condition"]
+            == "service_completed_successfully"
+        )
         assert service["depends_on"]["postgres"]["condition"] == "service_healthy"
         assert service["depends_on"]["redis"]["condition"] == "service_healthy"
+    init = services["workspace-init"]
+    assert init["user"] == "0:0" and init["restart"] == "no"
+    assert "chown -R 10001:10001 /data/workspace" in " ".join(str(x) for x in init["command"])
+    assert any("workspace:/data/workspace" in mount for mount in init["volumes"])
     assert services["worker"]["environment"]["HEALTHCHECK_QUEUE"] == "runs"
     assert services["diff-worker"]["environment"]["HEALTHCHECK_QUEUE"] == "diffs"
     assert services["diff-worker"]["environment"]["DIFF_WORKER_ENABLED"] == "true"

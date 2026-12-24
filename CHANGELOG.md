@@ -5,6 +5,26 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T08 exercise RUNBOOK; workspace verify CLI, workspace-init/fsGroup permission fixes, runbook corrections (2026-12-24)
+
+- `docs/RUNBOOK.md` status verified for sections 1-8 and 11-14 (§15 verification log);
+  corrected commands that referenced a nonexistent `agent_platform.cli`/`ws verify`, fixed
+  §8 restart command, removed the overclaim that API tokens are rejected (API auth not built),
+  documented config sharing/rotation truthfully; rollback §9-10 left for M6-T09.
+- Added `src/agent_platform/workspace/verify.py` (`python -m agent_platform.workspace.verify
+  --manifest PATH --store DIR`, prints `ok entries= blobs= logical_bytes= unique_bytes=`, exits
+  1 `corrupt:` on missing/tampered blob or bad manifest) + `tests/unit/test_workspace_verify.py`
+  (2) => **650 non-integration collected (645 passed, 5 skipped on Windows)**.
+- Fixed workspace volume permissions: compose adds one-shot `workspace-init` (root chown
+  `/data/workspace` to 10001:10001) gating `worker`/`diff-worker`; K8s worker/diff-worker pod
+  `fsGroup: 10001`; unit tests updated; kind re-apply verified uid 10001 write (51.9 s, 0
+  restarts).
+- Supporting `reports/runbook_exercise.md` records exercised outputs (health/smoke, Prometheus
+  target up, backlog 2.75 s, DB outage 503 3.97 s/recover 0.03 s, Redis 3.99 s/0.02 s, pg_dump
+  0.25 s/restore 0.51 s counts match, workspace backup 0.20 s/restore 0.18 s verify ok),
+  BUG-023/024 and the one unreproduced 60 s queue delay observation; notes added to
+  `clean_start.md` and `k8s_apply.md`.
+
 ### Changed - M6-T07 fill docs/SLO.md from measured reports with explicit unmeasured labels (2026-12-24)
 
 - `docs/SLO.md` status complete for M6-T07: S-01..S-10 each carry a `measured` value with

@@ -37,7 +37,13 @@ All application/console pods set `runAsNonRoot`, `seccompProfile: RuntimeDefault
 resources + example-only secret, workload probes/resources/security contexts, API/console/
 worker probe contracts, migration Job shape, and StatefulSet storage/Service selectors.
 
-## 2. kind apply and smoke (M6-T04)
+## 2. kind apply and smoke (M6-T04; re-verified after M6-T08 fsGroup change)
+
+> M6-T08 added `fsGroup: 10001` to worker/diff-worker pods after a workspace write check
+> failed conceptually (root-owned PVC); re-applied on a fresh kind cluster: steady state
+> **51.9 s**, 7 pods Running/Completed, 0 restarts, migrate 1/1, and `kubectl exec` into worker
+> showed `id -u` 10001 wrote/read `/data/workspace/runbook_test.txt`; smoke was not re-run in
+> this re-verification (T04 smoke below still stands on the same manifests apart from fsGroup).
 
 Cluster used: **kind v0.31.0**, single-node cluster `agent-platform`, node
 `agent-platform-control-plane` Kubernetes **v1.35.0**, CRI containerd with locally loaded
