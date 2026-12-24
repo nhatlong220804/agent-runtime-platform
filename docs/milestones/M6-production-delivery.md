@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M6-T01..T12 complete (12/13 tasks); compose/images/K8s/CI/SLO done, `docs/RUNBOOK.md` exercised, rollback drill + threat/design review complete, README + demo script + demo MP4 recorded (`reports/release_review.md` in progress; release notes/tag remain) |
+| Status | complete - M6-T01..T13 done (13/13 tasks); final verification matrix, cleanup, tag `v0.1.0` and release notes done; gate 10/10 passed; all 15 gate reports complete |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |
 | Design | [006-production-delivery.md](../design/006-production-delivery.md) |
 | ADR | [010-deployment-and-ci](../adr/010-deployment-and-ci.md) |
-| Reports | `reports/clean_start.md` (complete, M6-T01); `reports/final_verification.md`, `reports/release_review.md` (not started) |
+| Reports | `reports/clean_start.md` (complete, M6-T01); `reports/final_verification.md`, `reports/release_review.md` (complete, M6-T13); 15/15 gate reports complete |
 | Documents | [`SLO.md`](../SLO.md), [runbook](../RUNBOOK.md), [threat model](../THREAT_MODEL.md), ADR/design updates |
 | Effort | 4-7 focused sessions; release checklist gates the tag |
 
@@ -110,16 +110,16 @@ Migrations have downgrade or explicit forward-recovery note in release notes.
 
 ## 7. Acceptance gate
 
-- [ ] clean checkout instructions work on the stated OS/environment without hidden manual steps;
-- [ ] all service and browser health paths distinguish live, ready, degraded and down;
-- [ ] real PostgreSQL/Redis, sandbox, MCP, diff, console, load and recovery evidence is linked;
-- [ ] every ADR includes alternatives, consequences and revisit triggers;
-- [ ] design documents include measured `Spec vs reality` and unresolved questions;
-- [ ] threat model explains sandbox/container privileges and output/secret handling;
-- [ ] runbook commands are safe and scoped; rollback/drain procedures were actually exercised;
-- [ ] README lists limitations and does not imply unsupported scale, accuracy or deployment;
-- [ ] demo shows one real run, a failure/recovery path, a policy denial and a version diff;
-- [ ] all six milestone reports summarise measured, worse-than-expected, decision and next.
+- [x] clean checkout instructions work on the stated OS/environment without hidden manual steps;
+- [x] all service and browser health paths distinguish live, ready, degraded and down;
+- [x] real PostgreSQL/Redis, sandbox, MCP, diff, console, load and recovery evidence is linked;
+- [x] every ADR includes alternatives, consequences and revisit triggers;
+- [x] design documents include measured `Spec vs reality` and unresolved questions;
+- [x] threat model explains sandbox/container privileges and output/secret handling;
+- [x] runbook commands are safe and scoped; rollback/drain procedures were actually exercised;
+- [x] README lists limitations and does not imply unsupported scale, accuracy or deployment;
+- [x] demo shows one real run, a failure/recovery path, a policy denial and a version diff;
+- [x] all six milestone reports summarise measured, worse-than-expected, decision and next.
 
 ## 8. Evidence to publish
 
@@ -166,10 +166,10 @@ changed most after measurement.
 
 ## 12. Definition of Done for the release
 
-- [ ] `docker compose up` or K8s runs from a clean repo; demo runs a real agent through the platform.
-- [ ] Snapshot/restore benchmark + profile report with numbers.
-- [ ] Load + chaos reports with p95/recovery numbers.
-- [ ] MCP gateway + policy + audit + adversarial matrix.
-- [ ] Diff API + React/TS console + e2e.
-- [ ] Design doc + ADRs + runbook + SLO + Spec vs reality.
-- [ ] CI gates green, tag `v0.1.0`, demo video, README 30 seconds to understand.
+- [x] `docker compose up` or K8s runs from a clean repo; demo runs a real agent through the platform.
+- [x] Snapshot/restore benchmark + profile report with numbers.
+- [x] Load + chaos reports with p95/recovery numbers.
+- [x] MCP gateway + policy + audit + adversarial matrix.
+- [x] Diff API + React/TS console + e2e.
+- [x] Design doc + ADRs + runbook + SLO + Spec vs reality.
+- [x] CI gates green, tag `v0.1.0`, demo video, README 30 seconds to understand.

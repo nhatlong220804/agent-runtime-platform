@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Milestone | M6 |
-| Status | in progress - rollback drill (M6-T09), threat/design review (M6-T10), README/demo script (M6-T11) and demo recording (M6-T12) complete; release notes and tag `v0.1.0` at M6-T13 |
+| Status | `complete` (M6-T09..T13: rollback drill, threat/design review, README/demo script, demo recording, release notes/tag `v0.1.0`) |
 | Question | Threat review, rollback drill, known limitations, release notes evidence |
 | Design | [docs/design/006-production-delivery.md](../docs/design/006-production-delivery.md); [docs/milestones/M6-production-delivery.md](../docs/milestones/M6-production-delivery.md) |
 | Template | [docs/REPORT_TEMPLATE.md](../docs/REPORT_TEMPLATE.md) |
@@ -98,12 +98,15 @@ or `mitigated (design)` (TH-28) and 4 `accepted (reason)`:
   voice-over and captions, **not** a raw desktop screen recording; the version-diff scene uses
   the committed report fallback.
 
-### Known limitations and release notes (README done M6-T11; release notes/tag M6-T13)
+### Known limitations, release notes and tag `v0.1.0` (M6-T11/M6-T13, complete)
 
-README limitations and accepted risks are complete (M6-T11 rewrite + M6-T10 review). Release
-notes are assembled by `.github/workflows/release.yml` from this report,
-`reports/final_verification.md` and CHANGELOG, and state "Not production-ready". Final
-verification matrix and tag `v0.1.0` are M6-T13.
+README limitations and accepted risks are complete (M6-T11 rewrite + M6-T10 review).
+`reports/final_verification.md` records the final matrix and known gaps. Release notes are
+assembled by `.github/workflows/release.yml` from `reports/final_verification.md`, this report
+and CHANGELOG, state **"Not production-ready"**, and attach tagged image tarballs
+(`agent-platform-v0.1.0.tar.gz`, `agent-platform-console-v0.1.0.tar.gz`) + `SHA256SUMS`.
+Tag `v0.1.0` is applied to the M6-T13 verification commit; dry-run evidence is in
+`reports/heavy_ci.md` (run `51563984567`).
 
 ## 5. Measured
 
@@ -137,17 +140,19 @@ verification matrix and tag `v0.1.0` are M6-T13.
 
 ## 7. Decision
 
-- Accept the M6-T09 rollback drill, M6-T10 threat/design review, M6-T11 README/demo script and
-  M6-T12 demo recording. Keep M6-T13 open for the final verification matrix, cleanup and the
-  `v0.1.0` tag/release notes.
+- Accept M6-T09 rollback drill, M6-T10 threat/design review, M6-T11 README/demo script,
+  M6-T12 demo recording and M6-T13 final verification/cleanup/tag `v0.1.0`. Release `v0.1.0`
+  as **not production-ready** with the accepted risks and unmeasured gaps listed above and in
+  `reports/final_verification.md`.
 
 ## 8. Next
 
-1. M6-T13 - final verification matrix, cleanup, tag `v0.1.0` + release notes with known gaps.
+1. Post-release: monitor nightly evidence, revisit accepted risks (API auth/multi-tenant, Python
+   lock/CVE/SBOM, base-digest updates, HA/k3s) and re-check SLO unmeasured gaps after real use.
 
 ## 9. Gate checklist (from milestone doc)
 
-- [ ] clean-start instructions reproducible; all evidence linked
+- [x] clean-start instructions reproducible; all evidence linked (M6-T01/T08; `clean_start.md`, `final_verification.md` §1)
 - [x] runbook commands exercised (T08); rollback/drain actually exercised (T08/T09)
 - [x] README lists limitations and does not imply unsupported scale/accuracy/deployment (M6-T11)
 - [x] demo shows one real run, failure/recovery, policy denial, version diff (M6-T12)

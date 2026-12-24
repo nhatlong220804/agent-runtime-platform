@@ -12,10 +12,10 @@ or a report line.
 > complete (17/17, gate passed - `reports/load_test.md`, `event_query.md`, `chaos.md`,
 > `m3-observability.md`); M4 complete (17/17, gate passed - `reports/policy_adversarial.md`,
 > `model_cost.md`); M5 complete (13/13, gate passed - `reports/version_diff.md`,
-> `console_e2e.md`). M6 is in progress (M6-T01..T12 done; 12/13 tasks, 13/15 gate reports
-> complete - `reports/clean_start.md`; `reports/release_review.md` in progress with rollback drill,
-> threat/design review and demo complete; release tag/notes remain; supporting `reports/image_audit.md`,
-> `reports/k8s_apply.md`, `reports/ci_gates.md`, `reports/heavy_ci.md`, `reports/runbook_exercise.md`).
+> `console_e2e.md`). M6 complete (M6-T01..T13 done; 13/13 tasks; gate 10/10 passed; 15/15 gate
+> reports complete; supporting `reports/image_audit.md`, `reports/k8s_apply.md`, `reports/ci_gates.md`,
+> `reports/heavy_ci.md`, `reports/runbook_exercise.md`, `reports/m4-audit_sample.md`). Release
+> `v0.1.0` tagged (not production-ready; known gaps in reports).
 
 ## M1 — Durable run foundation (21 tasks)
 
@@ -140,7 +140,7 @@ or a report line.
 | M6-T10 | S5 Review | Threat model review; all designs/ADRs updated + accepted | M1-M5 | done |
 | M6-T11 | S5 Docs | README limitations/quickstart/links; CHANGELOG; reports index; demo script | T07,T08,T10 | done |
 | M6-T12 | S6 Demo | Record 60-90 s demo: run, failure/recovery, policy denial, diff | T11 | done |
-| M6-T13 | S6 Release | Final verification matrix, cleanup, tag v0.1.0, release notes | T04,T06,T09,T12 | todo |
+| M6-T13 | S6 Release | Final verification matrix, cleanup, tag v0.1.0, release notes | T04,T06,T09,T12 | done |
 
 ## Counts
 
@@ -151,5 +151,5 @@ or a report line.
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
 | M5 | 13 | 13 |
-| M6 | 13 | 12 |
-| **Total** | **95** | **94** |
+| M6 | 13 | 13 |
+| **Total** | **95** | **95** |

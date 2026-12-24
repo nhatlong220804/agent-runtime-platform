@@ -1,9 +1,26 @@
 # Changelog
 
-All notable changes to this repository. Format based on Keep a Changelog; versions follow
-semantic versioning once `v0.1.0` is tagged (M6).
+All notable changes to this repository. Format based on Keep a Changelog; this is the first
+semantic-version release, `v0.1.0` (2026-12-24).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-24
+
+> **Not production-ready.** Known gaps and accepted risks are in
+> [`reports/final_verification.md`](reports/final_verification.md) and
+> [`reports/release_review.md`](reports/release_review.md); release notes are generated from
+> those reports by `.github/workflows/release.yml`.
+
+### Final verification, cleanup and release - M6-T13 (2026-12-24)
+
+- `reports/final_verification.md` complete: verification matrix (654 non-integration with 649
+  passed / 5 Windows skips, 86 integration, 45 Vitest + 22 Playwright, compose 45.3 s, kind
+  30.6/51.9 s 0 restarts, rollback 7.91/15.27 s history unchanged, 18/18 adversarial matrix,
+  150/150 diff, 28/28 threat rows), cleanup/secrets audit, M6 gate 10/10 and DoD 7/7.
+- `reports/release_review.md` complete; README status set to v0.1.0 released with release link;
+  reports index shows 15/15 gate reports complete; TASK_BOARD 95/95, total gates 6/6.
+- Tag `v0.1.0` on the verified commit triggers `.github/workflows/release.yml` to build tagged
+  app/console images, tarballs + `SHA256SUMS`, release notes (Not production-ready + known gaps)
+  and a GitHub release.
 
 ### Added - M6-T12 recorded demo; narrated MP4 + poster linked from README (2026-12-24)
 
@@ -1700,7 +1717,3 @@ Source: [`reports/m1-verification.md`](reports/m1-verification.md), CI run
 - Docker is not installed on the local Windows machine; compose was verified in CI only.
 
 Earlier reports remain `not started` (see [`reports/README.md`](reports/README.md)).
-
-## [0.1.0] — not released
-
-Planned at M6 gate (tag `v0.1.0`).

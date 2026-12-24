@@ -6,9 +6,10 @@ A durable, sandboxed agent runtime: FastAPI API + PostgreSQL run history + Redis
 per-attempt Docker sandbox, content-addressed workspace, policy-gated MCP tool gateway with
 one-time approvals and model budgets, version-diff evaluation and a read-only React console.
 
-> **Status: v0.1.0 release candidate — not production-ready.** Everything below is backed by
+> **Status: v0.1.0 released (2026-12-24) — not production-ready.** Everything below is backed by
 > committed reports; accepted risks and gaps are listed under [Limitations](#limitations-and-accepted-risks).
-> The first stable tag (`v0.1.0`) is created at M6-T13; release notes carry the verification matrix.
+> Release notes: [v0.1.0](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0)
+> (tagged images, checksums, verification matrix and known gaps).
 
 ## 30-second read
 
@@ -266,14 +267,14 @@ sections).
 - **Heavy evidence** is split out of PR gates: `.github/workflows/nightly.yml` (cron +
   dispatch: workspace benchmark matrix, load 30/50, chaos, Playwright, artifact summary) and
   `.github/workflows/release.yml` (tag `v*` + dispatch: tagged images, checksums,
-  `gh release create`). Nightly is informational, not a merge gate; first real tag release is
-  `v0.1.0` at M6-T13.
+  `gh release create`). Nightly is informational, not a merge gate; `v0.1.0` is the first tag
+  release (2026-12-24), built from this verified commit.
 - **Reports**: every measurement follows Measured / Worse than expected / Decision / Next and is
-  indexed in [`reports/README.md`](reports/README.md). Gate reports: 13/15 complete;
-  `reports/release_review.md` is in progress (rollback + threat/design review complete; final
-  docs/demo/release pending); `reports/final_verification.md` is completed at M6-T13.
-  Supporting reports: `image_audit.md`, `k8s_apply.md`, `ci_gates.md`, `heavy_ci.md`,
-  `runbook_exercise.md`, `m4-audit_sample.md`.
+  indexed in [`reports/README.md`](reports/README.md). **15/15 gate reports complete**, including
+  [`reports/final_verification.md`](reports/final_verification.md) (final matrix + cleanup audit)
+  and [`reports/release_review.md`](reports/release_review.md) (rollback drill, threat/design
+  review, demo, release notes). Supporting reports: `image_audit.md`, `k8s_apply.md`,
+  `ci_gates.md`, `heavy_ci.md`, `runbook_exercise.md`, `m4-audit_sample.md`.
 - **Claims policy**: numbers may appear in README/docs only when backed by a committed report
   ([`docs/CLAIMS_REGISTER.md`](docs/CLAIMS_REGISTER.md)); local run counts/status are tracked in
   [`docs/STATUS.md`](docs/STATUS.md).
