@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..domain.models import Run, RunEvent, Schedule
 
@@ -30,12 +30,28 @@ class SandboxInput(BaseModel):
     workspace_in: str | None = Field(default=None, min_length=1, max_length=512)
 
 
+class AgentInput(BaseModel):
+    """M7 prompt input for the LLM agent runner (bounded single-turn prompt)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(min_length=1, max_length=8000)
+    max_steps: int = Field(default=5, ge=1, le=8)
+
+    @field_validator("prompt")
+    @classmethod
+    def reject_blank_prompt(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("prompt must not be blank")
+        return value
+
+
 class RunCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_name: str = Field(min_length=1, max_length=100)
     agent_version: str = Field(min_length=1, max_length=64)
-    input: EchoInput | SandboxInput
+    input: EchoInput | SandboxInput | AgentInput
     timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
     max_attempts: int | None = Field(default=None, ge=1, le=10)
 

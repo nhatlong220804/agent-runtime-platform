@@ -153,3 +153,18 @@ or a report line.
 | M5 | 13 | 13 |
 | M6 | 13 | 13 |
 | **Total** | **95** | **95** |
+
+
+## M7 - Transparent LLM Agent Demo (5 tasks, unreleased demo layer)
+
+| ID | Task | Status | Evidence |
+|---|---|---|---|
+| M7-T01 | OpenAI-compatible chat provider with native tool calling + usage | done | `model/chat.py`, `tests/unit/test_chat_provider.py` (4) |
+| M7-T02 | `LlmAgentRunner` + trace events + `AgentInput` + `RUNNER=auto\|llm` | done | `worker/llm_runner.py`, `tests/unit/test_llm_agent_runner.py` (4), `tests/api/test_agent_input_api.py` (2), `tests/integration/test_llm_trace_postgres.py` |
+| M7-T03 | Demo MCP stdio tools + idempotent seed script | done | `mcp/demo_server.py` v1.1.0, `scripts/seed_agent_demo.py`, `tests/unit/test_demo_tools.py` (6) |
+| M7-T04 | Console `/agent` live trace page | done | `console/src/pages/AgentPage.tsx`, `AgentPage.test.tsx` (4), `console/e2e/agent.spec.ts` (3) |
+| M7-T05 | Live verification + docs | done | `reports/m7-agent-demo.md`, `reports/local/live_demo/m7/` (ignored), screenshots, docs updates |
+
+M7 gate: met for a demo layer (2026-12-25); not released / not production-ready. Limits: no
+token streaming, no multi-turn threads, no LLM approval resume, no hard model-call budget
+enforcement.

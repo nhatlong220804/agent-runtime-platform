@@ -145,6 +145,14 @@ services:
     environment:
       <<: *app-env
       HEALTHCHECK_QUEUE: runs
+      # M7 LLM agent demo: model provider settings come from the shell/.env, never from tracked
+      # files. RUNNER=auto routes prompt inputs to LlmAgentRunner and keeps echo smoke as-is.
+      RUNNER: "${RUNNER:-auto}"
+      MODEL_PROVIDER_URL: "${MODEL_PROVIDER_URL:-}"
+      MODEL_PROVIDER_API_KEY: "${MODEL_PROVIDER_API_KEY:-}"
+      MODEL_PROVIDER_TIMEOUT_SECONDS: "${MODEL_PROVIDER_TIMEOUT_SECONDS:-60}"
+      AGENT_MODEL: "${AGENT_MODEL:-gpt-6.2-sol}"
+      AGENT_MAX_OUTPUT_TOKENS: "${AGENT_MAX_OUTPUT_TOKENS:-1024}"
     volumes:
       - workspace:/data/workspace
     restart: unless-stopped

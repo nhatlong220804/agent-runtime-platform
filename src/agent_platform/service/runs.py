@@ -283,6 +283,32 @@ class RunService:
         )
         return items, total, effective_limit, offset
 
+    # -- trace events -------------------------------------------------------
+
+    def record_trace_event(
+        self,
+        run_id: str,
+        event_type: str,
+        *,
+        message: str | None = None,
+        details: dict[str, Any] | None = None,
+        code: str | None = None,
+    ) -> bool:
+        """Append an observational trace event during execution (no status change)."""
+        run = self.repo.get_run(run_id)
+        if run is None:
+            return False
+        event = new_event(
+            run_id=run_id,
+            event_type=event_type,
+            created_at=self.clock.now(),
+            attempt=run.attempt,
+            code=code,
+            message=message,
+            details=details or {},
+        )
+        return bool(self.repo.append_events(run_id, [event]))
+
     # -- cancel ------------------------------------------------------------
 
     def cancel_run(self, run_id: str) -> Run:

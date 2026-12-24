@@ -37,6 +37,11 @@ EV_CANCELLED = "run.cancelled"
 EV_RECOVERED = "run.recovered"
 EV_APPROVAL_REQUESTED = "approval.requested"
 EV_RESUMED = "run.resumed"
+EV_AGENT_MODEL_CALL = "agent.model_call"
+EV_AGENT_MODEL_RESPONSE = "agent.model_response"
+EV_AGENT_ANSWER = "agent.answer"
+EV_TOOL_REQUESTED = "tool.requested"
+EV_TOOL_RESULT = "tool.result"
 TAXONOMY_EVENTS = frozenset(
     {
         EV_CREATED,
@@ -52,6 +57,11 @@ TAXONOMY_EVENTS = frozenset(
         EV_RECOVERED,
         EV_APPROVAL_REQUESTED,
         EV_RESUMED,
+        EV_AGENT_MODEL_CALL,
+        EV_AGENT_MODEL_RESPONSE,
+        EV_AGENT_ANSWER,
+        EV_TOOL_REQUESTED,
+        EV_TOOL_RESULT,
     }
 )
 

@@ -34,13 +34,21 @@ export function Layout({ apiBaseUrl }: LayoutProps) {
           >
             Diffs
           </NavLink>
+          <NavLink
+            to="/agent"
+            className={({ isActive }) =>
+              isActive ? "nav-link nav-link-active" : "nav-link"
+            }
+          >
+            Agent
+          </NavLink>
         </nav>
       </header>
       <main id="main-content" className="app-main" tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="app-footer">
-        <span>Read-only console</span>
+        <span>Console · agent demo writes runs via the API</span>
         <span className="footer-api" title="Runtime API base URL">
           API: {apiBaseUrl}
         </span>

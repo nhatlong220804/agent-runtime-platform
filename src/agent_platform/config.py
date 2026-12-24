@@ -116,6 +116,8 @@ class Settings:
     model_provider_url: str = ""
     model_provider_api_key: str = ""
     model_provider_timeout_seconds: float = 30.0
+    agent_model: str = "gpt-6.2-sol"
+    agent_max_output_tokens: int = 1024
     otel_enabled: bool = False
     log_json: bool = False
     diff_worker_enabled: bool = False
@@ -156,6 +158,8 @@ class Settings:
             model_provider_url=os.environ.get("MODEL_PROVIDER_URL") or "",
             model_provider_api_key=os.environ.get("MODEL_PROVIDER_API_KEY") or "",
             model_provider_timeout_seconds=_float("MODEL_PROVIDER_TIMEOUT_SECONDS", 30.0),
+            agent_model=os.environ.get("AGENT_MODEL") or "gpt-6.2-sol",
+            agent_max_output_tokens=_int("AGENT_MAX_OUTPUT_TOKENS", 1024),
             reaper_enabled=_bool("REAPER_ENABLED", False),
             reaper_tick_seconds=_float("REAPER_TICK_SECONDS", 1.0),
             reaper_grace_seconds=_float("REAPER_GRACE_SECONDS", 10.0),

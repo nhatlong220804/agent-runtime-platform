@@ -99,6 +99,8 @@ test("keyboard-only user can filter the runs list and activate pagination", asyn
   await page.keyboard.press("Tab");
   await expect(page.locator(":focus")).toHaveText("Diffs");
   await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toHaveText("Agent");
+  await page.keyboard.press("Tab");
   await expect(page.locator(":focus")).toHaveAccessibleName("Status");
 
   await page.keyboard.press("ArrowDown");
@@ -136,6 +138,7 @@ test("keyboard focus order on the diffs page follows the visual flow", async ({ 
     "Skip to main content",
     "Runs",
     "Diffs",
+    "Agent",
     "Agent name",
     "Load versions",
     "Base version",

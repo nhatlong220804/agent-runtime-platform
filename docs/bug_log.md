@@ -29,3 +29,25 @@ problem was observed, the root cause, the fix and the evidence that prevents reg
 | BUG-005 | 2026-12-17 | Sandbox timeout | Timeout path sent immediate SIGKILL; a cooperative agent could not exit cleanly | `_kill` used default `docker kill` signal | Send SIGTERM, poll state up to `grace_seconds` (default 5 s), then SIGKILL; add graceful and trap-ignoring tests (`fcfc9bc`) | `tests/integration/test_sandbox_signals.py` |
 | BUG-006 | 2026-12-17 | Test race | `docker inspect` isolation test intermittently saw `State.Running == False` | `Popen` returns after container creation but before it is running; inspect can observe the created state | Test helper now waits for `State.Running is True` before asserting controls | `tests/integration/test_sandbox_isolation.py` |
 | BUG-007 | 2026-12-17 | Manifest | `..` symlink case was ambiguous: `out/link -> ..` resolves to the workspace root | Containment-only check allowed the root directory itself | Reject targets that normalise to `.` or `..` in addition to escaping targets | `tests/unit/test_workspace_manifest.py` |
+
+## BUG-026 - Agent console history fetch used limit=500 above API_MAX_PAGE_SIZE=100 (2026-12-25)
+
+- **Symptom:** live `/agent` run streamed events but never showed the final answer; nginx access
+  log showed repeated `GET /api/runs/{id}/events?limit=500` -> 422 after the run succeeded.
+- **Cause:** `AgentPage` passed `limit: 500` to `listRunEvents`; the API caps page size at 100,
+  so the terminal history merge failed and the phase stayed `streaming`.
+- **Fix:** paginated `loadAllEvents` (100 per page via `after_seq`) and a Vitest mock that
+  rejects `limit > 100`; rebuilt the console image and re-ran the headed Playwright demo.
+- **Evidence:** console container log before fix; `console/src/pages/AgentPage.test.tsx`.
+
+## BUG-027 - Demo query_sql had no table hints and rejected a trailing semicolon (2026-12-25)
+
+- **Symptom:** first live model run guessed a `ledger` table and produced two `tool_error`
+  results before recovering with `SELECT * FROM ledger`.
+- **Cause:** MCP tool descriptions are not stored in `tool_definitions`; only input schema
+  reaches the model, and the demo schema had bare `{"sql": {"type": "string"}}`.
+- **Fix:** added `Annotated[..., Field(description=...)]` table/column hints to the demo tool
+  parameters, accepted one trailing semicolon, bumped demo server version to 1.1.0 and
+  re-seeded. Next live run: 2 tool calls, both succeeded.
+- **Evidence:** `src/agent_platform/mcp/demo_server.py`, `tests/unit/test_demo_tools.py`,
+  `reports/m7-agent-demo.md`.

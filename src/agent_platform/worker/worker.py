@@ -85,6 +85,28 @@ class Worker:
             from ..workloads.rag import RagWorkloadRunner
 
             self.runner = RagWorkloadRunner(self.repo, settings=self.settings)
+        elif self.settings.runner in ("llm", "auto"):
+            from ..mcp.adapters.stdio import StdioMcpAdapter
+            from ..mcp.gateway import (
+                DEFAULT_TOOL_TIMEOUT_SECONDS,
+                DEFAULT_TOOL_TIMEOUTS,
+                ToolGateway,
+            )
+            from .llm_runner import AutoRunner, LlmAgentRunner
+
+            gateway = ToolGateway(
+                self.repo,
+                StdioMcpAdapter(),
+                clock=self.clock,
+                approval_ttl_seconds=self.settings.approval_ttl_seconds,
+                default_timeout_seconds=DEFAULT_TOOL_TIMEOUT_SECONDS,
+                tool_timeouts=DEFAULT_TOOL_TIMEOUTS,
+                max_calls_per_tool_per_run=self.settings.tool_max_calls_per_run,
+            )
+            llm_runner = LlmAgentRunner(self.settings, gateway=gateway)
+            self.runner = (
+                AutoRunner(llm=llm_runner) if self.settings.runner == "auto" else llm_runner
+            )
         else:
             raise ValueError(f"unsupported RUNNER: {self.settings.runner!r}")
         self.worker_id = worker_id or self.settings.worker_id
@@ -181,11 +203,15 @@ class Worker:
                     heartbeat_lost_logged = True
                 last_heartbeat = now
 
+        def emit_event(event_type: str, **kwargs: Any) -> None:
+            self.service.record_trace_event(run_id, event_type, **kwargs)
+
         ctx = RunContext(
             run=run,
             clock=self.clock,
             check_continue=check_continue,
             start_step=start_step,
+            emit_event=emit_event,
         )
         with self.tracing.span(
             "sandbox.execute", attributes=attrs, context=claim_context

@@ -11,6 +11,7 @@ import type {
   FixtureSetDetailOut,
   FixtureSetListOut,
   RunEventListOut,
+  RunEventOut,
   RunListOut,
   RunOut,
   ToolCallHistoryListOut,
@@ -95,12 +96,16 @@ export class ApiClient {
       method?: string;
       query?: QueryParams;
       body?: unknown;
+      headers?: Record<string, string>;
       signal?: AbortSignal;
     } = {}
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (this.config.apiToken !== "") {
       headers.Authorization = `Bearer ${this.config.apiToken}`;
+    }
+    if (options.headers) {
+      Object.assign(headers, options.headers);
     }
     let body: string | undefined;
     if (options.body !== undefined) {
@@ -199,6 +204,90 @@ export class ApiClient {
       },
       signal,
     });
+  }
+
+  createRun(
+    body: {
+      agent_name: string;
+      agent_version: string;
+      input: Record<string, unknown>;
+    },
+    idempotencyKey: string,
+    signal?: AbortSignal
+  ): Promise<RunOut> {
+    return this.request("/runs", {
+      method: "POST",
+      body,
+      headers: { "Idempotency-Key": idempotencyKey },
+      signal,
+    });
+  }
+
+  /**
+   * Read the SSE event stream (`GET /runs/{id}/events/stream`) and invoke `onEvent` for
+   * each `data:` frame in arrival order. Resolves when the server closes the stream.
+   */
+  async streamRunEvents(
+    runId: string,
+    params: { afterSeq?: number },
+    onEvent: (event: RunEventOut) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const headers: Record<string, string> = { Accept: "text/event-stream" };
+    if (this.config.apiToken !== "") {
+      headers.Authorization = `Bearer ${this.config.apiToken}`;
+    }
+    if (params.afterSeq !== undefined) {
+      headers["Last-Event-ID"] = String(params.afterSeq);
+    }
+    const response = await this.fetchImpl(
+      `${this.config.apiBaseUrl}/runs/${encodeURIComponent(runId)}/events/stream`,
+      { headers, signal }
+    );
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        "stream_error",
+        `Event stream failed with status ${response.status}.`
+      );
+    }
+    if (response.body === null) {
+      return;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const dataLines: string[] = [];
+          for (const rawLine of block.split("\n")) {
+            const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+            if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+          if (dataLines.length > 0) {
+            try {
+              onEvent(JSON.parse(dataLines.join("\n")) as RunEventOut);
+            } catch {
+              // Ignore a malformed frame; history remains the source of truth.
+            }
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   listRunToolCalls(

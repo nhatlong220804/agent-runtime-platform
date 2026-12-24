@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ApiContext } from "./api/ApiContext";
 import { ApiClient } from "./api/client";
 import { Layout } from "./components/Layout";
+import { AgentPage } from "./pages/AgentPage";
 import { DiffDetailPage } from "./pages/DiffDetailPage";
 import { DiffsPage } from "./pages/DiffsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -61,6 +62,7 @@ export function App() {
             element={<Layout apiBaseUrl={configResult.config.apiBaseUrl} />}
           >
             <Route index element={<Navigate to="/runs" replace />} />
+            <Route path="/agent" element={<AgentPage />} />
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/runs/:runId" element={<RunDetailPage />} />
             <Route path="/diffs" element={<DiffsPage />} />

@@ -182,6 +182,90 @@ const DETAIL_TOOL_CALLS = [
   },
 ];
 
+const AGENT_RUNS = new Map();
+let agentRunCounter = 0;
+
+function makeAgentEvents(runId) {
+  const stamp = "2026-12-24T08:00:0";
+  const base = (seq, type, details = {}) => ({
+    id: `${runId}-evt-${seq}`,
+    run_id: runId,
+    seq,
+    type,
+    from_status: null,
+    to_status: null,
+    attempt: 1,
+    code: null,
+    message: null,
+    details,
+    created_at: `${stamp}${seq % 10}Z`,
+  });
+  return [
+    base(1, "run.created"),
+    base(2, "run.queued"),
+    base(3, "run.started"),
+    base(4, "agent.model_call", { step: 1, model: "gpt-6.2-sol", message_count: 2, tool_count: 2 }),
+    base(5, "agent.model_response", {
+      step: 1,
+      model: "gpt-6.2-sol",
+      has_text: false,
+      tool_call_count: 1,
+      tool_names: ["search_policy"],
+      prompt_tokens: 50,
+      completion_tokens: 12,
+      text_preview: "",
+    }),
+    base(6, "tool.requested", {
+      step: 1,
+      tool_step: 1,
+      tool_name: "search_policy",
+      arguments_preview: '{"query": "late fee"}',
+    }),
+    base(7, "tool.result", {
+      step: 1,
+      tool_step: 1,
+      tool_name: "search_policy",
+      outcome: "succeeded",
+      policy_effect: "allow",
+      policy_rule_id: "rule-1",
+      latency_ms: 34,
+      audit_id: "audit-agent-1",
+      preview: '{"items": [{"id": "POL-001", "title": "Late payment fee"}]}',
+    }),
+    base(8, "agent.model_call", { step: 2, model: "gpt-6.2-sol", message_count: 5, tool_count: 2 }),
+    base(9, "agent.model_response", {
+      step: 2,
+      model: "gpt-6.2-sol",
+      has_text: true,
+      tool_call_count: 0,
+      tool_names: [],
+      prompt_tokens: 70,
+      completion_tokens: 28,
+      text_preview: "A 5% late payment fee applies after the due date.",
+    }),
+    base(10, "agent.answer", {
+      step: 2,
+      answer_preview: "A 5% late payment fee applies after the due date.",
+      tool_calls: 1,
+      prompt_tokens: 120,
+      completion_tokens: 40,
+    }),
+    base(11, "run.succeeded"),
+  ];
+}
+
+async function readJsonBody(req) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+  }
+  try {
+    return JSON.parse(raw || "{}");
+  } catch {
+    return {};
+  }
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -417,6 +501,53 @@ function makeDiffJob(id, status) {
 const DIFF_JOB_IDS = new Set(["diff-e2e-detail", "diff-e2e-failed", "diff-e2e-new"]);
 
 async function handleApi(req, res, url) {
+  if (url.pathname === "/api/runs" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const idempotencyKey = req.headers["idempotency-key"] ?? "";
+    if (!idempotencyKey) {
+      sendJson(res, 400, {
+        error: { code: "invalid_request", message: "Idempotency-Key header is required" },
+      });
+      return;
+    }
+    const input = body.input ?? {};
+    if (typeof input.prompt !== "string" || input.prompt.trim() === "") {
+      sendJson(res, 422, {
+        error: { code: "invalid_request", message: "input.prompt must not be blank" },
+      });
+      return;
+    }
+    agentRunCounter += 1;
+    const runId = `agent-e2e-${String(agentRunCounter).padStart(3, "0")}`;
+    const stamp = new Date(Date.UTC(2026, 11, 24, 8, 0, 0)).toISOString();
+    const run = {
+      ...makeRun(0),
+      id: runId,
+      agent_name: typeof body.agent_name === "string" ? body.agent_name : "agent-demo",
+      agent_version: typeof body.agent_version === "string" ? body.agent_version : "m7",
+      trigger_type: "api",
+      input,
+      status: "succeeded",
+      attempt: 1,
+      started_at: stamp,
+      finished_at: stamp,
+      output: {
+        answer:
+          "A 5% late payment fee applies after the due date, capped at 500,000 VND, with a 3 day grace period. Accounts ACC-1002 and ACC-1004 are more than 30 days past due.",
+        model: "gpt-6.2-sol",
+        steps: 2,
+        tool_calls: 1,
+        usage: { prompt_tokens: 120, completion_tokens: 40 },
+      },
+      error_code: null,
+      error_message: null,
+      created_at: stamp,
+      updated_at: stamp,
+    };
+    AGENT_RUNS.set(runId, { run, events: makeAgentEvents(runId) });
+    sendJson(res, 201, { ...run, status: "queued" });
+    return;
+  }
   if (url.pathname === "/api/diffs" && req.method === "POST") {
     req.resume();
     sendJson(res, 202, { diff_id: "diff-e2e-new", status: "queued" });
@@ -424,6 +555,56 @@ async function handleApi(req, res, url) {
   }
   if (req.method !== "GET") {
     sendJson(res, 404, { error: { code: "not_found", message: "Unknown mock endpoint." } });
+    return;
+  }
+
+  const agentStreamMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/events\/stream$/);
+  if (agentStreamMatch) {
+    const runId = decodeURIComponent(agentStreamMatch[1]);
+    const stored = AGENT_RUNS.get(runId);
+    if (!stored) {
+      sendJson(res, 404, { error: { code: "run_not_found", message: `run ${runId} not found` } });
+      return;
+    }
+    const payload = stored.events
+      .map((event) => `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join("");
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(payload);
+    return;
+  }
+
+  const agentRunMatch = url.pathname.match(/^\/api\/runs\/([^/]+)(\/events|\/tool-calls)?$/);
+  if (agentRunMatch && AGENT_RUNS.has(decodeURIComponent(agentRunMatch[1]))) {
+    const runId = decodeURIComponent(agentRunMatch[1]);
+    const stored = AGENT_RUNS.get(runId);
+    const suffix = agentRunMatch[2] ?? "";
+    if (suffix === "") {
+      sendJson(res, 200, stored.run);
+      return;
+    }
+    if (suffix === "/events") {
+      const afterSeq = Number(url.searchParams.get("after_seq") ?? "0");
+      const items = stored.events.filter((event) => event.seq > (Number.isFinite(afterSeq) ? afterSeq : 0));
+      sendJson(res, 200, { items, limit: 500, offset: 0, count: items.length });
+      return;
+    }
+    sendJson(res, 200, {
+      run_id: runId,
+      items: [
+        {
+          ...DETAIL_TOOL_CALLS[0],
+          id: `${runId}-tc-1`,
+          run_id: runId,
+          policy_effect: "allow",
+          result_summary: { status: "succeeded" },
+        },
+      ],
+      count: 1,
+    });
     return;
   }
   if (url.pathname === "/api/runs") {

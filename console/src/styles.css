@@ -615,3 +615,97 @@ a {
 .case-head h2 {
   margin: 0;
 }
+
+.agent-form {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.agent-prompt {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.agent-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.answer-card {
+  border-color: var(--accent);
+}
+
+.answer-text {
+  font-size: 1.05rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.trace-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.trace-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 6px;
+  padding: 0.55rem 0.75rem;
+  background: var(--surface, transparent);
+}
+
+.trace-card--agent {
+  border-left-color: var(--accent);
+}
+
+.trace-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.trace-seq {
+  color: var(--muted, #666);
+  font-size: 0.85rem;
+}
+
+.trace-title {
+  font-weight: 600;
+}
+
+.trace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0 0;
+}
+
+.trace-grid dt {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted, #666);
+}
+
+.trace-grid dd {
+  margin: 0.1rem 0 0;
+}
+
+.trace-value {
+  word-break: break-word;
+  white-space: pre-wrap;
+}

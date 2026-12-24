@@ -1642,6 +1642,22 @@ class SqlRepository:
             session.refresh(row)
             return row_to_run(row)
 
+    def append_events(self, run_id: str, events: Sequence[RunEvent]) -> bool:
+        """Append trace events with the next contiguous seq; true when the run exists."""
+        with self._sf() as session:
+            exists = session.get(RunRow, run_id)
+            if exists is None:
+                return False
+            max_seq = session.execute(
+                select(func.coalesce(func.max(RunEventRow.seq), 0)).where(
+                    RunEventRow.run_id == run_id
+                )
+            ).scalar_one()
+            for offset, event in enumerate(events, start=1):
+                session.add(event_row_from_domain(event, int(max_seq) + offset))
+            session.commit()
+            return True
+
     def guarded_update(
         self,
         run_id: str,

@@ -13,8 +13,8 @@ Start here to understand the platform, its contracts and the evidence behind its
 | 5 | [ROADMAP.md](../ROADMAP.md) | Principles, milestones, current focus, non-goals |
 | 6 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Problem, product goals, completion bar, boundaries |
 | 6 | [STATUS.md](STATUS.md) | What is true right now and what is next |
-| 7 | [milestones/M1](milestones/M1-foundation.md) ... [M6](milestones/M6-production-delivery.md) | Plans per milestone: tasks, gates, evidence, review lens |
-| 8 | [design/001](design/001-runtime.md) ... [006](design/006-production-delivery.md) | Spec-first design per milestone: contracts, data, failure modes |
+| 7 | [milestones/M1](milestones/M1-foundation.md) ... [M6](milestones/M6-production-delivery.md), [M7](milestones/M7-transparent-agent.md) | Plans per milestone: tasks, gates, evidence, review lens |
+| 8 | [design/001](design/001-runtime.md) ... [006](design/006-production-delivery.md), [007](design/007-transparent-llm-agent.md) | Spec-first design per milestone: contracts, data, failure modes |
 | 9 | [adr/](adr/) | Decisions with alternatives, consequences and revisit triggers |
 | 10 | [reports/README.md](../reports/README.md) | Evidence index: measured, in progress, not started |
 | 11 | [bug_log.md](bug_log.md) | Real defects and test failures found during implementation |
@@ -30,6 +30,7 @@ Start here to understand the platform, its contracts and the evidence behind its
 | M4 MCP gateway, policy, budgets | [sessions/M4.md](sessions/M4.md) | complete - gate passed 7/7 (17/17 tasks) |
 | M5 Version diff + console | [sessions/M5.md](sessions/M5.md) | complete - gate passed 8/8 (13/13 tasks) |
 | M6 Delivery and operations | [sessions/M6.md](sessions/M6.md) | complete - gate passed 10/10 (13/13 tasks; release `v0.1.0` published; runbook, rollback, threat/design review, README, demo, final verification, release notes) |
+| M7 Transparent LLM agent demo | [sessions/M7.md](sessions/M7.md) | complete - 5/5 slices, unreleased demo layer (2026-12-25; `/agent` live trace, real `gpt-6.2-sol` run, `reports/m7-agent-demo.md`) |
 
 Each file appends one entry per work session separated by a horizontal rule (`---`); entries are
 not renumbered or rewritten when later sessions change the picture.
@@ -74,6 +75,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [design/004-mcp-gateway-policy.md](design/004-mcp-gateway-policy.md) | M4 | complete (M4-T17; Spec vs reality filled; gate 7/7) |
 | [design/005-version-diff-console.md](design/005-version-diff-console.md) | M5 | complete (M5-T13; Spec vs reality filled; gate 8/8) |
 | [design/006-production-delivery.md](design/006-production-delivery.md) | M6 | complete - gate passed 10/10 (M6-T01..T13; 13/13; Spec vs reality filled) |
+| [design/007-transparent-llm-agent.md](design/007-transparent-llm-agent.md) | M7 | complete - demo layer 5/5 slices (Spec vs reality filled; not production-ready) |
 | [diagrams/architecture-overview.html](diagrams/architecture-overview.html) | M4 docs | supplementary Diagram Design HTML/SVG overview (additive; Mermaid remains living source; see [diagrams/README.md](diagrams/README.md)) |
 
 ## ADRs (decisions)
@@ -86,6 +88,7 @@ not renumbered or rewritten when later sessions change the picture.
 | [004-trigger-identity-and-schedule](adr/004-trigger-identity-and-schedule.md) | accepted (M3-T17) | Advisory lock + deterministic trigger key; missed slots skipped |
 | [005-recovery-fencing](adr/005-recovery-fencing.md) | accepted (M3-T17) | Per-attempt lease token guards every write |
 | [006-policy-and-approval](adr/006-policy-and-approval.md) | accepted (M4-T17) | Deterministic policy order; attempt-bound one-time approvals; budgets |
+| [011-transparent-llm-agent](adr/011-transparent-llm-agent.md) | accepted (M7) | OpenAI-compatible chat provider + bounded LLM runner, tool calls via ToolGateway, trace events + `/agent` SSE |
 | [007-observability-standard](adr/007-observability-standard.md) | accepted (M3-T17) | OTel trace per attempt; low-cardinality Prometheus; JSON logs |
 | [008-diff-semantics](adr/008-diff-semantics.md) | accepted (M5-T13) | Paired fixtures; explicit unknown; no unjustified significance |
 | [009-console-stack](adr/009-console-stack.md) | accepted (M5-T13) | React + TS + Vite static read-only console |

@@ -3,6 +3,43 @@
 All notable changes to this repository. Format based on Keep a Changelog; this is the first
 semantic-version release, `v0.1.0` (2026-12-24).
 
+## [Unreleased] - M7 transparent LLM agent demo (2026-12-25)
+
+> Demo layer on top of v0.1.0; still **not production-ready**. Evidence:
+> [`reports/m7-agent-demo.md`](reports/m7-agent-demo.md).
+
+### Added
+
+- OpenAI-compatible chat provider with native tool calling (`agent_platform.model.chat`),
+  env-only `MODEL_PROVIDER_URL` / `MODEL_PROVIDER_API_KEY` / `AGENT_MODEL` (default
+  `gpt-6.2-sol`), safe errors that never include the key.
+- `LlmAgentRunner` + `AutoRunner` (`RUNNER=auto|llm`): bounded prompt -> model -> tool loop,
+  tool calls routed only through `ToolGateway` (registry/schema/policy/audit/rate limit),
+  output `{answer, model, steps, tool_calls, usage}`.
+- Persisted trace events `agent.model_call`, `agent.model_response`, `tool.requested`,
+  `tool.result`, `agent.answer` via repository `append_events` / `RunService.record_trace_event`.
+- Demo MCP stdio tool server (`agent_platform.mcp.demo_server`: `search_policy`, `query_sql`)
+  and idempotent `scripts/seed_agent_demo.py` for server/tool discovery + allow policy rules.
+- Console `/agent` page: prompt form, max steps, live SSE trace cards (model/tool/policy/
+  audit/latency previews), final answer with usage, run link; paginated history merge.
+- `RUNNER=auto` wiring in compose worker with model env passthrough (shell/.env only).
+- Tests: chat provider + runner + auto dispatch + demo tools + API prompt validation (unit/API),
+  Postgres trace append (integration), AgentPage Vitest, Playwright agent + axe e2e.
+
+### Fixed
+
+- Console agent terminal history fetch used `limit=500` against `API_MAX_PAGE_SIZE=100`
+  (422, final answer never shown); now paginated 100 per page with a regression test.
+- Demo `query_sql` rejected a single trailing semicolon and lacked table hints in its schema;
+  parameter descriptions added, one trailing semicolon accepted, server/tool version 1.1.0.
+
+### Known limits
+
+- No token streaming, no persistent multi-turn threads, no LLM approval-resume loop; no hard
+  model-call budget enforcement in the LLM loop; live MCP tool calls spawn a stdio server per
+  call (~1.1-1.4 s each). Provider API key must stay in worker env and should be rotated if
+  exposed.
+
 ## [0.1.0] - 2026-12-24
 
 > **Not production-ready.** Known gaps and accepted risks are in

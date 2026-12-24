@@ -4,12 +4,16 @@
 
 A durable, sandboxed agent runtime: FastAPI API + PostgreSQL run history + Redis/RQ worker,
 per-attempt Docker sandbox, content-addressed workspace, policy-gated MCP tool gateway with
-one-time approvals and model budgets, version-diff evaluation and a read-only React console.
+one-time approvals and model budgets, version-diff evaluation and a React console - plus an
+unreleased M7 **transparent LLM agent demo** (`/agent`: prompt -> model -> governed tool calls
+-> final answer with a live structured trace).
 
-> **Status: v0.1.0 released (2026-12-24) — not production-ready.** Everything below is backed by
+> **Status: v0.1.0 released (2026-12-24) - not production-ready**; M7 demo layer added on
+> `main` (2026-12-25, unreleased, still not production-ready). Everything below is backed by
 > committed reports; accepted risks and gaps are listed under [Limitations](#limitations-and-accepted-risks).
 > Release notes: [v0.1.0](https://github.com/nhatlong220804/agent-runtime-platform/releases/tag/v0.1.0)
-> (tagged images, checksums, verification matrix and known gaps).
+> (tagged images, checksums, verification matrix and known gaps). M7 evidence:
+> [`reports/m7-agent-demo.md`](reports/m7-agent-demo.md).
 
 ## 30-second read
 
@@ -167,6 +171,15 @@ curl.exe http://localhost:8000/health/ready   # {"status":"ok","checks":{"databa
 curl.exe http://localhost:8088/healthz        # console static service
 .\task.ps1 smoke          # create -> replay -> real worker -> succeeded + ordered events + console check
 docker compose --profile prometheus up -d prometheus   # optional: scrape api:8000/metrics on :9090
+
+# 2a. M7 transparent LLM agent demo (optional; model key stays in your shell/env only)
+$env:MODEL_PROVIDER_URL = "https://<your-openai-compatible-host>/v1"  # /chat/completions endpoint
+$env:MODEL_PROVIDER_API_KEY = "<your-key>"              # never commit or paste into tracked files
+$env:AGENT_MODEL = "gpt-6.2-sol"
+$env:RUNNER = "auto"                                    # prompt inputs -> LLM runner; echo unchanged
+docker compose up -d --build api worker console
+docker compose exec worker python scripts/seed_agent_demo.py   # demo MCP tools + allow rules
+# open http://localhost:8088/agent, type a prompt, watch the live trace and final answer
 
 # 2b. Kubernetes (kind single node; k3s untested)
 kind create cluster --name agent-platform

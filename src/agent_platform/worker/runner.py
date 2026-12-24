@@ -57,6 +57,7 @@ class RunContext:
     clock: Clock
     check_continue: Callable[[], None]
     start_step: int = 1
+    emit_event: Callable[..., None] | None = None
 
 
 class Runner(Protocol):

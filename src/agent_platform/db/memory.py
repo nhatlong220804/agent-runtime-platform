@@ -793,6 +793,16 @@ class InMemoryRepository:
             ]
             return _clone_run(stored)
 
+    def append_events(self, run_id: str, events: Sequence[RunEvent]) -> bool:
+        with self._lock:
+            if run_id not in self._runs:
+                return False
+            existing_events = self._events.setdefault(run_id, [])
+            next_seq = max((e.seq or 0 for e in existing_events), default=0)
+            for offset, event in enumerate(events, start=1):
+                existing_events.append(replace(copy.deepcopy(event), seq=next_seq + offset))
+            return True
+
     def guarded_update(
         self,
         run_id: str,
