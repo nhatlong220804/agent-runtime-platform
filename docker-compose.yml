@@ -22,12 +22,14 @@ x-app-env: &app-env
   RECONCILE_AGE_SECONDS: "30"
   OTEL_ENABLED: "true"
   LOG_JSON: "true"
+  STORE_DIR: /data/workspace
   DIFF_POLL_INTERVAL_SECONDS: "0.25"
   DIFF_DEFAULT_WAIT_TIMEOUT_SECONDS: "600"
 
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: agent
       POSTGRES_PASSWORD: agent
@@ -42,6 +44,10 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -74,6 +80,7 @@ services:
     environment: *app-env
     ports:
       - "8000:8000"
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,7 +93,7 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"
       interval: 5s
       timeout: 3s
       retries: 12
@@ -99,11 +106,12 @@ services:
       CONSOLE_API_TOKEN: ""
     ports:
       - "8088:8080"
+    restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -113,7 +121,12 @@ services:
       context: .
       dockerfile: Dockerfile
     command: ["python", "-m", "agent_platform.worker"]
-    environment: *app-env
+    environment:
+      <<: *app-env
+      HEALTHCHECK_QUEUE: runs
+    volumes:
+      - workspace:/data/workspace
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,6 +134,12 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "agent_platform.worker.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   diff-worker:
     build:
@@ -131,6 +150,8 @@ services:
       <<: *app-env
       WORKER_ID: diff-worker-compose-1
       DIFF_WORKER_ENABLED: "true"
+      HEALTHCHECK_QUEUE: diffs
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -138,6 +159,32 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "agent_platform.worker.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  # Optional observability profile: `docker compose --profile prometheus up -d`.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["prometheus"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:
+  redisdata:
+  workspace:
+  prometheusdata:

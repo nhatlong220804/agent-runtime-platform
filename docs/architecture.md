@@ -362,8 +362,24 @@ transitions raise `InvalidTransition`; they never return success.
   API readiness and console healthz and passes `CONSOLE_BASE_URL`. Local compose smoke passed
   (`console smoke: ok`). `reports/version_diff.md` and `reports/console_e2e.md` are complete,
   ADR 008/009 accepted, design 005 Spec vs reality filled; 3 new smoke unit tests = 619
-  non-integration + 86 integration, 45 Vitest + 22 Playwright unchanged. M5 gate 8/8 passed;
-  next is M6-T01 (final compose).
+  non-integration + 86 integration, 45 Vitest + 22 Playwright unchanged. M5 gate 8/8 passed.
+
+## Production delivery (M6 in progress - M6-T01 complete)
+
+- M6-T01 finalizes compose: `migrate` one-shot job (`alembic upgrade head`) gates
+  `api`/`worker`/`diff-worker`; healthchecks cover postgres (`pg_isready`), redis
+  (`redis-cli ping`), api (`/health/ready`), console (`127.0.0.1:8080/healthz`), and
+  `worker`/`diff-worker` via `python -m agent_platform.worker.healthcheck`
+  (`HEALTHCHECK_QUEUE=runs|diffs`, reads RQ `rq:worker:*` registrations in Redis, fails
+  closed on Redis errors). Named volumes `pgdata`, `redisdata` (`--appendonly yes`),
+  `workspace` (`worker` `/data/workspace`, `STORE_DIR`), `prometheusdata`; long-running
+  services use `restart: unless-stopped`. An opt-in `prometheus` profile
+  (`docker compose --profile prometheus up -d prometheus`) scrapes `api:8000/metrics`;
+  Prometheus target verified `health=up`. Clean startup on this Windows/Docker Desktop host:
+  no-cache rebuild 25.7 s + start 18.7 s to all six services healthy + smoke 0.8 s =
+  45.3 s (<=10 min, base images warm; cached 23.1 s + 0.8 s); recorded in
+  `reports/clean_start.md`. Compose smoke still uses the inert `EchoRunner` (sandbox
+  runner in compose not claimed). Next is M6-T02 (image audit).
 
 ## Trust zones and boundaries
 

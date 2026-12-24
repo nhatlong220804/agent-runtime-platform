@@ -5,6 +5,30 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M6-T01 final compose: healthchecks, migrate job, optional Prometheus profile, named volumes, clean start evidence (2026-12-24)
+
+- Final `docker-compose.yml`: services `postgres`, `redis`, `migrate`, `api`, `worker`,
+  `diff-worker`, `console`, plus opt-in `prometheus` under `profiles: ["prometheus"]`;
+  `restart: unless-stopped` on long-running services; one-shot `migrate` job
+  (`alembic upgrade head`) exiting 0.
+- Healthchecks: `api` now probes `/health/ready` (not just live); `worker` and `diff-worker`
+  run `python -m agent_platform.worker.healthcheck` with `HEALTHCHECK_QUEUE=runs|diffs`;
+  `console` probes `http://127.0.0.1:8080/healthz`; postgres/redis keep their checks.
+- New `src/agent_platform/worker/healthcheck.py` + CLI: passes when any Redis
+  `rq:worker:*` registration lists the expected queue; fails closed on Redis errors.
+- Named volumes `pgdata`, `redisdata` (Redis `--appendonly yes`), `workspace` mounted at
+  `/data/workspace` on `worker` with `STORE_DIR=/data/workspace`, and `prometheusdata`;
+  `deploy/prometheus/prometheus.yml` scrapes `api:8000/metrics`; Prometheus published on
+  `9090` only when the `prometheus` profile is enabled.
+- Tests: `tests/unit/test_worker_healthcheck.py` (3) and `tests/unit/test_compose_config.py`
+  (3, using `PyYAML` added to dev extras) => **625 non-integration collected (620 passed,
+  5 skipped on Windows)**, 86 integration unchanged, ruff clean.
+- `reports/clean_start.md` complete: no-cache rebuild 25.7 s + start to all six services
+  healthy 18.7 s + smoke 0.8 s = **45.3 s** (<= 10 min; base images cached), cached start
+  23.1 s + 0.8 s; Prometheus target up; worker stop -> unhealthy in 12 s, start -> healthy.
+  Known limitation: compose smoke still uses `EchoRunner` (not sandboxed); recorded in the
+  report and BUG-022 for the console `localhost`/IPv6 healthcheck fix.
+
 ### Added - M5-T13 reports, ADR acceptance, console service in compose smoke (2026-12-24)
 
 - Added static console service: `console/Dockerfile` (multi-stage `node:22-alpine` build ->

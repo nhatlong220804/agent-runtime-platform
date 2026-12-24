@@ -4,10 +4,10 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | draft (design complete; implementation not started) |
+| Status | draft (in progress - M6-T01 final compose + clean-start evidence complete; 1/13 tasks) |
 | Milestone | [M6](../milestones/M6-production-delivery.md) |
 | Related ADRs | [010-deployment-and-ci](../adr/010-deployment-and-ci.md) |
-| Measured results | not measured yet; target `reports/clean_start.md`, `reports/final_verification.md`, `reports/release_review.md` |
+| Measured results | `reports/clean_start.md` complete (M6-T01): no-cache rebuild 25.7 s + start 18.7 s to all six services healthy + smoke 0.8 s = 45.3 s (<=10 min; base images warm), cached start 23.1 s + 0.8 s; optional Prometheus profile target up; compose smoke uses EchoRunner (limitation); `final_verification.md` and `release_review.md` not started |
 
 ## 1. Problem and why now
 

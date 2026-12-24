@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | not started; final integration gate |
+| Status | in progress - M6-T01 complete (1/13 tasks); final compose, healthchecks, optional Prometheus profile, named volumes; clean-start report complete |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |
 | Design | [006-production-delivery.md](../design/006-production-delivery.md) |
 | ADR | [010-deployment-and-ci](../adr/010-deployment-and-ci.md) |
-| Reports | `reports/clean_start.md`, `reports/final_verification.md`, `reports/release_review.md` (not started) |
+| Reports | `reports/clean_start.md` (complete, M6-T01); `reports/final_verification.md`, `reports/release_review.md` (not started) |
 | Documents | [`SLO.md`](../SLO.md), [runbook](../RUNBOOK.md), [threat model](../THREAT_MODEL.md), ADR/design updates |
 | Effort | 4-7 focused sessions; release checklist gates the tag |
 

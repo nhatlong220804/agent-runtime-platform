@@ -6,7 +6,7 @@ exercised and their output recorded in `reports/clean_start.md`, `reports/chaos.
 command as **unverified**.
 
 Compose service names assumed: `api`, `worker`, `diff-worker`, `postgres`, `redis`, `console`,
-`migrate`.
+`migrate`; optional `prometheus` under profile `prometheus`.
 Environment variables and defaults are listed in `design/006-production-delivery.md` §5.2.
 
 ## 1. Start / stop / health
@@ -20,8 +20,18 @@ curl -fsS http://localhost:8088/healthz          # console static service alive 
 curl -fsS http://localhost:8088/api/health/live  # same-origin proxy to the API
 API_BASE_URL=http://localhost:8000 CONSOLE_BASE_URL=http://localhost:8088 python scripts/smoke.py
 docker compose logs -f api worker                # structured JSON logs
+docker compose --profile prometheus up -d prometheus   # optional scrape of api:8000/metrics on :9090
 docker compose down                              # stop (volumes stay)
 ```
+
+Compose healthchecks: `postgres` `pg_isready`; `redis` `redis-cli ping`; `api`
+`GET /health/ready`; `console` `wget http://127.0.0.1:8080/healthz`; `worker` and
+`diff-worker` run `python -m agent_platform.worker.healthcheck` with
+`HEALTHCHECK_QUEUE=runs|diffs` (passes while an RQ registration for that queue exists in
+Redis); `migrate` is healthy by exit 0 and gates `api`/`worker`/`diff-worker` start.
+Named volumes: `pgdata`, `redisdata` (Redis AOF `--appendonly yes`), `workspace`
+(`worker` `/data/workspace`, `STORE_DIR`), optional `prometheusdata`. Restart policy for
+long-running services is `unless-stopped`; `migrate` is `restart: "no"`.
 
 Health interpretation:
 
@@ -30,6 +40,7 @@ Health interpretation:
 | live ok, ready 200 | healthy | none |
 | live ok, ready 503 | dependency unhealthy (DB or queue) | check `postgres`/`redis` health, see §6/§7 |
 | live fails | api process down | inspect `docker compose logs api`; restart service |
+| worker/diff-worker `unhealthy` | RQ registration for `runs`/`diffs` missing in Redis | check Redis and `docker compose logs worker diff-worker`; restart the service (the healthcheck fails closed when Redis is unreachable) |
 
 ## 2. Queue backlog
 

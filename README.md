@@ -10,7 +10,7 @@ crash recovery, observability, and M4 tool governance (registry, adapters and th
 call path). Version diffing and a read-only web console are delivered in M5 (complete).
 
 > Status: **M1 complete; M2 complete - gate passed (2026-12-20); M3 complete - gate passed 8/8
-> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 complete - gate passed 8/8 (M5-T01..T13 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
+> (2026-12-20); M4 complete - gate passed 7/7 (M4-T01..T17 complete); M5 complete - gate passed 8/8 (M5-T01..T13 complete); M6 in progress (M6-T01 complete).** M2 delivers the sandbox runner + isolation controls, bounded output,
 > SIGTERM→grace→SIGKILL, workspace manifest v1, content-addressed blob store + fail-closed
 > restore, fixtures, optimisation candidates + profile-driven path fix, full 20k–50k benchmark
 > report, and `RUNNER=sandbox` worker/API wiring with workspace restore before / snapshot after
@@ -145,7 +145,16 @@ call path). Version diffing and a read-only web console are delivered in M5 (com
 > (45 Vitest, 22 Playwright incl. 10 axe/keyboard tests, 0 violations; bundle scan clean;
 > local compose smoke `console smoke: ok`), accepts ADR 008/009, fills design 005 Spec vs
 > reality, and closes the M5 gate 8/8 (3 more Python tests = 619 non-integration, 614
-> passed + 5 Windows skips). M5 is complete and M6 (operations/delivery) is not done yet.
+> passed + 5 Windows skips). M6-T01 adds the final compose: healthchecks for
+> postgres/redis/api (`/health/ready`)/console (`127.0.0.1:8080/healthz`)/worker and
+> diff-worker (RQ queue registration via `agent_platform.worker.healthcheck`), one-shot
+> `migrate` job, opt-in `prometheus` profile scraping `api:8000/metrics`, named volumes
+> `pgdata`/`redisdata` (Redis AOF)/`workspace` (`STORE_DIR=/data/workspace`)/`prometheusdata`,
+> and `restart: unless-stopped`; clean start no-cache rebuild 25.7 s + start to all six
+> services healthy 18.7 s + smoke 0.8 s = 45.3 s (<= 10 min, base images warm; cached
+> 23.1 s + 0.8 s); report `reports/clean_start.md` complete; 6 more tests = 625
+> non-integration (620 passed, 5 Windows skips). M6 is in progress (1/13 tasks) and is not
+> done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
 
@@ -259,8 +268,12 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   smoke, reports `version_diff.md`/`console_e2e.md`, ADR 008/009 accepted; known limitations:
   small N/one model/one threshold change, no answer-quality metric, single-sample latency,
   mock-API Playwright e2e, no committed screenshots, manual a11y gaps, no JS bundle budget).
-  M6 production delivery is not built. See [`docs/STATUS.md`](docs/STATUS.md) and report
-  limitations; nothing here is production-ready.
+  M6 is in progress (M6-T01 final compose: healthchecks for every long-running service,
+  migrate job, optional Prometheus profile, Redis AOF/workspace/Prometheus named volumes;
+  clean start 45.3 s no-cache with base images warm, see `reports/clean_start.md`; compose
+  smoke still uses the inert `EchoRunner`; K8s manifests, SLO fill, runbook verification,
+  rollback drill and release review remain). See [`docs/STATUS.md`](docs/STATUS.md) and
+  report limitations; nothing here is production-ready.
 
 ## Results at a glance
 
@@ -280,10 +293,11 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2-T09 optimisation candidates + pilot | 1,500 files / 30% dupes / 3 reps, all restores verified byte-equivalent: cold `dedup_seq` 1,999/5,541 ms and `dedup_parallel` 988/3,412 ms (snapshot/restore p50) slower than `copy` 710/656 ms and `tar` 126/428 ms; `incremental_warm` snapshot 437 ms beats copy but not tar — **no speedup claim yet**, full 20k–50k matrix pending | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2-T11 profiling | cProfile + py-spy (20k files / 30% dupes, Linux container): found pathlib/repeated-mkdir hotspots; after fix cProfile snapshot 3.79→1.84 s (2.06x), restore 3.42→1.69 s (2.03x); hashing 4.2%/9.4%; packing excluded from profile evidence | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
-| Non-integration test suite (current) | **619 collected** (614 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Non-integration test suite (current) | **625 collected** (620 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Real two-version RAG diff (M5-T12) | **diff `3628da47...`**: 150/150 compared, 0 excluded, 44 `outcome_changed` (answered 120 -> 76), 30 unanswerable refused both sides, 0 new/fixed failures, 1 `latency_regression` (single sample, no significance claim), cost/tokens null with 150 unknown; ~48.6 s (script 49.4 s); preregistered baseline vs `min_overlap=0.95` | `scripts/run_real_version_diff.py`; raw `reports/local/version_diff.json`; [`reports/version_diff.md`](reports/version_diff.md) complete |
 | Console gates (current) | **45 Vitest tests passed** + **22 Playwright e2e passed** (incl. 10 accessibility tests: axe WCAG A/AA 0 violations light/dark, keyboard focus/operability, non-colour status cues; checklist `console/A11Y_CHECKLIST.md`); ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 309.53 kB / 93.67 kB gzip; CSS 7.77 kB); bundle scan 0 secret/HTML findings; static console service in compose smoke (`8088:8080`, unprivileged nginx, runtime `/config.js`, same-origin `/api/` proxy) | `cd console && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e`; CI `lint-test`; compose `console` + `scripts/smoke.py`; [`reports/console_e2e.md`](reports/console_e2e.md) |
+| Clean start (M6-T01) | **45.3 s** fresh no-cache rebuild (25.7 s) + start to all 6 services healthy (18.7 s) + smoke (0.8 s); <= 10 min target met (base images cached); cached start 23.1 s + smoke 0.8 s; migrate exit 0; Prometheus profile target up | [`reports/clean_start.md`](reports/clean_start.md) |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -347,7 +361,7 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 619 non-integration tests (614 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 625 non-integration tests (620 passed, 5 skipped on Windows locally)
 npm --prefix console ci
 npm --prefix console run lint
 npm --prefix console run typecheck
@@ -357,8 +371,11 @@ npm --prefix console run e2e   # Playwright Chromium (npx playwright install chr
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
+docker compose ps                             # postgres/redis/api/worker/diff-worker/console healthy, migrate exited 0
 curl.exe http://localhost:8000/health/ready   # Linux/macOS: curl ...
-.\task.ps1 smoke          # create -> replay -> real worker -> succeeded + ordered events
+curl.exe http://localhost:8088/healthz        # console static service
+.\task.ps1 smoke          # create -> replay -> real worker -> succeeded + ordered events + console check
+docker compose --profile prometheus up -d prometheus   # optional: scrape api:8000/metrics on :9090
 
 # 3. Integration tests against real PostgreSQL 16 + Redis 7 (CI wires service containers)
 #    Point DATABASE_URL / REDIS_URL at local services (the compose file keeps DB/Redis internal).
@@ -555,8 +572,7 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   0.444 s with a new run succeeding; poison `max_attempts=2` failed `lease_expired` on attempt 2
   with no attempt 3. M3-T17 accepts ADR 004/005/007, fills Spec vs reality with the recorded
   honest limitations and passes the M3 gate 8/8; 8/15 reports are complete (`reports/load_test.md`,
-  `reports/event_query.md`, `reports/chaos.md` plus earlier milestones) and M5–M6 are not done
-  yet. M4 is complete - gate passed 7/7: M4-T01 locks policy order, reason codes, approval states/transitions,
+  `reports/event_query.md`, `reports/chaos.md` plus earlier milestones). M4 is complete - gate passed 7/7: M4-T01 locks policy order, reason codes, approval states/transitions,
   tool-call statuses and run-budget fields in `policy/enums.py` (6 unit tests). M4-T02 adds
   registry/policy tables (`mcp_servers`, `tool_definitions`, `policy_rules`) with ORM rows and
   2 PostgreSQL migration tests (unique tool version, policy effect check, clean downgrade). M4-T03
@@ -702,8 +718,13 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   smoke checks in `scripts/smoke.py` and CI `compose-smoke`, complete reports
   `version_diff.md`/`console_e2e.md`, accepted ADR 008/009 and design 005 Spec vs reality;
   3 new smoke tests = 619 non-integration (614 passed, 5 Windows skips) + 86 integration,
-  M5 gate 8/8. M6 operations hardening and API authentication are not built yet - the
-  control plane assumes a single trusted caller.
+  M5 gate 8/8. M6-T01 adds final compose healthchecks (api `/health/ready`, console
+  `127.0.0.1:8080/healthz`, worker/diff-worker RQ queue registration via
+  `worker/healthcheck.py`), Redis AOF + `redisdata`, workspace volume (`STORE_DIR=/data/workspace`),
+  opt-in `prometheus` profile scraping `api:8000/metrics`, restart policies and 6 unit tests
+  = 625 non-integration (620 passed, 5 Windows skips); clean start 45.3 s no-cache with base
+  images warm (`reports/clean_start.md`); compose smoke still uses `EchoRunner` and API
+  authentication is not built yet - the control plane assumes a single trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`
   run. Redis restart reconciliation re-enqueues queued runs with no queue/scheduled job after
   `RECONCILE_AGE_SECONDS` (30 s default); before that threshold a lost job stays queued.
