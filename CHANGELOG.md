@@ -5,6 +5,18 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T07 fill docs/SLO.md from measured reports with explicit unmeasured labels (2026-12-24)
+
+- `docs/SLO.md` status complete for M6-T07: S-01..S-10 each carry a `measured` value with
+  report links (environment via the report) or an explicit `unmeasured` production gap;
+  targets remain pre-measurement values. S-03 `POST /runs` p95 469.31/695.40 ms is recorded
+  as missed; S-08 real-provider spend, long-running production availability, production
+  traffic/telemetry/queue age are labeled `unmeasured`; S-10 is a correctness gate.
+- New `tests/unit/test_slo_doc.py` (2) verifies all ten rows, preserved targets, measured
+  cells linking to existing reports, explicit unmeasured gaps and the recorded miss =>
+  **648 non-integration collected (643 passed, 5 skipped on Windows)**, 86 integration
+  unchanged, ruff clean; console unchanged.
+
 ### Added - M6-T06 nightly/dispatch heavy CI (G6) and tag release workflow (G7) (2026-12-24)
 
 - `.github/workflows/nightly.yml` (`schedule: 17 2 * * *` + `workflow_dispatch`, read-only

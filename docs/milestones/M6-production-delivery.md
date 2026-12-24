@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M6-T01..T06 complete (6/13 tasks); final compose + clean start, multi-stage non-root images, K8s manifests applied on kind, G1-G5 PR gates finalized, G6 nightly/dispatch run success with artifacts and G7 release workflow validated by dispatch dry-run |
+| Status | in progress - M6-T01..T07 complete (7/13 tasks); final compose + clean start, images, K8s apply, G1-G5 gates, G6/G7 workflows, `docs/SLO.md` filled from measured reports with explicit unmeasured gaps |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |
