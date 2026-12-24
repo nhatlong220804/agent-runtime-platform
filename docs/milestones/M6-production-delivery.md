@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | in progress - M6-T01 complete (1/13 tasks); final compose, healthchecks, optional Prometheus profile, named volumes; clean-start report complete |
+| Status | in progress - M6-T01..T02 complete (2/13 tasks); final compose + clean start 45.3 s no-cache (base images warm), multi-stage non-root digest-pinned images with clean `docker history` (`reports/image_audit.md`) |
 | Milestone | M6 of 6 |
 | Objective | Make the platform reproducible, operable, reviewable and honest enough for another engineer to run |
 | Dependencies | M1-M5 gates passed |

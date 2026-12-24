@@ -24,3 +24,7 @@ ROADMAP.md
 CHANGELOG.md
 CONTRIBUTING.md
 SECURITY.md
+console
+deploy
+node_modules
+**/node_modules

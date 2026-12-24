@@ -5,6 +5,26 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Changed - M6-T02 multi-stage, non-root, digest-pinned images; image audit (2026-12-24)
+
+- `Dockerfile` is now multi-stage: a `builder` stage (`python:3.12-slim@sha256:...`) creates
+  `/opt/venv` and installs the package; the `runtime` stage copies only `/opt/venv`,
+  `alembic.ini`, `migrations/` and `scripts/`, runs as `USER 10001:10001` and keeps
+  `EXPOSE 8000` / uvicorn CMD. No pip/build tools/source tree in the final image.
+- `console/Dockerfile` pins `node:22-alpine@sha256:...` for the build stage and
+  `nginxinc/nginx-unprivileged:1.27-alpine@sha256:...` for the final `USER 101:101` stage;
+  `docker-compose.yml` pins `postgres:16-alpine`, `redis:7-alpine` and
+  `prom/prometheus:v2.55.1` digests too. Root `.dockerignore` excludes `console`, `deploy`,
+  `node_modules`; console `.dockerignore` excludes `.env`/`.env.*`.
+- Tests: new `tests/unit/test_image_audit.py` (4: multi-stage + non-root + digest pins + no
+  ARG/secret ENV/broad COPY + dockerignore entries; compose `image:` pins) => **629
+  non-integration collected (624 passed, 5 skipped on Windows)**, 86 integration unchanged,
+  ruff clean; console unchanged (45 Vitest, 22 Playwright).
+- Supporting `reports/image_audit.md` complete: app `Config.User=10001:10001` (`id -u`
+  10001; 11 layers; ~353 MB), console `Config.User=101:101` (`id -u` 101; 13 layers;
+  ~74.6 MB); `docker history --no-trunc` secret scan 0 hits across 21 / 34 entries; no
+  secrets/config baked; compose smoke green with the pinned/new images.
+
 ### Added - M6-T01 final compose: healthchecks, migrate job, optional Prometheus profile, named volumes, clean start evidence (2026-12-24)
 
 - Final `docker-compose.yml`: services `postgres`, `redis`, `migrate`, `api`, `worker`,
