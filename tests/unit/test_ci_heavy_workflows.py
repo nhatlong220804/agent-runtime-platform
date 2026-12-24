@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 
 import yaml
 
-from scripts.nightly_summary import render_summary
-
 ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location(
+    "nightly_summary_script", ROOT / "scripts" / "nightly_summary.py"
+)
+assert _spec and _spec.loader
+_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_module)
+render_summary = _module.render_summary
 
 
 def test_nightly_summary_lists_artifact_files(tmp_path):
