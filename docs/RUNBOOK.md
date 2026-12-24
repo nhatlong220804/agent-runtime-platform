@@ -121,6 +121,10 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   version/decision/reason_code/approval_id/latency/meta). Both return 404 `run_not_found` for
   unknown/malformed runs. Legacy sensitive meta is redacted at read time; `GET /audit` is
   unpaginated in M4, so scope it with `run_id` before exporting large histories.
+- Version registry (M5): `agent_versions` rows are immutable (PostgreSQL trigger rejects
+  UPDATE/DELETE); to change model/prompt/tools/settings create a new version instead of editing
+  in SQL. Downgrade `0010_m5_registry -> 0009_m4_budgets` drops only M5 tables and the nullable
+  `runs.agent_version_id` column; M1-M4 run history is preserved.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no

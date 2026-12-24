@@ -101,6 +101,14 @@ affected milestone.
 | Prompt-injection real workload test | `tests/adversarial/test_prompt_injection_workload.py` | real `RagToolAdapter.search_policy` over SQLite policy corpus containing injection instruction: text returned as untrusted data; policy rules/approvals/events/queue unchanged; follow-on `query_sql` denied `tool_not_allowed` before adapter; SQLite rows unchanged; audit allow then deny |
 | Model cost evidence sample | `scripts/model_cost_sample.py` + `reports/model_cost.md`; deterministic `FakeModelProvider`, pricing `v1` USD/1k input 1.0 / output 2.0, 6dp quantize | 8 deterministic scenarios (byte-identical JSON): inside budget exact cost; pre-check refusals call provider 0 times; post overrun records full usage/cost, withholds text, `overruns=1`; missing/partial usage `tokens_unknown=true`, cost NULL, budget unchanged; no paid real-provider call (HTTP provider contract tested via MockTransport); raw `reports/local/model_cost.json` gitignored |
 
+## M5 version diff + console defaults
+
+| Setting / rule | Default | Notes |
+|---|---|---|
+| Agent version immutability | PostgreSQL trigger `trg_agent_versions_immutable` | UPDATE/DELETE on `agent_versions` rejected (`23514`); create a new version instead; unique `(agent_id, version)`; config hash formula (T02) `sha256(canonical_json({version, model, prompt_ref, tools, settings}))` |
+| Registry tables | migration `0010_m5_registry` | `agents` (unique name), `agent_versions`, `fixture_sets` (`hash` content hash), `fixtures` (unique `(set_id, name)`), `diff_jobs` (status `queued|running|succeeded|failed`), `diff_items` (unique `(diff_id, fixture_id)`, JSONB flags/explanation codes, nullable cost/tokens/outcomes, exclusion fields), nullable `runs.agent_version_id` FK set null |
+| Diff item run ids | UUID nullable, no FK | Missing/invalid runs are explicit exclusions (`excluded_side`/`exclusion_reason`), never silent zero-success rows |
+
 ## Security
 
 - `.env` and service credentials are ignored; `.env.example` documents names only.

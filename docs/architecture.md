@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry migration; diff/console next]
   end
   W -.-> GW
   UI -.-> API
@@ -246,6 +246,21 @@ transitions raise `InvalidTransition`; they never return success.
   missing/partial usage `tokens_unknown=true` + cost NULL + budget unchanged; pricing v1;
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
+
+## Version diff and console (M5, in progress - M5-T01)
+
+- Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
+  `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
+  (unique `(set_id, name)`), `diff_jobs` (status check `queued|running|succeeded|failed`,
+  JSONB settings/summary/provenance), `diff_items` (unique `(diff_id, fixture_id)`, outcomes/
+  latency/cost/tokens, flags/explanations/exclusions) and nullable `runs.agent_version_id` FK
+  (`ON DELETE SET NULL`).
+- PostgreSQL trigger `trg_agent_versions_immutable` (`prevent_agent_version_mutation`) rejects
+  UPDATE/DELETE on `agent_versions` so version configs are immutable; downgrade drops only M5
+  objects/column and preserves M1-M4 run history.
+- Planned M5-T02..T13: version API (`config_hash`), fixture-set loader, diff worker and
+  paired compare/provenance, read-only React/TypeScript console + Playwright e2e, real
+  two-version comparison and reports.
 
 ## Trust zones and boundaries
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | not started; depends on M4 real agent/tool outcomes |
+| Status | in progress - M5-T01 complete (1/13 tasks): registry migration `0010_m5_registry` (`agents`, immutable `agent_versions` via PG trigger, `fixture_sets`, `fixtures`, `diff_jobs`, `diff_items`, nullable `runs.agent_version_id` FK) |
 | Milestone | M5 of 6 |
 | Objective | Compare two agent versions with explainable regressions and expose run diagnostics through a safe, small console |
 | Dependencies | M1-M4 gates passed |

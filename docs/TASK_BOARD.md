@@ -103,7 +103,7 @@ or a report line.
 
 | ID | Slice | Task | Depends | Status |
 |---|---|---|---|---|
-| M5-T01 | S1 Registry | Migration: agents, agent_versions, fixture_sets, fixtures, diffs | M4 gate | todo |
+| M5-T01 | S1 Registry | Migration: agents, agent_versions, fixture_sets, fixtures, diffs | M4 gate | done |
 | M5-T02 | S1 Registry | Version API with config_hash + immutability | T01 | todo |
 | M5-T03 | S1 Fixtures | Golden-set loader, canonical hash, subset fixture | T01 | todo |
 | M5-T04 | S2 Diff | Diff job worker: controlled run sets, statuses, failures | T02,T03 | todo |
@@ -143,6 +143,6 @@ or a report line.
 | M2 | 14 | 14 |
 | M3 | 17 | 17 |
 | M4 | 17 | 17 |
-| M5 | 13 | 0 |
+| M5 | 13 | 1 |
 | M6 | 13 | 0 |
-| **Total** | **95** | **69** |
+| **Total** | **95** | **70** |

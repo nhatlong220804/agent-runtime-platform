@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | draft (design complete; implementation not started) |
+| Status | in progress (M5-T01 implemented - migration `0010_m5_registry`; 1/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -184,6 +184,14 @@ diff_items(id uuid pk, diff_id fk, fixture_id fk, base_run_id uuid null, candida
 `config_hash = sha256(canonical_json({version, model, prompt_ref, tools, settings}))`.
 The `runs` table gains nullable `agent_version_fk` when a run comes from the registry; existing
 M1-M4 rows stay valid with null.
+
+M5-T01 implements the registry portion of this contract in migration `0010_m5_registry`:
+`agents`, `agent_versions` (PostgreSQL BEFORE UPDATE/DELETE trigger enforcing immutability),
+`fixture_sets`, `fixtures`, `diff_jobs` (status check `queued|running|succeeded|failed`),
+`diff_items` (`unique(diff_id, fixture_id)`, run ids UUID nullable without FK so missing-run
+exclusions remain explicit) and nullable `runs.agent_version_id` FK to `agent_versions`
+(`ON DELETE SET NULL`). ORM rows mirror the contract; 2 PostgreSQL migration/immutability
+tests verify upgrade/downgrade, constraints and trigger behaviour.
 
 ### 5.4 Failure modes
 

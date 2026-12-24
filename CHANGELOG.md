@@ -5,6 +5,29 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T01 registry migration: agents, immutable versions, fixtures and diffs (2026-12-24)
+
+- `migrations/versions/0010_m5_registry.py` + ORM rows `AgentRow`, `AgentVersionRow`,
+  `FixtureSetRow`, `FixtureRow`, `DiffJobRow`, `DiffItemRow` and nullable
+  `RunRow.agent_version_id`:
+  - `agents` (unique name), `agent_versions` (unique `(agent_id, version)`, JSONB
+    tools/settings, config_hash + index), `fixture_sets`, `fixtures` (unique `(set_id, name)`),
+    `diff_jobs` (status check `queued|running|succeeded|failed`, JSONB settings/summary/
+    provenance), `diff_items` (unique `(diff_id, fixture_id)`, nullable outcomes/latency/cost/
+    tokens, JSONB flags/explanations, exclusion fields), `runs.agent_version_id` FK
+    `ON DELETE SET NULL`.
+  - PostgreSQL trigger `trg_agent_versions_immutable` / function
+    `prevent_agent_version_mutation` rejects UPDATE/DELETE on `agent_versions` (`23514`);
+    downgrade drops trigger/function, M5 tables and the runs column while preserving M1-M4
+    run history.
+- Tests: `tests/integration/test_migration_m5.py` (2 PG tests: upgrade/downgrade clean with
+  existing run preserved; immutability UPDATE/DELETE rejected and row unchanged, unique/check/
+  FK/cascade and run-link checks). Full local: 530 non-integration (525 passed, 5 Windows-only
+  skips), 81 integration passed, ruff clean.
+- Docs: design 005 status/§5.3 note, milestone M5, TASK_BOARD (M5 1/13, total 70/95), STATUS,
+  README/ROADMAP/architecture/CONSTRAINTS/RUNBOOK/GLOSSARY/docs map, design_notes Vietnamese
+  log + M5 pattern row, sessions/M5.
+
 ### Added - M4-T17 model cost report, ADR 006 acceptance and M4 close (2026-12-23)
 
 - `scripts/model_cost_sample.py` + `tests/unit/test_model_cost_sample_script.py` (2):

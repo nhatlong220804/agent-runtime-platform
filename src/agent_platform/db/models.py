@@ -48,6 +48,15 @@ class RunRow(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    agent_version_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "agent_versions.id",
+            name="fk_runs_agent_version_id_agent_versions",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
     trace_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     state: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False, default=dict)
     input: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
@@ -369,6 +378,167 @@ class AuditEventRow(Base):
     meta: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
 
     __table_args__ = (Index("ix_audit_events_run_ts", "run_id", "ts"),)
+
+
+class AgentRow(Base):
+    __tablename__ = "agents"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (UniqueConstraint("name", name="uq_agents_name"),)
+
+
+class AgentVersionRow(Base):
+    __tablename__ = "agent_versions"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "agents.id", name="fk_agent_versions_agent_id_agents", ondelete="CASCADE"
+        ),
+        nullable=False,
+    )
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    prompt_ref: Mapped[str] = mapped_column(Text, nullable=False)
+    tools: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, nullable=False)
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "agent_id", "version", name="uq_agent_versions_agent_version"
+        ),
+        Index("ix_agent_versions_config_hash", "config_hash"),
+    )
+
+
+class FixtureSetRow(Base):
+    __tablename__ = "fixture_sets"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    source: Mapped[str] = mapped_column(String(100), nullable=False)
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_fixture_sets_name", "name"),)
+
+
+class FixtureRow(Base):
+    __tablename__ = "fixtures"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    set_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "fixture_sets.id",
+            name="fk_fixtures_set_id_fixture_sets",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("set_id", "name", name="uq_fixtures_set_name"),
+    )
+
+
+class DiffJobRow(Base):
+    __tablename__ = "diff_jobs"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    base_version_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "agent_versions.id",
+            name="fk_diff_jobs_base_version_id_agent_versions",
+        ),
+        nullable=False,
+    )
+    candidate_version_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "agent_versions.id",
+            name="fk_diff_jobs_candidate_version_id_agent_versions",
+        ),
+        nullable=False,
+    )
+    fixture_set_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("fixture_sets.id", name="fk_diff_jobs_fixture_set_id_fixture_sets"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','running','succeeded','failed')",
+            name="ck_diff_jobs_status",
+        ),
+        Index("ix_diff_jobs_status_created_at", "status", "created_at"),
+        Index("ix_diff_jobs_fixture_set_id", "fixture_set_id"),
+    )
+
+
+class DiffItemRow(Base):
+    __tablename__ = "diff_items"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    diff_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("diff_jobs.id", name="fk_diff_items_diff_id_diff_jobs", ondelete="CASCADE"),
+        nullable=False,
+    )
+    fixture_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("fixtures.id", name="fk_diff_items_fixture_id_fixtures"),
+        nullable=False,
+    )
+    base_run_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    candidate_run_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False), nullable=True
+    )
+    outcome_base: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    outcome_candidate: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    latency_base_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_candidate_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_base: Mapped[Any] = mapped_column(Numeric(12, 6), nullable=True)
+    cost_candidate: Mapped[Any] = mapped_column(Numeric(12, 6), nullable=True)
+    tokens_base: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    tokens_candidate: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONType, nullable=True
+    )
+    flags: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
+    explanation_codes: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
+    excluded_side: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    exclusion_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "diff_id", "fixture_id", name="uq_diff_items_diff_fixture"
+        ),
+        Index("ix_diff_items_fixture_id", "fixture_id"),
+    )
 
 
 class RunEventRow(Base):
