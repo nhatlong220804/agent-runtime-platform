@@ -20,6 +20,21 @@ jobs:
         run: ruff check src tests scripts
       - name: Unit and API tests
         run: pytest -m "not integration"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - name: Install console deps
+        working-directory: console
+        run: npm ci
+      - name: Console lint, typecheck, tests and build
+        working-directory: console
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
 
   integration:
     runs-on: ubuntu-latest

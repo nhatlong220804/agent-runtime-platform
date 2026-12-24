@@ -4,7 +4,7 @@
 |---|---|
 | Author | Nguyen Hong Nhat Long |
 | Date | 2026-12-17 |
-| Status | in progress (M5-T01..T06 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API; 6/13 tasks) |
+| Status | in progress (M5-T01..T07 implemented - migration `0010_m5_registry`, version registry API, fixture-set loader/API, async diff job worker/API, paired comparison/unknown rules, diff detail exclusions/regressions + paginated items API, console scaffold with typed client/routes/runtime config; 7/13 tasks) |
 | Milestone | [M5](../milestones/M5-version-diff-console.md) |
 | Related ADRs | [008-diff-semantics](../adr/008-diff-semantics.md), [009-console-stack](../adr/009-console-stack.md) |
 | Measured results | not measured yet; target `reports/version_diff.md`, `reports/console_e2e.md` |
@@ -297,6 +297,20 @@ base/candidate run ids, outcomes, nullable latency, cost as 6dp string, tokens, 
 explanation codes and exclusion fields. `GET /diffs/{id}/items/{fixture}` accepts a fixture
 id or fixture name; unknown diff -> 404 `diff_not_found`, unknown item -> 404
 `diff_item_not_found`.
+
+M5-T07 scaffolds the static console in `console/` (Vite 7, React 19, TypeScript 5.9,
+ESLint 9 flat config, Vitest 5): runtime configuration is loaded from `/config.js` via
+`window.__CONSOLE_CONFIG__` (`apiBaseUrl` required and normalized, `apiToken` optional;
+missing/malformed config renders a configuration error screen, and no token is baked
+into the build). `src/api/client.ts` is the typed REST client (bearer header when token
+set, query builder, JSON POST for diff creation, abort propagation, `ApiError` mapping
+for `error.code`/`message`/`details`, non-JSON/network failures) with types for runs,
+events, tool-call history, versions, fixture sets, diffs and diff items. `src/App.tsx`
+provides the layout shell and routes `/runs`, `/runs/:runId`, `/diffs`, `/diffs/:diffId`
+plus `/` -> `/runs` and a not-found page, with accessible skip link/nav/main/footer
+(show runtime API base, never token), light/dark tokens and visible focus; page bodies
+are placeholders until M5-T08..T10. CI `lint-test` runs console `npm ci`, lint,
+`tsc --noEmit`, Vitest and build. `console/README.md` documents commands/config.
 
 ### 5.4 Failure modes
 

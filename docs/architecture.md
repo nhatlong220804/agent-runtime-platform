@@ -50,7 +50,7 @@ flowchart TB
 
   subgraph Later["In progress / designed (M4-M6)"]
     GW[MCP tool gateway · policy · approvals/resume · model gateway/budgets<br/>M4-T01..T17 registry, adapters, gateway, policy, approvals/resume, budgets + model gateway/API + RAG workload tools + sanitised history/audit + adversarial matrix/rate limit + real prompt-injection scenario + model cost report implemented; M4 gate 7/7]
-    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker + M5-T05 paired comparison + M5-T06 detail/items API; console next]
+    UI[React read-only console · version diff<br/>M5 in progress: M5-T01 registry + M5-T02 version API + M5-T03 fixture sets + M5-T04 diff worker + M5-T05 paired comparison + M5-T06 detail/items API + M5-T07 console scaffold; run list/detail/diff views next]
   end
   W -.-> GW
   UI -.-> API
@@ -247,7 +247,7 @@ transitions raise `InvalidTransition`; they never return success.
   no paid API call, HTTP provider contract via MockTransport); reports index 10/15; M4 gate
   7/7 passed.
 
-## Version diff and console (M5, in progress - M5-T01..T06)
+## Version diff and console (M5, in progress - M5-T01..T07)
 
 - Migration `0010_m5_registry` adds `agents` (unique name), `agent_versions` (unique
   `(agent_id, version)`, JSONB tools/settings, config_hash index), `fixture_sets`, `fixtures`
@@ -303,8 +303,14 @@ transitions raise `InvalidTransition`; they never return success.
   filtered count; `GET /diffs/{id}/items/{fixture}` accepts fixture id or name; per-item
   rows expose run links, outcomes, nullable latency/cost/tokens, flags, explanation codes
   and exclusions.
-- Planned M5-T07..T13: read-only React/TypeScript console + Playwright e2e, real
-  two-version comparison and reports.
+- M5-T07 scaffolds `console/` (Vite 7 + React 19 + TypeScript 5.9): static bundle reads
+  runtime `/config.js` (`window.__CONSOLE_CONFIG__`: normalized `apiBaseUrl`, optional
+  `apiToken`, config-error screen when missing; no token baked into build), typed
+  `ApiClient` with bearer/query/POST/abort/`ApiError` mapping, and a layout shell with
+  accessible skip link/nav/main/footer routes `/runs`, `/runs/:runId`, `/diffs`,
+  `/diffs/:diffId` plus `/` -> `/runs` and not-found; page bodies are placeholders.
+- Planned M5-T08..T13: run list/detail and diff views with component/e2e tests and
+  accessibility pass, static console service, real two-version comparison and reports.
 
 ## Trust zones and boundaries
 

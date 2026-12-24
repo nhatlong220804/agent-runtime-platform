@@ -106,7 +106,10 @@ call path). Version diffing and a small web console remain on the M5 roadmap.
 > base) on completed pairs, uncontrolled suppression, unknown cost/tokens stay null and sums
 > become null, explicit `invalid_outcome` exclusions), and M5-T06 exposes persisted
 > provenance/exclusions/regressions/fixed-failures in `GET /diffs/{id}` plus paginated
-> `GET /diffs/{id}/items?flag=` and single-item lookup by fixture id/name;
+> `GET /diffs/{id}/items?flag=` and single-item lookup by fixture id/name, and M5-T07
+> scaffolds the static React + TypeScript + Vite console (`console/`) with a typed API
+> client, layout shell routes `/runs`, `/runs/:id`, `/diffs`, `/diffs/:id` and runtime
+> `/config.js` API base/token config;
 > M5 is in progress and M6 is not done yet.
 > Every number below is measured and links to the report that produced it; see
 > [`docs/STATUS.md`](docs/STATUS.md) for the live progress board.
@@ -214,8 +217,8 @@ capabilities) see [`docs/architecture.md`](docs/architecture.md) and
   `search_policy` prompt-injection scenario, deterministic fake cost report in
   `reports/model_cost.md`; paid real-provider cost was not measured). M5 version diff/console is in
   progress (M5-T01 registry migration, M5-T02 version API, M5-T03 fixture sets, M5-T04
-  async diff worker/API, M5-T05 paired comparison rules and M5-T06 diff detail/paginated
-  items API done; M5-T07..T13 pending); M6 production delivery is
+  async diff worker/API, M5-T05 paired comparison rules, M5-T06 diff detail/paginated
+  items API and M5-T07 console scaffold done; M5-T08..T13 pending); M6 production delivery is
   not built. See [`docs/STATUS.md`](docs/STATUS.md) and report limitations; nothing here
   is production-ready.
 
@@ -239,6 +242,7 @@ GitHub Actions `ubuntu-latest` unless noted. Details: [`reports/m1-verification.
 | M2 sandbox runner + workspace integration (M2-T13) | **21 Docker integration tests** (controls, mapping, bounded output, signals, workspace restore/snapshot + escaping-symlink rejection); `RUNNER=sandbox` worker/API wiring; M1 PG/Redis lifecycle suite runs under `RUNNER=sandbox` in CI | [`reports/sandbox_security.md`](reports/sandbox_security.md) |
 | Non-integration test suite (current) | **581 collected** (576 passed, 5 skipped locally for Windows symlink/POSIX-mode checks; CI Linux runs them) | `pytest -m "not integration"`; [`docs/STATUS.md`](docs/STATUS.md) |
 | Integration test suite (current) | **86 passed** locally/CI (`RUNNER=sandbox` step included); current M4 registry/gateway/policy/approval/resume/budget/model-gateway/workload-tools/history-audit/adversarial-concurrency + M5 migration/immutability/version-registry/fixture-set/diff-job enriched-item + persisted diff-exclusion tests included | `pytest -m integration`; [`docs/STATUS.md`](docs/STATUS.md) |
+| Console gates (current) | **9 Vitest tests passed**; ESLint clean; `tsc --noEmit` clean; production build green (`dist` JS 270.37 kB / 85.59 kB gzip) | `cd console && npm run lint && npm run typecheck && npm test && npm run build`; CI `lint-test` |
 | Snapshot/restore benchmark (full matrix) | 20k/50k × dupes 0/30/70%, 5 reps, Linux container: `tar` fastest baseline; `incremental_warm` snapshot ~31–35% faster than copy but slower than tar; cold CAS/restore and parallel threads slower; dedup stored bytes = unique (70.5% less than copy at 70% dupes/50k); >=40–60% target **not met** — no speedup claim | [`reports/snapshot_benchmark.md`](reports/snapshot_benchmark.md) |
 
 ## Architecture
@@ -296,7 +300,12 @@ Prerequisites: Python 3.12. Local unit/API tests need no database, Redis or Dock
 # 1. Local setup + unit/API verification (no services required)
 .\task.ps1 setup          # creates .venv and installs the package with dev extras
 .\task.ps1 lint           # ruff check src tests scripts
-.\task.ps1 test           # 563 non-integration tests (558 passed, 5 skipped on Windows locally)
+.\task.ps1 test           # 581 non-integration tests (576 passed, 5 skipped on Windows locally)
+npm --prefix console ci
+npm --prefix console run lint
+npm --prefix console run typecheck
+npm --prefix console test
+npm --prefix console run build
 
 # 2. Full stack (Docker + Compose v2)
 docker compose up -d --build
@@ -368,8 +377,9 @@ Request/response contracts, failure modes and the Spec vs reality table live in
 .\task.ps1 smoke                 # needs a running compose stack
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 563
-non-integration tests), `integration` (`alembic upgrade head` + 85 tests against PostgreSQL 16 and
+CI (`.github/workflows/ci.yml`) runs three jobs on every push: `lint-test` (ruff + 581
+Python non-integration tests + console `npm ci`/ESLint/`tsc --noEmit`/9 Vitest/build),
+`integration` (`alembic upgrade head` + 86 tests against PostgreSQL 16 and
 Redis 7 service containers, including the Docker sandbox and MCP stdio suites) and
 `compose-smoke` (build the stack, wait for readiness, run `scripts/smoke.py`). Reports follow a
 fixed structure — Measured / Worse than expected / Decision / Next — and
@@ -431,6 +441,8 @@ src/agent_platform/
                 run sets, bounded concurrency/wait, timeouts, failure rules), paired comparison
                 rules (outcome classes, latency threshold, flags/explanations, unknown-not-zero),
                 detail exclusions/regressions + paginated flagged items; API router
+console/        M5 read-only React + TypeScript + Vite console: runtime /config.js API
+                base/token, typed API client, layout shell routes /runs, /runs/:id, /diffs, /diffs/:id
 migrations/     Alembic env + 0001_initial .. 0010_m5_registry
 tests/          unit/, api/, adversarial/ (matrix rows + PG concurrency + prompt injection), integration/ (real PostgreSQL, Redis/RQ, Docker sandbox, MCP stdio)
 scripts/        smoke.py, load_test.py, seed_events.py, seed_fixtures.py, bench_event_query.py,
@@ -577,7 +589,13 @@ reports/        measured reports + evidence index (10/15 gate reports complete; 
   /diffs/{id}/items?limit=&offset=&flag=` paginated/filterable with validated known flags
   and filtered count; `GET /diffs/{id}/items/{fixture}` by fixture id or name with nullable
   cost 6dp strings, run links, outcomes, metrics, flags/codes/exclusions and state-specific
-  empty sections for queued/failed diffs; unknown item 404 `diff_item_not_found`); M6 operations
+  empty sections for queued/failed diffs; unknown item 404 `diff_item_not_found`); M5-T07
+  scaffolds `console/` (Vite 7 + React 19 + TypeScript 5.9, ESLint 9, Vitest 5; runtime
+  `/config.js` reads `window.__CONSOLE_CONFIG__` with API base/token and a config-error
+  screen, no token baked; typed `ApiClient`/`ApiError` covering runs/events/tool-calls/
+  versions/fixtures/diffs/items/createDiff; layout shell routes `/runs`, `/runs/:runId`,
+  `/diffs`, `/diffs/:diffId` with accessible skip/nav/main/footer and placeholder pages;
+  CI runs console lint, `tsc --noEmit`, 9 Vitest tests and build); M6 operations
   hardening and API authentication are not built yet - the control plane assumes a single
   trusted caller.
 - **Queue failure after commit** returns 503 `queue_unavailable` and leaves a durable `queued`

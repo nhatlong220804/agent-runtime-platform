@@ -184,8 +184,15 @@ paginates ordered rows (default 20, max 100, known flags validated 422, filtered
 `GET /diffs/{id}/items/{fixture}` accepts fixture id/name (404 `diff_item_not_found`);
 per-item cost 6dp string or null, nullable metrics/tokens, outcome flags/codes/exclusions;
 3 API contract tests (pending/completed/failed/excluded) + 1 PG exclusions persistence test
-(total local 581 non-integration / 86 integration; M5 6/13 tasks). Next: M5-T07 console
-scaffold (Vite + React + TS, typed API client, routes, runtime config).
+(total local 581 non-integration / 86 integration; M5 6/13 tasks). M5-T07 adds `console/`
+scaffold (Vite 7 + React 19 + TypeScript 5.9, ESLint 9, Vitest 5): runtime
+`/config.js` `window.__CONSOLE_CONFIG__` API base/token parser with config-error screen and
+no baked token; typed `ApiClient`/`ApiError` covering runs/events/tool-calls/versions/
+fixtures/diffs/items/createDiff; layout shell routes `/runs`, `/runs/:runId`, `/diffs`,
+`/diffs/:diffId` + `/` -> `/runs` + not-found, accessible skip/nav/main/footer, light/dark
+CSS; 9 console tests, eslint/typecheck/build green (JS 270.37 kB / 85.59 kB gzip); CI
+`lint-test` runs console npm ci/lint/typecheck/test/build. Next: M5-T08 runs list view
+(filters, pagination, badges, loading/empty/error states, component tests + e2e list).
 
 ## Non-goals
 

@@ -5,6 +5,38 @@ semantic versioning once `v0.1.0` is tagged (M6).
 
 ## [Unreleased]
 
+### Added - M5-T07 console scaffold: Vite + React + TS, typed API client, layout shell (2026-12-24)
+
+- Added `console/` (Vite 7 + React 19 + TypeScript 5.9, ESLint 9 flat config,
+  Vitest 5): `package.json` + lockfile, `vite.config.ts`, `tsconfig.json`,
+  `eslint.config.js`, `index.html`, `public/config.js`, `src/`.
+  - Runtime config `src/config/runtimeConfig.ts` reads `window.__CONSOLE_CONFIG__`
+    from `/config.js` at runtime (`apiBaseUrl` required/normalized, `apiToken`
+    optional, blank/malformed -> `RuntimeConfigError` shown as a configuration
+    error screen instead of a blank page); no token or secret is baked into the
+    build.
+  - Typed API client `src/api/client.ts` + `types.ts`: `ApiClient` with runtime
+    base URL, optional bearer token, query building, JSON POST, abort propagation,
+    typed `ApiError` mapping (`error.code`/`message`/`details`, non-JSON
+    `http_error`, network `network_error`, non-JSON success `invalid_response`);
+    methods for runs, events, tool-call history, agent versions, fixture sets,
+    diffs, diff items and `createDiff`.
+  - Layout shell `src/components/Layout.tsx` + routes in `src/App.tsx`:
+    `/runs`, `/runs/:runId`, `/diffs`, `/diffs/:diffId`, `/` -> `/runs` and a
+    not-found page; accessible skip link, primary nav with active state, main
+    landmark and footer showing runtime API base (never the token); placeholder
+    pages for the next console tasks. CSS with light/dark tokens and visible
+    focus; no `dangerouslySetInnerHTML`.
+  - Added `console/README.md` documenting commands, runtime config override and
+    structure; CI `lint-test` now runs `npm ci`, console lint, `tsc --noEmit`,
+    Vitest and production build after Python checks.
+- Tests: `console/src/config/runtimeConfig.test.ts` (4), `console/src/api/
+  client.test.ts` (5: queries/bearer/header omission, diff endpoints/encoding/POST,
+  API error envelope, non-JSON/network errors). Console gates: `npm run lint`
+  clean, `npm run typecheck` clean, `npm test` 9 passed, `npm run build` green
+  (`dist/index.html` 0.50 kB, CSS 2.42 kB, JS 270.37 kB / 85.59 kB gzip). Python
+  suites unchanged: 581 non-integration (576 passed, 5 skipped), 86 integration.
+
 ### Added - M5-T06 diff detail provenance/exclusions and paginated items API (2026-12-24)
 
 - `GET /diffs/{id}` (and list rows) now returns `exclusions` (`{fixture_id, side,

@@ -162,6 +162,14 @@ Signals: `policy_unavailable` denials, `tool_denied`, `approval_expired`, `appro
   items); `GET /diffs/{id}/items?limit=&offset=&flag=` paginates ordered per-case rows with
   flag validation (422 on unknown flag/limit/offset); `GET /diffs/{id}/items/{fixture}`
   accepts fixture id or name and returns 404 `diff_item_not_found` when absent.
+- Console scaffold (M5-T07): from `console/`, run `npm ci` then `npm run lint`, `npm run
+  typecheck`, `npm test`, `npm run build`; `npm run dev` serves `http://127.0.0.1:5173`.
+  The built static bundle reads runtime `/config.js` (`window.__CONSOLE_CONFIG__` with
+  `apiBaseUrl` and optional `apiToken`) copied from `public/config.js`; replace it per
+  deployment and never commit a token or bake one into the build. Missing/malformed config
+  shows a configuration error screen. `/` redirects to `/runs`; routes are `/runs`,
+  `/runs/:runId`, `/diffs`, `/diffs/:diffId`. Placeholder pages will be filled by
+  M5-T08..T10; static nginx service and Playwright e2e come later in M5.
 - Rate-limit responses (`rate_limited` spikes): default budget is 20 admitted calls per
   `(run, tool)` (`TOOL_MAX_CALLS_PER_RUN`); over-limit calls are denied with tool_call status
   `budget_exceeded`, audit decision deny/reason `rate_limited`, no provider invocation and no
