@@ -34,6 +34,11 @@ semantic versioning once `v0.1.0` is tagged (M6).
 - Tests: new `tests/unit/test_smoke_script.py` (3) => **619 non-integration collected (614
   passed, 5 skipped on Windows)**, **86 integration passed**, ruff clean; console unchanged
   (45 Vitest, 22 Playwright, lint/typecheck/build+bundle scan clean).
+- CI follow-up: `integration` on the first M5-T13 push hit the known Docker cgroup-v2
+  `OOMKilled=false` reporting race on the M2 OOM fixture (`exit 137`, BUG-021). Both OOM
+  integration tests now retry only that exact shape up to 3 times while still requiring
+  `oom_killed=True` / `sandbox_oom` on the accepted run; no production change. Local
+  integration 86 passed; rerun CI green.
 
 ### Added - M5-T12 real two-version RAG compare: thin workload adapter, preregistered diff, persisted evidence (2026-12-24)
 

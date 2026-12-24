@@ -114,13 +114,24 @@ def test_timeout_facts_and_container_is_removed(runner, docker_bin):
     assert inspect.returncode != 0  # container cleaned up
 
 
+def oom_result(runner: DockerSandboxRunner, attempts: int = 3):
+    """Run the OOM fixture, retrying the known cgroup-v2 daemon flag race.
+
+    Docker on cgroup v2 can exit the OOM-killed container with 137 while
+    ``State.OOMKilled`` is still false (moby/moby#41929; see BUG-021). Only that
+    exact shape is retried; any other result is returned as-is.
+    """
+    result = None
+    for _ in range(attempts):
+        result = runner.run(make_spec(command=OOM_COMMAND, memory_mb=32))
+        if result.error is None and result.exit_code == 137 and not result.oom_killed:
+            continue
+        return result
+    return result
+
+
 def test_oom_facts(runner):
-    result = runner.run(
-        make_spec(
-            command=OOM_COMMAND,
-            memory_mb=32,
-        )
-    )
+    result = oom_result(runner)
     assert result.error is None
     assert result.oom_killed is True, result
     assert result.timed_out is False
@@ -282,15 +293,23 @@ def test_worker_timeout_maps_to_timed_out_once(env, docker_bin):
 
 
 def test_worker_oom_maps_to_failed_sandbox_oom_once(env, docker_bin):
-    run = create_run(env, OOM_COMMAND)
-    outcome = process(
-        env,
-        run.id,
-        docker_bin,
-        limits_factory=lambda r: Limits(wall_seconds=r.timeout_seconds, memory_mb=32),
-    )
+    for _ in range(3):
+        run = create_run(env, OOM_COMMAND)
+        outcome = process(
+            env,
+            run.id,
+            docker_bin,
+            limits_factory=lambda r: Limits(wall_seconds=r.timeout_seconds, memory_mb=32),
+        )
+        final = env["repo"].get_run(run.id)
+        flaked = (
+            outcome.outcome == "failed"
+            and final.error_code == "sandbox_exit_nonzero"
+            and final.output.get("exit_code") == 137
+        )
+        if not flaked:
+            break
     assert outcome.outcome == "failed"
-    final = env["repo"].get_run(run.id)
     assert final.status == RunStatus.FAILED
     assert final.error_code == "sandbox_oom", (final.error_code, final.error_message)
     types = event_types(env, run.id)
